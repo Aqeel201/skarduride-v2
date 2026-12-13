@@ -152,7 +152,17 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 
 ## OTP / SMS
 
-OTP delivery sits behind a provider interface in `backend/src/otp/index.js` (`code()` + `send(phone, code)`). The default `demo` provider uses code `123456` and shows it in the app. To connect a real SMS gateway, add `backend/src/otp/providers/<name>.js`, register it in `PROVIDERS`, and set `OTP_PROVIDER=<name>`, `DEMO_OTP=false` and the gateway's own keys as Vercel environment variables (never in code).
+OTP delivery sits behind a provider interface in `backend/src/otp/` (`configured()`, `code()`, `send(phone, code)`). Codes are 6 digits, stored only as an HMAC, valid 5 minutes, max 5 wrong tries, and at most 3 codes per number per 10 minutes (plus a per-IP limit).
+
+| Env var | |
+| --- | --- |
+| `OTP_PROVIDER` | `veevo` for real SMS via Veevo Tech; unset / `demo` = fixed code `123456` shown in the app |
+| `VEEVO_API_KEY` | Veevo Tech API key/hash (required for `veevo`; read from env only, never logged) |
+| `VEEVO_SENDER_ID` | optional approved sender ID / masking; unset = Veevo's default sender |
+| `OTP_FALLBACK_DEMO` | default on: if the key is missing or a send fails, the demo code is used so login keeps working. Set `false` to refuse instead (recommended for a public launch) |
+| `OTP_HASH_SECRET` | optional; defaults to `JWT_SECRET` |
+
+To add another gateway, create `backend/src/otp/providers/<name>.js` and register it in `PROVIDERS`.
 
 ## Google Sign-In
 
@@ -170,7 +180,7 @@ New Google users add their mobile number once, so captains and passengers can ca
 
 ## Limitations (v2.1.3)
 
-- No SMS provider yet: OTP runs in **demo mode** (code `123456`, shown in the app). Plug in an SMS provider (see OTP / SMS) before a public launch.
+- SMS OTP via Veevo Tech once `OTP_PROVIDER=veevo` and `VEEVO_API_KEY` are set; otherwise demo mode (code `123456`, shown in the app).
 - Cash only; no in-app payments.
 - Driver documents are checked by a person in the admin panel (no automatic CNIC / NADRA check).
 - Updates use polling (4 s), not push notifications.

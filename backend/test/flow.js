@@ -136,6 +136,11 @@ async function kycFlow(C, sfx) {
     const gme = await call('GET', '/me', null, g3.token);
     ok(gme.user && gme.user.phone === '0345' + sfx, 'Google JWT works on /me');
   } else console.log('SKIP google account flow (GOOGLE_TEST_MODE not enabled on this server)');
+  // per-number OTP limit: login() used 1 send for P; allow up to 3 per 10 min
+  const lim = '0333' + sfx;
+  const sends = [];
+  for (let i = 0; i < 4; i++) sends.push((await call('POST', '/auth/request-otp', { phone: lim })).status);
+  ok(sends.slice(0, 3).every(x => x === 200) && sends[3] === 429, 'OTP limited to 3 sends per number per 10 min (' + sends.join(',') + ')');
   // cancel flow
   const r2 = await call('POST', '/rides', { pickup: drop, drop: pickup, vehicleType: 'bike' }, P.token);
   const cx = await call('POST', `/rides/${r2.ride.id}/cancel`, { reason: 'test' }, P.token);

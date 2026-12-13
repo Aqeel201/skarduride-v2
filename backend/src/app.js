@@ -6,7 +6,9 @@ const User = require('./models/User');
 const Ride = require('./models/Ride');
 const Otp = require('./models/Otp');
 const KycImage = require('./models/KycImage');
-const { getOtpProvider } = require('./otp');
+const { getOtpProvider, sendOtp, hashOtp, checkOtp } = require('./otp');
+const OtpSend = require('./models/OtpSend');
+const OTP_TTL_MS = 5 * 60 * 1000, OTP_MAX_SENDS = 3, OTP_SEND_WINDOW_MS = 10 * 60 * 1000;
 const { sign, requireUser, requireAdmin } = require('./auth');
 const { RATES, haversineKm, fareFor, routeInfo, estimates } = require('./fare');
 const { OAuth2Client } = require('google-auth-library');
@@ -108,18 +110,20 @@ app.use('/api', wrap(async (req, res, next) => { await connect(); next(); }));
 app.post('/api/auth/request-otp', limit(8, 10 * 60 * 1000), wrap(async (req, res) => {
   const phone = normPhone(req.body.phone);
   if (!phone) return res.status(400).json({ error: 'Enter a valid Pakistani mobile number (03XXXXXXXXX)' });
-  const provider = getOtpProvider();
-  const code = provider.code();
-  await Otp.deleteMany({ phone });
-  await Otp.create({ phone, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000) });
-  try { await provider.send(phone, code); } catch (e) {
-    console.error('OTP send failed via', provider.name, e.message);
-    await Otp.deleteMany({ phone });
+  // Per-number limit (on top of the per-IP limit): at most 3 codes per 10 minutes.
+  const recent = await OtpSend.countDocuments({ phone, createdAt: { $gte: new Date(Date.now() - OTP_SEND_WINDOW_MS) } });
+  if (recent >= OTP_MAX_SENDS) return res.status(429).json({ error: 'Too many codes requested for this number. Please wait 10 minutes.' });
+  let sent;
+  try { sent = await sendOtp(phone); } catch (e) {
+    console.error('OTP not sent:', e.message);
     return res.status(503).json({ error: 'Could not send the code right now. Please try again shortly.' });
   }
+  await Otp.deleteMany({ phone });
+  await Otp.create({ phone, codeHash: hashOtp(phone, sent.code), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
+  await OtpSend.create({ phone, provider: sent.provider });
   const exists = !!(await User.exists({ phone }));
-  // Demo provider (no SMS gateway yet): the code is returned so the app can show it.
-  res.json({ ok: true, phone, isNewUser: !exists, demo: provider.demo, demoCode: provider.demo ? code : undefined });
+  // Demo provider (no SMS gateway, or the gateway failed): the code is returned so the app can show it.
+  res.json({ ok: true, phone, isNewUser: !exists, demo: sent.demo, demoCode: sent.demo ? sent.code : undefined, expiresInSec: OTP_TTL_MS / 1000 });
 }));
 
 app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res) => {
@@ -129,7 +133,7 @@ app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res
   const otp = await Otp.findOne({ phone });
   if (!otp || otp.expiresAt < new Date()) return res.status(400).json({ error: 'Code expired. Please request a new code.' });
   if (otp.attempts >= 5) return res.status(429).json({ error: 'Too many wrong attempts. Please request a new code.' });
-  if (otp.code !== code) { otp.attempts++; await otp.save(); return res.status(400).json({ error: 'Wrong code' }); }
+  if (!checkOtp(phone, code, otp.codeHash)) { otp.attempts++; await otp.save(); return res.status(400).json({ error: 'Wrong code' }); }
   let user = await User.findOne({ phone });
   if (!user) {
     const name = String(req.body.name || '').trim();
