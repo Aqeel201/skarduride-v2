@@ -46,7 +46,8 @@
           "locationWhenInUsePermission": "SkarduRide aap ki location pickup point ke liye istemal karta hai."
         }
       ],
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withAndroidBuildTweaks"
     ]
   }
 }
