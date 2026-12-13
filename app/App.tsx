@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { LanguageProvider } from './src/i18n/LanguageContext';
 import MainTabs from './src/navigation/MainTabs';
 import AuthScreen from './src/screens/AuthScreen';
 
@@ -18,10 +19,12 @@ function Root() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <StatusBar style="dark" />
-        <Root />
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <StatusBar style="dark" />
+          <Root />
+        </AuthProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }

@@ -1,5 +1,6 @@
 import { NOMINATIM_URL, OSRM_URL } from '../config';
 import { SKARDU_PLACES } from '../data/skarduPlaces';
+import { translate } from '../i18n/LanguageContext';
 import type { LatLng, Place } from '../types';
 
 const UA = { 'User-Agent': 'SkarduRide/2.0 (Android app)', 'Accept-Language': 'en' };
@@ -53,9 +54,9 @@ export async function reverseGeocode(p: LatLng): Promise<string> {
     const j = await res.json();
     const a = j?.address || {};
     const parts = [a.road || a.neighbourhood || a.hamlet || a.village || a.suburb, a.town || a.city || a.county].filter(Boolean);
-    return parts.length ? parts.join(', ') : 'Pinned location';
+    return parts.length ? parts.join(', ') : translate('common.pinned');
   } catch {
-    return 'Pinned location';
+    return translate('common.pinned');
   }
 }
 

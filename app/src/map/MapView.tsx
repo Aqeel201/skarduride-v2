@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView as RNWebView, type WebViewMessageEvent } from 'react-native-webview';
 import { colors } from '../theme';
 import type { LatLng } from '../types';
+import { useT } from '../i18n/LanguageContext';
 import { MAP_HTML } from './mapHtml';
 
 export type MapState = {
@@ -24,6 +25,8 @@ const WebView = RNWebView as unknown as ComponentType<Record<string, unknown> & 
 const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, ...state }, ref) {
   const web = useRef<RNWebView>(null);
   const [ready, setReady] = useState(false);
+  const { t } = useT();
+  const [html] = useState(() => MAP_HTML.replace('__MAP_ERROR__', t('map.error')));
   const json = JSON.stringify(state);
 
   useEffect(() => {
@@ -44,7 +47,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, ...state 
     <View style={StyleSheet.absoluteFill}>
       <WebView
         ref={web}
-        source={{ html: MAP_HTML, baseUrl: 'https://skarduride.app/' }}
+        source={{ html, baseUrl: 'https://skarduride.app/' }}
         originWhitelist={['*']}
         onMessage={onMessage}
         javaScriptEnabled

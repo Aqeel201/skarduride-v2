@@ -4,13 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { Card, Chip, Empty, Row } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
+import { useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
 import type { Ride } from '../types';
-import { km, pkr, STATUS_TEXT, timeAgo, VEHICLES } from '../utils/format';
+import { km, pkr, statusText, timeAgo, VEHICLES } from '../utils/format';
 
 export default function HistoryScreen() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const { t: tr } = useT();
   const [as, setAs] = useState<'passenger' | 'captain'>('passenger');
   const [rides, setRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,12 +27,12 @@ export default function HistoryScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 12 }}>
-      <Text style={styles.title}>Meri rides</Text>
+      <Text style={styles.title}>{tr('h.title')}</Text>
       {user?.isCaptain ? (
         <Row style={styles.tabs}>
           {(['passenger', 'captain'] as const).map(t => (
             <Pressable key={t} style={[styles.tab, as === t && styles.tabActive]} onPress={() => setAs(t)}>
-              <Text style={[styles.tabText, as === t && styles.tabTextActive]}>{t === 'passenger' ? 'Passenger' : 'Captain'}</Text>
+              <Text style={[styles.tabText, as === t && styles.tabTextActive]}>{t === 'passenger' ? tr('h.passenger') : tr('h.captain')}</Text>
             </Pressable>
           ))}
         </Row>
@@ -40,15 +42,15 @@ export default function HistoryScreen() {
         keyExtractor={r => r.id}
         contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} colors={[colors.primary]} />}
-        ListEmptyComponent={!loading ? (error ? <Empty icon="⚠️" title="Load nahi ho saka" sub={error} /> : <Empty icon="🧾" title="Abhi koi ride nahi" sub="Aap ki rides yahan nazar aayengi." />) : undefined}
+        ListEmptyComponent={!loading ? (error ? <Empty icon="⚠️" title={tr('h.loadFailed')} sub={error} /> : <Empty icon="🧾" title={tr('h.empty')} sub={tr('h.emptySub')} />) : undefined}
         renderItem={({ item }) => {
-          const s = STATUS_TEXT[item.status];
+          const s = statusText(item.status, tr);
           const other = as === 'passenger' ? item.captain?.name : item.passenger?.name;
           return (
             <Card style={{ marginBottom: 12 }}>
               <Row style={{ justifyContent: 'space-between' }}>
-                <Text style={styles.date}>{timeAgo(item.createdAt)}</Text>
-                <Chip text={item.status === 'completed' ? 'Completed' : item.status === 'cancelled' ? 'Cancelled' : s.title} color={s.color} bg={`${s.color}1A`} />
+                <Text style={styles.date}>{timeAgo(item.createdAt, tr)}</Text>
+                <Chip text={item.status === 'completed' ? tr('st.completed.chip') : item.status === 'cancelled' ? tr('st.cancelled.chip') : s.title} color={s.color} bg={`${s.color}1A`} />
               </Row>
               <Text style={styles.line} numberOfLines={1}>🟢  {item.pickup.name}</Text>
               <Text style={styles.line} numberOfLines={1}>🔴  {item.drop.name}</Text>

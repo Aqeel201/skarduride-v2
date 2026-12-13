@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
 import type { Place } from '../types';
 import { searchLocal, searchOnline } from '../utils/geo';
@@ -16,6 +17,7 @@ type Props = {
 
 export default function PlacePicker({ visible, title, onClose, onPick, onPickOnMap, onUseMyLocation }: Props) {
   const insets = useSafeAreaInsets();
+  const { t } = useT();
   const [q, setQ] = useState('');
   const [online, setOnline] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,7 +46,7 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
         </View>
         <TextInput
           style={styles.search}
-          placeholder="Jagah talash karein… (e.g. Airport, Satpara)"
+          placeholder={t('pp.search')}
           placeholderTextColor="#9BA1A6"
           value={q}
           onChangeText={setQ}
@@ -53,11 +55,11 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
         <View style={styles.quick}>
           {onUseMyLocation ? (
             <Pressable style={styles.quickBtn} onPress={onUseMyLocation}>
-              <Text style={styles.quickText}>📍  Meri location</Text>
+              <Text style={styles.quickText}>{t('pp.myLocation')}</Text>
             </Pressable>
           ) : undefined}
           <Pressable style={styles.quickBtn} onPress={onPickOnMap}>
-            <Text style={styles.quickText}>🗺️  Map par chunein</Text>
+            <Text style={styles.quickText}>{t('pp.onMap')}</Text>
           </Pressable>
         </View>
         <FlatList
@@ -65,9 +67,9 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
           keyboardShouldPersistTaps="handled"
           keyExtractor={(p, i) => `${p.name}-${p.lat}-${i}`}
           contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-          ListHeaderComponent={<Text style={styles.section}>{q ? 'Results' : 'Mashhoor jagahen · Skardu'}</Text>}
+          ListHeaderComponent={<Text style={styles.section}>{q ? t('pp.results') : t('pp.popular')}</Text>}
           ListFooterComponent={loading ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} /> : undefined}
-          ListEmptyComponent={!loading ? <Text style={styles.none}>Kuch nahi mila. Map par pin karein.</Text> : undefined}
+          ListEmptyComponent={!loading ? <Text style={styles.none}>{t('pp.none')}</Text> : undefined}
           renderItem={({ item }) => (
             <Pressable style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.bg }]} onPress={() => onPick(item)}>
               <View style={styles.icon}><Text style={{ fontSize: 18 }}>{(item as any).icon ?? '📍'}</Text></View>

@@ -27,7 +27,7 @@ function limit(max, windowMs) {
     const now = Date.now(); const h = hits.get(key) || { n: 0, t: now };
     if (now - h.t > windowMs) { h.n = 0; h.t = now; }
     h.n++; hits.set(key, h);
-    if (h.n > max) return res.status(429).json({ error: 'Too many requests, thora wait karein' });
+    if (h.n > max) return res.status(429).json({ error: 'Too many requests, please wait a moment' });
     next();
   };
 }
@@ -80,7 +80,7 @@ app.use('/api', wrap(async (req, res, next) => { await connect(); next(); }));
 // ---------- auth ----------
 app.post('/api/auth/request-otp', limit(8, 10 * 60 * 1000), wrap(async (req, res) => {
   const phone = normPhone(req.body.phone);
-  if (!phone) return res.status(400).json({ error: 'Valid Pakistani mobile number likhein (03XXXXXXXXX)' });
+  if (!phone) return res.status(400).json({ error: 'Enter a valid Pakistani mobile number (03XXXXXXXXX)' });
   const code = DEMO_OTP() ? '123456' : String(crypto.randomInt(100000, 999999));
   await Otp.deleteMany({ phone });
   await Otp.create({ phone, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000) });
@@ -94,13 +94,13 @@ app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res
   const code = String(req.body.code || '').trim();
   if (!phone) return res.status(400).json({ error: 'Invalid phone number' });
   const otp = await Otp.findOne({ phone });
-  if (!otp || otp.expiresAt < new Date()) return res.status(400).json({ error: 'Code expired. Dobara code mangwayein.' });
-  if (otp.attempts >= 5) return res.status(429).json({ error: 'Too many wrong attempts. New code mangwayein.' });
-  if (otp.code !== code) { otp.attempts++; await otp.save(); return res.status(400).json({ error: 'Galat code' }); }
+  if (!otp || otp.expiresAt < new Date()) return res.status(400).json({ error: 'Code expired. Please request a new code.' });
+  if (otp.attempts >= 5) return res.status(429).json({ error: 'Too many wrong attempts. Please request a new code.' });
+  if (otp.code !== code) { otp.attempts++; await otp.save(); return res.status(400).json({ error: 'Wrong code' }); }
   let user = await User.findOne({ phone });
   if (!user) {
     const name = String(req.body.name || '').trim();
-    if (name.length < 2) return res.status(400).json({ error: 'Naya account: apna naam likhein', needName: true });
+    if (name.length < 2) return res.status(400).json({ error: 'New account: please enter your name', needName: true });
     user = await User.create({ phone, name });
   }
   await Otp.deleteMany({ phone });
@@ -122,8 +122,8 @@ app.patch('/api/me', requireUser, wrap(async (req, res) => {
 }));
 app.post('/api/me/captain', requireUser, wrap(async (req, res) => {
   const v = req.body.vehicle || {};
-  if (!RATES[v.type]) return res.status(400).json({ error: 'Vehicle type chunein (bike / mini / car)' });
-  if (!v.plate || String(v.plate).trim().length < 3) return res.status(400).json({ error: 'Number plate likhein' });
+  if (!RATES[v.type]) return res.status(400).json({ error: 'Choose a vehicle type (bike / mini / car)' });
+  if (!v.plate || String(v.plate).trim().length < 3) return res.status(400).json({ error: 'Enter the number plate' });
   const u = req.user;
   u.isCaptain = true;
   u.vehicle = { type: v.type, model: String(v.model || '').slice(0, 40), plate: String(v.plate).trim().toUpperCase().slice(0, 20), color: String(v.color || '').slice(0, 20) };
@@ -134,7 +134,7 @@ app.post('/api/me/captain', requireUser, wrap(async (req, res) => {
 // ---------- fare ----------
 app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   const { pickup, drop } = req.body;
-  if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Pickup aur drop chunein' });
+  if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
   const r = await routeInfo(pickup, drop);
   res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options: estimates(r.km, r.min) });
 }));
@@ -142,11 +142,11 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
 // ---------- passenger rides ----------
 app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) => {
   const { pickup, drop, vehicleType } = req.body;
-  if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Pickup aur drop chunein' });
-  if (!RATES[vehicleType]) return res.status(400).json({ error: 'Vehicle type chunein' });
-  if (haversineKm(pickup, drop) < 0.2) return res.status(400).json({ error: 'Pickup aur drop bohat qareeb hain' });
+  if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
+  if (!RATES[vehicleType]) return res.status(400).json({ error: 'Choose a vehicle type' });
+  if (haversineKm(pickup, drop) < 0.2) return res.status(400).json({ error: 'Pickup and drop are too close together' });
   const existing = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } });
-  if (existing) return res.status(409).json({ error: 'Aap ki ek ride pehle se active hai', ride: await rideView(existing) });
+  if (existing) return res.status(409).json({ error: 'You already have an active ride', ride: await rideView(existing) });
   const r = await routeInfo(pickup, drop);
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
@@ -177,7 +177,7 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   if (!ride) return res.status(404).json({ error: 'Ride not found' });
   const isP = String(ride.passenger) === String(req.user._id), isC = ride.captain && String(ride.captain) === String(req.user._id);
   if (!isP && !isC) return res.status(403).json({ error: 'Not your ride' });
-  if (!['searching', 'accepted', 'arriving'].includes(ride.status)) return res.status(400).json({ error: 'Trip shuru ho chuki hai, ab cancel nahi ho sakti' });
+  if (!['searching', 'accepted', 'arriving'].includes(ride.status)) return res.status(400).json({ error: 'The trip has already started and can no longer be cancelled' });
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
   } else {
@@ -189,10 +189,10 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
 app.post('/api/rides/:id/rate', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findById(req.params.id).catch(() => null);
   if (!ride || String(ride.passenger) !== String(req.user._id)) return res.status(404).json({ error: 'Ride not found' });
-  if (ride.status !== 'completed') return res.status(400).json({ error: 'Sirf completed ride ko rate karein' });
+  if (ride.status !== 'completed') return res.status(400).json({ error: 'Only completed rides can be rated' });
   if (ride.rating) return res.status(400).json({ error: 'Already rated' });
   const stars = Math.round(Number(req.body.stars));
-  if (!(stars >= 1 && stars <= 5)) return res.status(400).json({ error: '1 se 5 stars' });
+  if (!(stars >= 1 && stars <= 5)) return res.status(400).json({ error: 'Rating must be 1 to 5 stars' });
   ride.rating = stars; ride.ratingComment = String(req.body.comment || '').slice(0, 200); await ride.save();
   const cap = await User.findById(ride.captain);
   if (cap) { cap.rating = ((cap.rating || 5) * (cap.ratingCount || 0) + stars) / ((cap.ratingCount || 0) + 1); cap.ratingCount = (cap.ratingCount || 0) + 1; await cap.save(); }
@@ -201,7 +201,7 @@ app.post('/api/rides/:id/rate', requireUser, wrap(async (req, res) => {
 
 // ---------- captain ----------
 function requireCaptain(req, res, next) {
-  if (!req.user.isCaptain) return res.status(403).json({ error: 'Pehle captain registration karein' });
+  if (!req.user.isCaptain) return res.status(403).json({ error: 'Please register as a captain first' });
   next();
 }
 app.post('/api/captain/status', requireUser, requireCaptain, wrap(async (req, res) => {
@@ -234,12 +234,12 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
 }));
 app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
-  if (busy) return res.status(409).json({ error: 'Pehle current ride complete karein' });
+  if (busy) return res.status(409).json({ error: 'Please complete your current ride first' });
   const ride = await Ride.findOneAndUpdate(
     { _id: req.params.id, status: 'searching', passenger: { $ne: req.user._id } },
     { $set: { status: 'accepted', captain: req.user._id, 'times.accepted': new Date() } }, { new: true },
   ).catch(() => null);
-  if (!ride) return res.status(409).json({ error: 'Ye ride kisi aur captain ne le li ya cancel ho gayi' });
+  if (!ride) return res.status(409).json({ error: 'This ride was taken by another captain or cancelled' });
   res.json({ ride: await rideView(ride) });
 }));
 const NEXT = { accepted: 'arriving', arriving: 'ontrip', ontrip: 'completed' };
@@ -247,7 +247,7 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   const ride = await Ride.findOne({ _id: req.params.id, captain: req.user._id }).catch(() => null);
   if (!ride) return res.status(404).json({ error: 'Ride not found' });
   const to = req.body.status;
-  if (NEXT[ride.status] !== to && !(ride.status === 'accepted' && to === 'ontrip')) return res.status(400).json({ error: `Status ${ride.status} se ${to} nahi ho sakta` });
+  if (NEXT[ride.status] !== to && !(ride.status === 'accepted' && to === 'ontrip')) return res.status(400).json({ error: `Cannot change status from ${ride.status} to ${to}` });
   ride.status = to; ride.times[to] = new Date(); await ride.save();
   res.json({ ride: await rideView(ride) });
 }));
@@ -303,7 +303,7 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {
   console.error(err);
-  res.status(500).json({ error: err.message && err.message.includes('configured') ? err.message : 'Server error, dobara koshish karein' });
+  res.status(500).json({ error: err.message && err.message.includes('configured') ? err.message : 'Server error, please try again' });
 });
 
 module.exports = app;

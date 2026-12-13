@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { colors } from '../theme';
 import type { MapHandle, MapState } from './MapView';
 import type { LatLng } from '../types';
+import { useT } from '../i18n/LanguageContext';
 import { MAP_HTML } from './mapHtml';
 
 // Web build (used for previews/tests): same MapLibre page inside an iframe.
@@ -11,7 +12,8 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }
   const [ready, setReady] = useState(false);
   const json = JSON.stringify(state);
   // A blob URL (not srcDoc) keeps the page's origin, which MapLibre's web workers need.
-  const [src] = useState(() => URL.createObjectURL(new Blob([MAP_HTML], { type: 'text/html' })));
+  const { t } = useT();
+  const [src] = useState(() => URL.createObjectURL(new Blob([MAP_HTML.replace('__MAP_ERROR__', t('map.error'))], { type: 'text/html' })));
   useEffect(() => () => URL.revokeObjectURL(src), [src]);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;

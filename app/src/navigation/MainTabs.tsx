@@ -5,18 +5,20 @@ import CaptainScreen from '../screens/CaptainScreen';
 import HistoryScreen from '../screens/HistoryScreen';
 import PassengerScreen from '../screens/PassengerScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import { useT } from '../i18n/LanguageContext';
 import { colors } from '../theme';
 
 const TABS = [
-  { key: 'ride', label: 'Ride', icon: '🚕', Screen: PassengerScreen },
-  { key: 'captain', label: 'Captain', icon: '🧑‍✈️', Screen: CaptainScreen },
-  { key: 'history', label: 'Rides', icon: '🧾', Screen: HistoryScreen },
-  { key: 'profile', label: 'Profile', icon: '👤', Screen: ProfileScreen },
+  { key: 'ride', label: 'tab.ride', icon: '🚕', Screen: PassengerScreen },
+  { key: 'captain', label: 'tab.captain', icon: '🧑‍✈️', Screen: CaptainScreen },
+  { key: 'history', label: 'tab.history', icon: '🧾', Screen: HistoryScreen },
+  { key: 'profile', label: 'tab.profile', icon: '👤', Screen: ProfileScreen },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
 export default function MainTabs() {
   const insets = useSafeAreaInsets();
+  const { t: tr } = useT();
   const [tab, setTab] = useState<TabKey>('ride');
   // Visited tabs stay mounted so the map and polling state survive tab switches.
   const [mounted, setMounted] = useState<TabKey[]>(['ride']);
@@ -46,7 +48,7 @@ export default function MainTabs() {
           return (
             <Pressable key={t.key} style={styles.item} onPress={() => open(t.key)} accessibilityRole="tab" accessibilityState={{ selected: active }}>
               <View style={[styles.iconWrap, active && styles.iconActive]}><Text style={styles.icon}>{t.icon}</Text></View>
-              <Text style={[styles.label, active && styles.labelActive]}>{t.label}</Text>
+              <Text style={[styles.label, active && styles.labelActive]}>{tr(t.label)}</Text>
             </Pressable>
           );
         })}

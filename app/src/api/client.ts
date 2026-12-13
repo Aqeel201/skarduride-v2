@@ -1,4 +1,5 @@
 import { API_URL } from '../config';
+import { translate, translateError } from '../i18n/LanguageContext';
 import type { Earnings, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
@@ -19,11 +20,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       signal: ctrl.signal,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data);
+    if (!res.ok) throw new ApiError(data.error ? translateError(data.error) : `Request failed (${res.status})`, res.status, data);
     return data as T;
   } catch (e: any) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(e?.name === 'AbortError' ? 'Server slow hai, dobara koshish karein' : 'Internet connection check karein', 0);
+    throw new ApiError(e?.name === 'AbortError' ? translate('net.slow') : translate('net.offline'), 0);
   } finally {
     clearTimeout(timer);
   }

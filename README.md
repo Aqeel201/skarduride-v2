@@ -34,6 +34,7 @@
 
 **Passenger**
 - Phone-number login (demo OTP while no SMS provider is connected)
+- English by default, with a Language switch in Profile for Roman Urdu (choice is remembered)
 - Pick pickup / drop from popular Skardu places, search (OpenStreetMap), your GPS location, or by tapping the map
 - Road route on the map (OSRM), distance, time and fare estimate in PKR for Bike, Mini and Car
 - Request a ride and follow it live: searching → accepted → arriving → on trip → completed
@@ -74,6 +75,7 @@ skarduride-v2/
 │       ├── components/       # UI kit, place picker
 │       ├── context/          # Auth (token in AsyncStorage)
 │       ├── data/             # Skardu places with coordinates
+│       ├── i18n/             # English + Roman Urdu strings, language context (AsyncStorage)
 │       ├── map/              # MapLibre WebView map
 │       ├── navigation/       # Bottom tabs
 │       ├── screens/          # Auth, Passenger, Captain, History, Profile

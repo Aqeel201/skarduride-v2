@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { Button, Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
+import { useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
 
 type Step = 'phone' | 'otp';
@@ -11,6 +12,7 @@ type Step = 'phone' | 'otp';
 export default function AuthScreen() {
   const { signIn } = useAuth();
   const insets = useSafeAreaInsets();
+  const { t } = useT();
   const [step, setStep] = useState<Step>('phone');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
@@ -39,7 +41,7 @@ export default function AuthScreen() {
 
   const verify = async () => {
     setError('');
-    if (isNew && name.trim().length < 2) return setError('Apna naam likhein');
+    if (isNew && name.trim().length < 2) return setError(t('auth.enterName'));
     setBusy(true);
     try {
       const r = await api.verifyOtp(phone, code, isNew ? name.trim() : undefined);
@@ -57,16 +59,16 @@ export default function AuthScreen() {
         <View style={[styles.hero, { paddingTop: insets.top + 36 }]}>
           <Text style={styles.mountains}>🏔️</Text>
           <Text style={styles.brand}>Skardu<Text style={{ color: colors.accent }}>Ride</Text></Text>
-          <Text style={styles.tagline}>Skardu ki apni ride app · Bike, Mini aur Car</Text>
+          <Text style={styles.tagline}>{t('auth.tagline')}</Text>
         </View>
 
         <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
           {step === 'phone' ? (
             <>
-              <Text style={styles.h1}>Login / Sign up</Text>
-              <Text style={styles.sub}>Apna mobile number likhein. Hum aap ko 6-digit code bhejenge.</Text>
+              <Text style={styles.h1}>{t('auth.title')}</Text>
+              <Text style={styles.sub}>{t('auth.phoneSub')}</Text>
               <Input
-                label="Mobile number"
+                label={t('auth.phoneLabel')}
                 placeholder="03XX XXXXXXX"
                 keyboardType="phone-pad"
                 value={phone}
@@ -75,26 +77,26 @@ export default function AuthScreen() {
                 autoFocus
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
-              <Button title="Continue" onPress={sendCode} loading={busy} disabled={phone.replace(/\D/g, '').length < 10} />
+              <Button title={t('auth.continue')} onPress={sendCode} loading={busy} disabled={phone.replace(/\D/g, '').length < 10} />
             </>
           ) : (
             <>
               <Pressable onPress={() => { setStep('phone'); setError(''); }} hitSlop={10}>
-                <Text style={styles.back}>‹  Number change karein</Text>
+                <Text style={styles.back}>{t('auth.changeNumber')}</Text>
               </Pressable>
-              <Text style={styles.h1}>{isNew ? 'Naya account' : 'Wapas khush aamdeed!'}</Text>
-              <Text style={styles.sub}>Code bheja gaya: {phone}</Text>
+              <Text style={styles.h1}>{isNew ? t('auth.newAccount') : t('auth.welcomeBack')}</Text>
+              <Text style={styles.sub}>{t('auth.codeSent', { phone })}</Text>
 
               {demoCode ? (
                 <View style={styles.demo}>
-                  <Text style={styles.demoTitle}>DEMO MODE</Text>
-                  <Text style={styles.demoText}>SMS service abhi active nahi. Ye code use karein: <Text style={styles.demoCode}>{demoCode}</Text></Text>
+                  <Text style={styles.demoTitle}>{t('auth.demoTitle')}</Text>
+                  <Text style={styles.demoText}>{t('auth.demoText')}<Text style={styles.demoCode}>{demoCode}</Text></Text>
                 </View>
               ) : null}
 
-              {isNew ? <Input label="Aap ka naam" placeholder="e.g. Ali Raza" value={name} onChangeText={setName} maxLength={60} /> : null}
+              {isNew ? <Input label={t('auth.nameLabel')} placeholder="e.g. Ali Raza" value={name} onChangeText={setName} maxLength={60} /> : null}
               <Input
-                label="6-digit code"
+                label={t('auth.codeLabel')}
                 placeholder="••••••"
                 keyboardType="number-pad"
                 value={code}
@@ -103,8 +105,8 @@ export default function AuthScreen() {
                 style={styles.codeInput}
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
-              <Button title={isNew ? 'Account banayein' : 'Login'} onPress={verify} loading={busy} disabled={code.length !== 6} />
-              <Button title="Code dobara bhejein" variant="ghost" onPress={sendCode} disabled={busy} style={{ marginTop: 6 }} />
+              <Button title={isNew ? t('auth.createAccount') : t('auth.login')} onPress={verify} loading={busy} disabled={code.length !== 6} />
+              <Button title={t('auth.resend')} variant="ghost" onPress={sendCode} disabled={busy} style={{ marginTop: 6 }} />
             </>
           )}
         </View>

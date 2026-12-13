@@ -54,7 +54,7 @@
       <td>${r.captain ? `${esc(r.captain.name)}<br><small>${esc(r.captain.vehicle?.plate)}</small>` : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
-    </tr>`).join('')}` : '<tr><td class="empty">Abhi koi ride nahi</td></tr>';
+    </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
 
   function renderUsers() {
     const q = $('userSearch').value.trim().toLowerCase();
@@ -66,14 +66,14 @@
         <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.blocked ? badge('blocked') : ''}</td>
         <td>★ ${u.rating} (${u.ratingCount})</td><td>${when(u.createdAt)}</td>
         <td><button class="mini ${u.blocked ? '' : 'danger'}" data-block="${u.id}" data-to="${!u.blocked}">${u.blocked ? 'Unblock' : 'Block'}</button></td>
-      </tr>`).join('')}` : '<tr><td class="empty">Koi user nahi mila</td></tr>';
+      </tr>`).join('')}` : '<tr><td class="empty">No users found</td></tr>';
   }
 
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-block]');
     if (!b) return;
     const block = b.dataset.to === 'true';
-    if (block && !confirm('Is user ko block karein? Wo app use nahi kar sakega.')) return;
+    if (block && !confirm('Block this user? They will no longer be able to use the app.')) return;
     try { await api(`/admin/users/${b.dataset.block}/block`, { method: 'POST', body: JSON.stringify({ blocked: block }) }); load(); }
     catch (err) { alert(err.message); }
   });
@@ -103,7 +103,7 @@
             <td>${esc(c.name)}</td><td>${esc(c.phone)}</td>
             <td>${esc(c.vehicle?.type)} · ${esc(c.vehicle?.color)} ${esc(c.vehicle?.model)}</td><td>${esc(c.vehicle?.plate)}</td>
             <td>${badge(c.online ? 'online' : 'offline')}</td><td>★ ${c.rating} (${c.ratingCount})</td><td>${when(c.lastSeen)}</td>
-          </tr>`).join('')}` : '<tr><td class="empty">Abhi koi captain registered nahi</td></tr>';
+          </tr>`).join('')}` : '<tr><td class="empty">No captains registered yet</td></tr>';
       }
       $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
     } catch (err) { console.error(err); }

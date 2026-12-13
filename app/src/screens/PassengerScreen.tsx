@@ -5,11 +5,12 @@ import { api } from '../api/client';
 import PlacePicker from '../components/PlacePicker';
 import { Button, Card, Chip, Row, Stars } from '../components/ui';
 import { POLL_MS } from '../config';
+import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle } from '../map/MapView';
 import { colors, radius, shadow } from '../theme';
 import type { Estimate, LatLng, Place, Ride, VehicleType } from '../types';
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
-import { km, mins, pkr, STATUS_TEXT, VEHICLES } from '../utils/format';
+import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
 
@@ -18,6 +19,7 @@ type Field = 'pickup' | 'drop';
 export default function PassengerScreen() {
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapHandle>(null);
+  const { t } = useT();
   const { location, locate } = useMyLocation();
 
   const [pickup, setPickup] = useState<Place | null>(null);
@@ -76,8 +78,8 @@ export default function PassengerScreen() {
     const last = active ?? (await api.ride(ride.id)).ride;
     setRide(null);
     if (last.status === 'completed') { setFinished(last); setStars(5); }
-    else if (last.cancelledBy !== 'passenger') Alert.alert('Ride cancel', 'Koi captain nahi mila. Dobara koshish karein.');
-  }, [ride]);
+    else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
+  }, [ride, t]);
   usePolling(poll, POLL_MS, !!ride);
 
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
@@ -86,14 +88,14 @@ export default function PassengerScreen() {
     if (!mapPick || ride) return;
     const field = mapPick;
     setMapPick(null);
-    setPlace(field, { ...p, name: 'Loading…' });
+    setPlace(field, { ...p, name: t('common.loading') });
     setPlace(field, { ...p, name: await reverseGeocode(p) });
-  }, [mapPick, ride]);
+  }, [mapPick, ride, t]);
 
   const useMyLocationFor = async (field: Field) => {
     setPicker(null);
     const p = location ?? (await locate());
-    if (!p) return Alert.alert('Location', 'Location permission dein ya map par pin karein.');
+    if (!p) return Alert.alert(t('p.locationTitle'), t('p.locationDenied'));
     setPlace(field, { ...p, name: await reverseGeocode(p) });
   };
 
@@ -105,7 +107,7 @@ export default function PassengerScreen() {
       setRide(ride);
     } catch (e: any) {
       if (e.data?.ride) setRide(e.data.ride);
-      else Alert.alert('Ride request', e.message);
+      else Alert.alert(t('p.requestTitle'), e.message);
     } finally {
       setBusy(false);
     }
@@ -113,11 +115,11 @@ export default function PassengerScreen() {
 
   const cancelRide = () => {
     if (!ride) return;
-    Alert.alert('Ride cancel karein?', 'Kya aap waqai ye ride cancel karna chahte hain?', [
-      { text: 'Nahi', style: 'cancel' },
+    Alert.alert(t('p.cancelTitle'), t('p.cancelMsg'), [
+      { text: t('common.no'), style: 'cancel' },
       {
-        text: 'Haan, cancel', style: 'destructive', onPress: async () => {
-          try { await api.cancelRide(ride.id, 'passenger cancelled'); setRide(null); } catch (e: any) { Alert.alert('Cancel', e.message); }
+        text: t('p.cancelYes'), style: 'destructive', onPress: async () => {
+          try { await api.cancelRide(ride.id, 'passenger cancelled'); setRide(null); } catch (e: any) { Alert.alert(t('common.cancel'), e.message); }
         },
       },
     ]);
@@ -155,12 +157,12 @@ export default function PassengerScreen() {
         <View style={[styles.top, { top: insets.top + 10 }]}>
           <Pressable style={styles.field} onPress={() => setPicker('pickup')}>
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
-            <Text style={[styles.fieldText, !pickup && styles.placeholder]} numberOfLines={1}>{pickup?.name ?? 'Pickup kahan se?'}</Text>
+            <Text style={[styles.fieldText, !pickup && styles.placeholder]} numberOfLines={1}>{pickup?.name ?? t('p.whereFrom')}</Text>
           </Pressable>
           <View style={styles.divider} />
           <Pressable style={styles.field} onPress={() => setPicker('drop')}>
             <View style={[styles.dot, { backgroundColor: colors.danger, borderRadius: 2 }]} />
-            <Text style={[styles.fieldText, !drop && styles.placeholder]} numberOfLines={1}>{drop?.name ?? 'Kahan jana hai?'}</Text>
+            <Text style={[styles.fieldText, !drop && styles.placeholder]} numberOfLines={1}>{drop?.name ?? t('p.whereTo')}</Text>
           </Pressable>
           {pickup && drop ? (
             <Pressable style={styles.swap} onPress={swap} hitSlop={8}><Text style={{ fontSize: 18 }}>⇅</Text></Pressable>
@@ -170,8 +172,8 @@ export default function PassengerScreen() {
 
       {mapPick && (
         <View style={[styles.banner, { top: insets.top + 10 }]}>
-          <Text style={styles.bannerText}>Map par tap karein: {mapPick === 'pickup' ? 'Pickup point' : 'Drop point'}</Text>
-          <Pressable onPress={() => setMapPick(null)} hitSlop={10}><Text style={styles.bannerCancel}>Cancel</Text></Pressable>
+          <Text style={styles.bannerText}>{t('p.tapMap', { point: mapPick === 'pickup' ? t('p.pickupPoint') : t('p.dropPoint') })}</Text>
+          <Pressable onPress={() => setMapPick(null)} hitSlop={10}><Text style={styles.bannerCancel}>{t('common.cancel')}</Text></Pressable>
         </View>
       )}
 
@@ -189,46 +191,46 @@ export default function PassengerScreen() {
           ) : pickup && drop ? (
             <ScrollView showsVerticalScrollIndicator={false}>
               <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-                <Text style={styles.h2}>Ride chunein</Text>
+                <Text style={styles.h2}>{t('p.chooseRide')}</Text>
                 {estimate ? <Text style={styles.meta}>{km(estimate.distanceKm)} · {mins(estimate.durationMin)}</Text> : null}
               </Row>
-              {(['bike', 'mini', 'car'] as VehicleType[]).map(t => {
-                const opt = estimate?.options.find(o => o.type === t);
-                const active = vehicle === t;
+              {(['bike', 'mini', 'car'] as VehicleType[]).map(v => {
+                const opt = estimate?.options.find(o => o.type === v);
+                const active = vehicle === v;
                 return (
-                  <Pressable key={t} style={[styles.opt, active && styles.optActive]} onPress={() => setVehicle(t)}>
-                    <Text style={styles.optIcon}>{VEHICLES[t].icon}</Text>
+                  <Pressable key={v} style={[styles.opt, active && styles.optActive]} onPress={() => setVehicle(v)}>
+                    <Text style={styles.optIcon}>{VEHICLES[v].icon}</Text>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.optTitle}>{VEHICLES[t].label}</Text>
-                      <Text style={styles.optDesc}>{VEHICLES[t].desc}</Text>
+                      <Text style={styles.optTitle}>{VEHICLES[v].label}</Text>
+                      <Text style={styles.optDesc}>{t(VEHICLES[v].descKey)}</Text>
                     </View>
                     <Text style={styles.optFare}>{opt ? pkr(opt.fare) : estimating ? '…' : '—'}</Text>
                   </Pressable>
                 );
               })}
               <Button
-                title={estimate ? `${VEHICLES[vehicle].label} book karein` : 'Fare calculate ho raha hai…'}
+                title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
                 onPress={requestRide}
                 loading={busy}
                 disabled={!estimate}
                 style={{ marginTop: 6 }}
               />
-              <Text style={styles.cash}>💵 Payment: Cash · Fare estimate hai, final fare captain ke sath confirm karein</Text>
+              <Text style={styles.cash}>{t('p.cashNote')}</Text>
             </ScrollView>
           ) : (
             <View>
-              <Text style={styles.h2}>Assalam-o-Alaikum 👋</Text>
-              <Text style={styles.meta}>Pickup aur drop chunein, fare foran dekhein.</Text>
+              <Text style={styles.h2}>{t('p.hello')}</Text>
+              <Text style={styles.meta}>{t('p.helloSub')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
                 {[
-                  { name: 'Skardu International Airport', lat: 35.33881, lng: 75.53655, label: '✈️ Airport' },
-                  { name: 'Yadgar Chowk', lat: 35.30098, lng: 75.63017, label: '🏙️ Bazaar' },
-                  { name: 'Shangrila Resort', lat: 35.42756, lng: 75.45574, label: '🏝️ Shangrila' },
-                  { name: 'Satpara Lake', lat: 35.22857, lng: 75.62999, label: '🏞️ Satpara' },
-                  { name: 'DHQ Hospital Skardu', lat: 35.2901, lng: 75.65944, label: '🏥 DHQ' },
+                  { name: 'Skardu International Airport', lat: 35.33881, lng: 75.53655, label: 'quick.airport' as const },
+                  { name: 'Yadgar Chowk', lat: 35.30098, lng: 75.63017, label: 'quick.bazaar' as const },
+                  { name: 'Shangrila Resort', lat: 35.42756, lng: 75.45574, label: 'quick.shangrila' as const },
+                  { name: 'Satpara Lake', lat: 35.22857, lng: 75.62999, label: 'quick.satpara' as const },
+                  { name: 'DHQ Hospital Skardu', lat: 35.2901, lng: 75.65944, label: 'quick.dhq' as const },
                 ].map(p => (
-                  <Pressable key={p.name} style={styles.quick} onPress={() => setDrop(p)}>
-                    <Text style={styles.quickText}>{p.label}</Text>
+                  <Pressable key={p.name} style={styles.quick} onPress={() => setDrop({ name: p.name, lat: p.lat, lng: p.lng })}>
+                    <Text style={styles.quickText}>{t(p.label)}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
@@ -239,7 +241,7 @@ export default function PassengerScreen() {
 
       <PlacePicker
         visible={!!picker}
-        title={picker === 'pickup' ? 'Pickup location' : 'Drop location'}
+        title={picker === 'pickup' ? t('p.pickupLocation') : t('p.dropLocation')}
         onClose={() => setPicker(null)}
         onPick={p => { if (picker) setPlace(picker, p); setPicker(null); }}
         onPickOnMap={() => { setMapPick(picker); setPicker(null); }}
@@ -250,7 +252,8 @@ export default function PassengerScreen() {
 }
 
 function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void }) {
-  const s = STATUS_TEXT[ride.status];
+  const { t } = useT();
+  const s = statusText(ride.status, t);
   const c = ride.captain;
   return (
     <View>
@@ -270,7 +273,7 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
             </View>
             <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
           </Row>
-          <Button title="Captain ko call karein" icon="📞" variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(`tel:${c.phone}`)} />
+          <Button title={t('p.callCaptain')} icon="📞" variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(`tel:${c.phone}`)} />
         </Card>
       ) : null}
 
@@ -284,23 +287,24 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
       </View>
 
       {['searching', 'accepted', 'arriving'].includes(ride.status) ? (
-        <Button title="Ride cancel karein" variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />
+        <Button title={t('p.cancelRide')} variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />
       ) : null}
     </View>
   );
 }
 
 function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
+  const { t } = useT();
   return (
     <View style={{ alignItems: 'center' }}>
       <Text style={{ fontSize: 40 }}>🎉</Text>
-      <Text style={styles.h2}>Aap pohnch gaye!</Text>
+      <Text style={styles.h2}>{t('p.arrived')}</Text>
       <Text style={styles.fareBig}>{pkr(ride.fare)}</Text>
-      <Text style={styles.meta}>Cash payment · {km(ride.distanceKm)}</Text>
-      <Text style={[styles.meta, { marginTop: 16, marginBottom: 8 }]}>{ride.captain?.name ?? 'Captain'} ko rate karein</Text>
+      <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>
+      <Text style={[styles.meta, { marginTop: 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
       <Stars value={stars} onChange={setStars} size={38} />
-      <Button title="Rating submit karein" onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
-      <Button title="Skip" variant="ghost" onPress={onSkip} style={{ alignSelf: 'stretch', height: 44 }} />
+      <Button title={t('p.submitRating')} onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
+      <Button title={t('common.skip')} variant="ghost" onPress={onSkip} style={{ alignSelf: 'stretch', height: 44 }} />
     </View>
   );
 }

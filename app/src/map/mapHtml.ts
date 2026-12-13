@@ -19,7 +19,7 @@ export const MAP_HTML = `<!DOCTYPE html>
   .maplibregl-ctrl-attrib{font-size:9px}
   #err{position:absolute;top:40%;left:0;right:0;text-align:center;color:#687076;display:none;padding:20px}
 </style></head>
-<body><div id="map"></div><div id="err">Map load nahi ho saka. Internet check karein.</div>
+<body><div id="map"></div><div id="err">__MAP_ERROR__</div>
 <script>
   // Native: react-native-webview bridge. Web build: the map runs in an iframe and talks to its parent.
   var post = function (m) {
