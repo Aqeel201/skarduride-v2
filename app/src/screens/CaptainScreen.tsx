@@ -9,7 +9,7 @@ import MapView from '../map/MapView';
 import { colors, radius, shadow } from '../theme';
 import type { Earnings, Ride, RideRequest, VehicleType } from '../types';
 import { fetchRoute } from '../utils/geo';
-import { km, mins, pkr, STATUS_TEXT, timeAgo, VEHICLES } from '../utils/format';
+import { CAPTAIN_STATUS_TEXT, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
 
@@ -181,7 +181,7 @@ function CaptainDashboard() {
         {current ? (
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>
-              <Chip text={STATUS_TEXT[current.status].title} color="#fff" bg={STATUS_TEXT[current.status].color} />
+              <Chip text={CAPTAIN_STATUS_TEXT[current.status] ?? current.status} />
               <Text style={styles.fare}>{pkr(current.fare)}</Text>
             </Row>
             <Text style={styles.passenger}>{current.passenger?.name}  <Text style={{ color: colors.accent }}>★ {current.passenger?.rating.toFixed(1)}</Text></Text>

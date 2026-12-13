@@ -53,7 +53,7 @@
       <td>${esc(r.passenger?.name)}<br><small>${esc(r.passenger?.phone)}</small></td>
       <td>${r.captain ? `${esc(r.captain.name)}<br><small>${esc(r.captain.vehicle?.plate)}</small>` : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm ?? '—'}</td><td>${pkr(r.fare)}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
     </tr>`).join('')}` : '<tr><td class="empty">Abhi koi ride nahi</td></tr>';
 
   function renderUsers() {

@@ -19,6 +19,12 @@ export const STATUS_TEXT: Record<RideStatus, { title: string; sub: string; color
   cancelled: { title: 'Ride cancel ho gayi', sub: '', color: '#E5484D' },
 };
 
+export const CAPTAIN_STATUS_TEXT: Partial<Record<RideStatus, string>> = {
+  accepted: 'Pickup ki taraf jayein',
+  arriving: 'Passenger ka intezar',
+  ontrip: 'Trip jari hai',
+};
+
 export function timeAgo(iso: string) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 60) return 'abhi';

@@ -1,0 +1,57 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { colors } from '../theme';
+import type { MapHandle, MapState } from './MapView';
+import type { LatLng } from '../types';
+import { MAP_HTML } from './mapHtml';
+
+// Web build (used for previews/tests): same MapLibre page inside an iframe.
+const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }>(function MapView({ onTap, ...state }, ref) {
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const [ready, setReady] = useState(false);
+  const json = JSON.stringify(state);
+  // A blob URL (not srcDoc) keeps the page's origin, which MapLibre's web workers need.
+  const [src] = useState(() => URL.createObjectURL(new Blob([MAP_HTML], { type: 'text/html' })));
+  useEffect(() => () => URL.revokeObjectURL(src), [src]);
+  const tapRef = useRef(onTap);
+  tapRef.current = onTap;
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      try {
+        const m = JSON.parse(e.data);
+        if (m.type === 'ready') setReady(true);
+        else if (m.type === 'tap') tapRef.current?.({ lat: m.lat, lng: m.lng });
+      } catch {}
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  useEffect(() => {
+    const w = frame.current?.contentWindow as (Window & { setMapState?: (s: unknown) => void }) | null | undefined;
+    if (ready && w?.setMapState) w.setMapState(JSON.parse(json));
+  }, [json, ready]);
+
+  useImperativeHandle(ref, () => ({
+    recenter: () => (frame.current?.contentWindow as (Window & { recenter?: () => void }) | null)?.recenter?.(),
+  }), []);
+
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <iframe ref={frame} src={src} style={{ border: 0, width: '100%', height: '100%' }} title="map" />
+      {!ready && (
+        <View style={styles.loading} pointerEvents="none">
+          <ActivityIndicator color={colors.primary} size="large" />
+        </View>
+      )}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e8ece9' },
+});
+
+export default MapView;

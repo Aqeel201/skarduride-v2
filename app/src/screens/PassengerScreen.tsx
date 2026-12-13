@@ -71,8 +71,9 @@ export default function PassengerScreen() {
   const poll = useCallback(async () => {
     if (!ride) return;
     const { ride: active } = await api.activeRide();
-    if (active) { setRide(active); return; }
-    const { ride: last } = await api.ride(ride.id); // ride left the active states
+    if (active && active.status !== 'completed' && active.status !== 'cancelled') { setRide(active); return; }
+    // The ride has left the active states: find out how it ended.
+    const last = active ?? (await api.ride(ride.id)).ride;
     setRide(null);
     if (last.status === 'completed') { setFinished(last); setStars(5); }
     else if (last.cancelledBy !== 'passenger') Alert.alert('Ride cancel', 'Koi captain nahi mila. Dobara koshish karein.');

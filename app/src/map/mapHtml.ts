@@ -4,11 +4,13 @@ import { MAP_STYLE_URL, SKARDU_CENTER } from '../config';
 // Free & key-less: OpenFreeMap vector tiles (OpenStreetMap data).
 export const MAP_HTML = `<!DOCTYPE html>
 <html><head>
+<meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet" />
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <style>
   html,body,#map{margin:0;padding:0;height:100%;width:100%;background:#e8ece9;font-family:sans-serif}
+  .pinwrap{width:34px;height:40px;display:flex;justify-content:center}
   .pin{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
   .pin span{transform:rotate(45deg);color:#fff;font-weight:700;font-size:13px}
   .pickup{background:#0E7C66}.drop{background:#E5484D}
@@ -19,7 +21,12 @@ export const MAP_HTML = `<!DOCTYPE html>
 </style></head>
 <body><div id="map"></div><div id="err">Map load nahi ho saka. Internet check karein.</div>
 <script>
-  var post = function (m) { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
+  // Native: react-native-webview bridge. Web build: the map runs in an iframe and talks to its parent.
+  var post = function (m) {
+    var msg = JSON.stringify(m);
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
+    else if (window.parent !== window) window.parent.postMessage(msg, '*');
+  };
   window.onerror = function (msg) { post({ type: 'error', message: String(msg) }); };
   if (!window.maplibregl) { document.getElementById('err').style.display = 'block'; post({ type: 'error', message: 'maplibre not loaded' }); }
   var map = new maplibregl.Map({
@@ -55,8 +62,8 @@ export const MAP_HTML = `<!DOCTYPE html>
     var refit = s.fit !== false && (JSON.stringify([s.pickup, s.drop, (s.route || []).length]) !== JSON.stringify([state.pickup, state.drop, (state.route || []).length]));
     state = s;
     if (!loaded) return;
-    setMarker('pickup', s.pickup, function () { return el('pin pickup', '<span>A</span>'); });
-    setMarker('drop', s.drop, function () { return el('pin drop', '<span>B</span>'); });
+    setMarker('pickup', s.pickup, function () { return el('pinwrap', '<div class="pin pickup"><span>A</span></div>'); });
+    setMarker('drop', s.drop, function () { return el('pinwrap', '<div class="pin drop"><span>B</span></div>'); });
     setMarker('captain', s.captain, function () { return el('car', s.captainIcon || '🚗'); }, 'center');
     setMarker('me', s.me, function () { return el('me'); }, 'center');
     setRoute(s.route);
@@ -64,5 +71,6 @@ export const MAP_HTML = `<!DOCTYPE html>
   };
   window.recenter = function () { fit(); };
   map.on('load', function () { loaded = true; post({ type: 'ready' }); window.setMapState(state); });
+  map.on('error', function (e) { post({ type: 'error', message: e && e.error ? String(e.error.message) : 'map error' }); });
   map.on('click', function (e) { post({ type: 'tap', lat: e.lngLat.lat, lng: e.lngLat.lng }); });
 </script></body></html>`;

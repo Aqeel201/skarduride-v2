@@ -14,7 +14,21 @@
 
 ---
 
-<!-- SCREENSHOTS -->
+## Screenshots
+
+| Login | Home | Fare options | Captain found |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/01-login.png" width="190"> | <img src="docs/screenshots/03-home.png" width="190"> | <img src="docs/screenshots/05-fares.png" width="190"> | <img src="docs/screenshots/07-accepted.png" width="190"> |
+
+| Rate the ride | Ride history | Captain: requests | Captain: active trip |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/09-rate.png" width="190"> | <img src="docs/screenshots/10-history.png" width="190"> | <img src="docs/screenshots/13-captain-requests.png" width="190"> | <img src="docs/screenshots/14-captain-trip.png" width="190"> |
+
+**Admin panel**
+
+<img src="docs/screenshots/admin-dashboard.png" width="780">
+
+> Screenshots are from the test run of the full flow (demo accounts).
 
 ## Features
 
