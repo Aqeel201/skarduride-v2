@@ -1,10 +1,10 @@
 App title: SkarduRide
 Package name: com.skarduride.app
-Version: 2.1.0 (versionCode 2)
+Version: 2.1.1 (versionCode 3)
 Category: Travel & Local / Navigation (Amazon: Travel > Transportation)
 Content rating: Everyone (no mature content; shares user location with the captain during a ride)
 Price: Free, no in-app purchases, no ads
-Supported devices: Android 7.0+ (minSdk 24), arm64-v8a phones
+Supported devices: Android 7.0+ (minSdk 24), armeabi-v7a + arm64-v8a (32-bit and 64-bit phones and Fire tablets)
 Permissions: location (while using the app), internet
 Contact email: aqeelah633@gmail.com
 Website: https://skarduride-v2.vercel.app

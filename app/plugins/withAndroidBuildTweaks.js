@@ -1,10 +1,11 @@
 // Expo config plugin: build tweaks for Linux build hosts (incl. arm64 hosts running x86-64 tools via emulation).
 // - Points react { hermesCommand } at the Linux x64 hermesc shipped in node_modules (the %OS-BIN%
 //   auto-detection fails on non-x64 Linux with "OS not recognized").
-// - Builds native code for arm64-v8a only (covers practically all phones in use today, smaller APK).
+// - Builds native code for armeabi-v7a + arm64-v8a (32-bit + 64-bit), so 32-bit devices such as
+//   Amazon Fire tablets are supported (Amazon Appstore rejects arm64-only APKs for them).
 const { withAppBuildGradle, withGradleProperties } = require('expo/config-plugins');
 
-const ABIS = 'arm64-v8a';
+const ABIS = 'armeabi-v7a,arm64-v8a';
 
 module.exports = function withAndroidBuildTweaks(config) {
   config = withAppBuildGradle(config, cfg => {

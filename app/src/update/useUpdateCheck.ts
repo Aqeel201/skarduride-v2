@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { api } from '../api/client';
 import type { AppVersion } from '../types';
 
-export const CURRENT_VERSION = Constants.expoConfig?.version ?? '2.1.0';
+export const CURRENT_VERSION = Constants.expoConfig?.version ?? '2.1.1';
 export const CURRENT_CODE = Number(Constants.expoConfig?.android?.versionCode ?? 0);
 
 /** True when the server's build is newer than this one. Falls back to comparing version names. */
