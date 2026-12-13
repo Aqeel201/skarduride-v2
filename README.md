@@ -44,14 +44,16 @@
 - Cancel before the trip starts, rate the captain, ride history
 
 **Captain**
-- Register a vehicle (bike / mini / car, model, plate, color)
+- Driver verification (KYC): full name, CNIC number, CNIC front/back, selfie, driving licence, vehicle and its registration photo (camera or gallery, compressed in-app)
+- Status screen (under review / rejected with reason / approved); resubmit after a rejection. Only approved captains can go online or accept rides (enforced by the API)
 - Go online / offline, see nearby requests for your vehicle type sorted by distance
 - Accept (first captain wins, atomically), update status, navigate with Google Maps, call passenger
 - Earnings: today, this week, all time, 10% commission breakdown
 
 **Admin panel** (`/admin`)
 - Stats (users, captains online, active / completed / cancelled rides, gross fares, commission)
-- Rides with status filter, users with search and block / unblock, captains with online status
+- Rides with status filter, users with search and block / unblock, captains with online and KYC status
+- Driver KYC: pending list with count, full details and document photos (served only to a logged-in admin), approve / reject with a reason, approved and rejected lists
 
 ## Tech stack
 
@@ -135,7 +137,10 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | POST | `/api/auth/google` | `{ idToken, phone?, name? }` → `{ token, user }` or `{ needProfile, email, name }` for a new user |
 | GET | `/api/app/version` | latest Android build: `latestVersion`, `versionCode`, `apkUrl`, `notes` |
 | GET / PATCH | `/api/me` | profile |
-| POST | `/api/me/captain` | register vehicle |
+| POST | `/api/me/captain` | register vehicle (legacy; still needs KYC approval to go online) |
+| GET | `/api/kyc` | own verification status, details and which photos are uploaded |
+| POST | `/api/kyc/image` | `{ kind, data }` one compressed JPEG/PNG as base64 (`cnicFront`, `cnicBack`, `selfie`, `license`, `vehicleReg`) |
+| POST | `/api/kyc/submit` | `{ fullName, cnic, vehicle }` → status `pending` |
 | POST | `/api/fare/estimate` | `{ pickup, drop }` → distance, time, fares |
 | POST | `/api/rides` | request ride |
 | GET | `/api/rides/active`, `/api/rides/history`, `/api/rides/:id` | |
@@ -143,7 +148,11 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | POST | `/api/captain/status`, `/api/captain/location` | online / location |
 | GET | `/api/captain/requests`, `/api/captain/earnings` | |
 | POST | `/api/captain/rides/:id/accept`, `/api/captain/rides/:id/status` | |
-| * | `/api/admin/*` | admin (JWT from `/api/admin/login`) |
+| * | `/api/admin/*` | admin (JWT from `/api/admin/login`), incl. `/api/admin/kyc`, `/api/admin/kyc/:id`, `/api/admin/kyc/:id/image/:kind`, `/api/admin/kyc/:id/approve`, `/api/admin/kyc/:id/reject` |
+
+## OTP / SMS
+
+OTP delivery sits behind a provider interface in `backend/src/otp/index.js` (`code()` + `send(phone, code)`). The default `demo` provider uses code `123456` and shows it in the app. To connect a real SMS gateway, add `backend/src/otp/providers/<name>.js`, register it in `PROVIDERS`, and set `OTP_PROVIDER=<name>`, `DEMO_OTP=false` and the gateway's own keys as Vercel environment variables (never in code).
 
 ## Google Sign-In
 
@@ -159,11 +168,11 @@ New Google users add their mobile number once, so captains and passengers can ca
 2. Build the APK and publish it as a GitHub release asset.
 3. Update `backend/src/appVersion.js` (version, versionCode, apkUrl, notes) and deploy the backend; installed apps then offer the update.
 
-## Limitations (v2.1)
+## Limitations (v2.1.3)
 
-- No SMS provider yet: OTP runs in **demo mode** (code `123456`, shown in the app). Set `DEMO_OTP=false` and add an SMS gateway before a public launch.
+- No SMS provider yet: OTP runs in **demo mode** (code `123456`, shown in the app). Plug in an SMS provider (see OTP / SMS) before a public launch.
 - Cash only; no in-app payments.
-- Captain documents (CNIC / licence) are not verified in-app.
+- Driver documents are checked by a person in the admin panel (no automatic CNIC / NADRA check).
 - Updates use polling (4 s), not push notifications.
 - Public OSRM / Nominatim servers are rate-limited; fine for a pilot, self-host for scale.
 

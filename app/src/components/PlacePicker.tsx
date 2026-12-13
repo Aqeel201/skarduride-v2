@@ -5,6 +5,7 @@ import { useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
 import type { Place } from '../types';
 import { searchLocal, searchOnline } from '../utils/geo';
+import { useKeyboardHeight } from './KeyboardAware';
 
 type Props = {
   visible: boolean;
@@ -22,6 +23,7 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
   const [online, setOnline] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const local = useMemo(() => searchLocal(q), [q]);
+  const kb = useKeyboardHeight(); // the Modal window is edge-to-edge too, so keep results scrollable above the keyboard
 
   useEffect(() => { if (!visible) { setQ(''); setOnline([]); } }, [visible]);
 
@@ -66,7 +68,7 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
           data={data}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(p, i) => `${p.name}-${p.lat}-${i}`}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          contentContainerStyle={{ paddingBottom: (kb > 0 ? kb : insets.bottom) + 24 }}
           ListHeaderComponent={<Text style={styles.section}>{q ? t('pp.results') : t('pp.popular')}</Text>}
           ListFooterComponent={loading ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} /> : undefined}
           ListEmptyComponent={!loading ? <Text style={styles.none}>{t('pp.none')}</Text> : undefined}

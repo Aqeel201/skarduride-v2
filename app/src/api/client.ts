@@ -1,6 +1,6 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, Earnings, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { AppVersion, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -9,9 +9,9 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public data?: any) { super(message); }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs = 20000): Promise<T> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
       method,
@@ -41,6 +41,11 @@ export const api = {
   me: () => request<{ user: User }>('GET', '/me'),
   updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),
+  kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),
+  uploadKycImage: (kind: KycKind, base64: string) =>
+    request<{ ok: boolean; kind: KycKind; size: number }>('POST', '/kyc/image', { kind, data: base64 }, 90000),
+  submitKyc: (data: { fullName: string; cnic: string; vehicle: Vehicle }) =>
+    request<{ user: User; kyc: KycInfo }>('POST', '/kyc/submit', data),
 
   estimate: (pickup: Place, drop: Place) => request<Estimate>('POST', '/fare/estimate', { pickup, drop }),
   requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType) =>

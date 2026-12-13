@@ -27,6 +27,7 @@
         <button data-view="rides">Rides</button>
         <button data-view="users">Users</button>
         <button data-view="captains">Captains</button>
+        <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
     </header>
@@ -56,7 +57,26 @@
         <h2>Captains</h2>
         <div class="table-wrap"><table id="captains"></table></div>
       </div>
+      <div id="view-kyc" class="view hidden">
+        <div class="toolbar">
+          <h2>Driver verification</h2>
+          <select id="kycStatus">
+            <option value="pending">Pending review</option>
+            <option value="approved">Approved drivers</option>
+            <option value="rejected">Rejected</option>
+            <option value="not_submitted">Captains not submitted</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table id="kyc"></table></div>
+      </div>
     </main>
+  </section>
+
+  <div id="kycModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button class="close ghost" id="kycClose" aria-label="Close">✕</button>
+      <div id="kycDetail"></div>
+    </div>
   </section>
   <script src="/admin/admin.js"></script>
 </body>

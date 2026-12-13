@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
@@ -32,7 +33,7 @@ export default function ProfileScreen() {
   ]);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAwareScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 40 }}>
       <View style={styles.head}>
         <View style={styles.avatar}><Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text></View>
         <Text style={styles.name}>{user.name}</Text>
@@ -96,7 +97,7 @@ export default function ProfileScreen() {
 
       <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 20 }} />
       <Text style={styles.version}>SkarduRide v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }
 

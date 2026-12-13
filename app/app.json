@@ -2,7 +2,7 @@
   "expo": {
     "name": "SkarduRide",
     "slug": "skarduride",
-    "version": "2.1.2",
+    "version": "2.1.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "ios": {
@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.skarduride.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#0E7C66",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -20,12 +20,14 @@
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -44,6 +46,14 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "SkarduRide aap ki location pickup point ke liye istemal karta hai."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SkarduRide needs your photos to upload driver verification documents.",
+          "cameraPermission": "SkarduRide uses the camera to take photos of your driver verification documents.",
+          "microphonePermission": false
         }
       ],
       "./plugins/withReleaseSigning",

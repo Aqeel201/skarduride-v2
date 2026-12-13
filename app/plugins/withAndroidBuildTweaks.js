@@ -6,7 +6,8 @@
 //   ndk.abiFilters also keeps the partial x86/x86_64 libs from prebuilt AARs out of the APK.
 // - Declares location hardware and portrait screen as optional (<uses-feature required="false">), so
 //   devices without GPS such as Amazon Fire tablets are not filtered out by app stores. Location
-//   permissions otherwise imply android.hardware.location(.gps/.network) as required.
+//   permissions otherwise imply android.hardware.location(.gps/.network) as required; the same goes for
+//   the camera (CAMERA permission for KYC photos; photos can also be picked from the gallery).
 const { withAppBuildGradle, withGradleProperties, withAndroidManifest } = require('expo/config-plugins');
 
 const OPTIONAL_FEATURES = [
@@ -14,6 +15,9 @@ const OPTIONAL_FEATURES = [
   'android.hardware.location.gps',
   'android.hardware.location.network',
   'android.hardware.screen.portrait',
+  // CAMERA permission (driver verification photos) would otherwise imply a required camera.
+  'android.hardware.camera',
+  'android.hardware.camera.autofocus',
 ];
 
 const ABIS = 'armeabi-v7a,arm64-v8a';

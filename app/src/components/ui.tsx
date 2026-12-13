@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle, type StyleProp } from 'react-native';
 import { colors, radius, shadow } from '../theme';
+import { notifyInputFocused } from './KeyboardAware';
 
 type BtnProps = {
   title: string; onPress?: () => void; loading?: boolean; disabled?: boolean;
@@ -34,7 +35,7 @@ export function Input({ label, ...p }: TextInputProps & { label?: string }) {
   return (
     <View style={{ marginBottom: 14 }}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <TextInput placeholderTextColor="#9BA1A6" {...p} style={[styles.input, p.style]} />
+      <TextInput placeholderTextColor="#9BA1A6" {...p} onFocus={e => { notifyInputFocused(); p.onFocus?.(e); }} style={[styles.input, p.style]} />
     </View>
   );
 }

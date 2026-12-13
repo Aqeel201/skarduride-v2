@@ -16,6 +16,72 @@ async function login(phone, name) {
   ok(!!v.token, `login ${name}`);
   return v;
 }
+const fakeJpeg = n => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 7), Buffer.from([0xff, 0xd9])]).toString('base64');
+const KINDS = ['cnicFront', 'cnicBack', 'selfie', 'license', 'vehicleReg'];
+async function kycFlow(C, sfx) {
+  const vehicle = { type: 'car', model: 'Toyota Corolla', plate: 'GLT-1234', color: 'White' };
+  const cnic = '71101' + sfx.padStart(7, '0') + '1';
+  let r = await call('POST', '/captain/status', { online: true }, C.token);
+  ok(r.status === 403 && r.kycStatus === 'not_submitted', 'unverified captain cannot go online');
+  r = await call('POST', '/kyc/submit', { fullName: 'Test Captain', cnic, vehicle }, C.token);
+  ok(r.status === 400 && Array.isArray(r.missing) && r.missing.length === 5, 'KYC submit without photos refused');
+  r = await call('POST', '/kyc/image', { kind: 'selfie', data: Buffer.from('hello world').toString('base64') }, C.token);
+  ok(r.status === 400, 'non-image upload refused');
+  r = await call('POST', '/kyc/image', { kind: 'passport', data: fakeJpeg(100) }, C.token);
+  ok(r.status === 400, 'unknown document type refused');
+  r = await call('POST', '/kyc/image', { kind: 'selfie', data: fakeJpeg(2.7 * 1024 * 1024) }, C.token);
+  ok(r.status === 413, 'oversized photo refused (' + r.status + ')');
+  for (const kind of KINDS) {
+    r = await call('POST', '/kyc/image', { kind, data: fakeJpeg(150 * 1024) }, C.token);
+    if (!(r.ok && r.kind === kind)) ok(false, 'upload ' + kind + ' ' + JSON.stringify(r));
+  }
+  ok(true, 'uploaded 5 KYC photos (150 KB each)');
+  r = await call('POST', '/kyc/submit', { fullName: 'Test Captain', cnic: '12345-678', vehicle }, C.token);
+  ok(r.status === 400, 'invalid CNIC refused');
+  r = await call('POST', '/kyc/submit', { fullName: 'Test Captain', cnic: cnic.slice(0, 5) + '-' + cnic.slice(5, 12) + '-' + cnic.slice(12), vehicle }, C.token);
+  ok(r.user && r.user.kyc.status === 'pending' && r.kyc.cnic.length === 15, 'KYC submitted -> pending');
+  r = await call('POST', '/captain/status', { online: true }, C.token);
+  ok(r.status === 403 && r.kycStatus === 'pending', 'pending captain cannot go online');
+  r = await call('POST', '/captain/rides/000000000000000000000000/accept', null, C.token);
+  ok(r.status === 403, 'pending captain cannot accept rides');
+  r = await call('POST', '/kyc/image', { kind: 'selfie', data: fakeJpeg(100) }, C.token);
+  ok(r.status === 409, 'photos locked while under review');
+  // admin side
+  r = await call('GET', '/admin/kyc');
+  ok(r.status === 401, 'admin KYC list requires auth');
+  r = await fetch(BASE + `/admin/kyc/${C.user.id}/image/selfie`);
+  ok(r.status === 401, 'admin KYC image requires auth');
+  r = await call('GET', `/admin/kyc/${C.user.id}/image/selfie`, null, C.token);
+  ok(r.status === 401, 'user token cannot read KYC images');
+  if (!process.env.ADMIN_PASSWORD) { ok(false, 'ADMIN_PASSWORD env needed for admin KYC tests'); return; }
+  const A = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
+  ok(!!A, 'admin login');
+  r = await call('GET', '/admin/kyc?status=pending', null, A);
+  ok(r.pending >= 1 && r.drivers.some(d => d.id === C.user.id && d.cnic && d.vehicle.plate === 'GLT-1234'), `admin sees pending KYC (count ${r.pending})`);
+  const st = await call('GET', '/admin/stats', null, A);
+  ok(st.kycPending >= 1, 'stats include kycPending');
+  r = await call('GET', `/admin/kyc/${C.user.id}`, null, A);
+  ok(r.driver && r.images.length === 5, 'admin KYC detail lists 5 photos');
+  const img = await fetch(BASE + `/admin/kyc/${C.user.id}/image/cnicFront`, { headers: { Authorization: 'Bearer ' + A } });
+  const bytes = Buffer.from(await img.arrayBuffer());
+  ok(img.status === 200 && img.headers.get('content-type').startsWith('image/jpeg') && bytes[0] === 0xff && bytes.length > 150000, 'admin can view KYC photo');
+  r = await call('POST', `/admin/kyc/${C.user.id}/reject`, { reason: '' }, A);
+  ok(r.status === 400, 'reject needs a reason');
+  r = await call('POST', `/admin/kyc/${C.user.id}/reject`, { reason: 'CNIC photo is blurry' }, A);
+  ok(r.ok && r.driver.kycStatus === 'rejected', 'admin rejected with reason');
+  r = await call('GET', '/kyc', null, C.token);
+  ok(r.kyc && r.kyc.status === 'rejected' && r.kyc.reason === 'CNIC photo is blurry' && r.kyc.images.selfie, 'driver sees rejection reason');
+  r = await call('POST', '/captain/status', { online: true }, C.token);
+  ok(r.status === 403 && r.kycStatus === 'rejected', 'rejected captain cannot go online');
+  r = await call('POST', '/kyc/image', { kind: 'cnicFront', data: fakeJpeg(1000) }, C.token);
+  ok(r.ok, 'driver can replace a photo after rejection');
+  r = await call('POST', '/kyc/submit', { fullName: 'Test Captain', cnic, vehicle }, C.token);
+  ok(r.user && r.user.kyc.status === 'pending', 'resubmitted -> pending');
+  r = await call('POST', `/admin/kyc/${C.user.id}/approve`, null, A);
+  ok(r.ok && r.driver.kycStatus === 'approved', 'admin approved');
+  r = await call('GET', '/admin/kyc?status=approved', null, A);
+  ok(r.drivers.some(d => d.id === C.user.id), 'approved list shows driver');
+}
 (async () => {
   const h = await call('GET', '/health'); ok(h.db === 'up', 'health db up');
   const sfx = String(Date.now()).slice(-7);
@@ -26,8 +92,10 @@ async function login(phone, name) {
   const est = await call('POST', '/fare/estimate', { pickup, drop });
   ok(est.options && est.options.length === 3 && est.distanceKm > 5, `estimate ${est.distanceKm} km via ${est.source}: ` + (est.options || []).map(o => o.type + '=' + o.fare).join(', '));
   const reg = await call('POST', '/me/captain', { vehicle: { type: 'car', model: 'Toyota Corolla', plate: 'GLT-1234', color: 'White' } }, C.token);
-  ok(reg.user && reg.user.isCaptain, 'captain registered');
-  await call('POST', '/captain/status', { online: true, location: { lat: 35.30, lng: 75.62 } }, C.token);
+  ok(reg.user && reg.user.isCaptain && reg.user.kyc.status === 'not_submitted', 'captain registered (legacy endpoint), KYC not_submitted');
+  await kycFlow(C, sfx);
+  const on = await call('POST', '/captain/status', { online: true, location: { lat: 35.30, lng: 75.62 } }, C.token);
+  ok(on.user && on.user.online, 'approved captain can go online');
   const ride = await call('POST', '/rides', { pickup, drop, vehicleType: 'car' }, P.token);
   ok(ride.status === 201 && ride.ride.status === 'searching', 'ride requested, fare ' + (ride.ride && ride.ride.fare));
   const dup = await call('POST', '/rides', { pickup, drop, vehicleType: 'car' }, P.token);

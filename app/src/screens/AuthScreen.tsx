@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleAvailable, googleSignIn } from '../auth/google';
@@ -96,8 +97,7 @@ export default function AuthScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.dark }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAwareScrollView style={{ backgroundColor: colors.dark }} contentContainerStyle={{ flexGrow: 1 }} spacerStyle={{ backgroundColor: '#fff' }}>
         <View style={[styles.hero, { paddingTop: insets.top + 36 }]}>
           <Text style={styles.mountains}>🏔️</Text>
           <Text style={styles.brand}>Skardu<Text style={{ color: colors.accent }}>Ride</Text></Text>
@@ -179,8 +179,7 @@ export default function AuthScreen() {
             </>
           )}
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   );
 }
 

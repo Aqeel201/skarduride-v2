@@ -5,6 +5,8 @@ const connect = require('./db');
 const User = require('./models/User');
 const Ride = require('./models/Ride');
 const Otp = require('./models/Otp');
+const KycImage = require('./models/KycImage');
+const { getOtpProvider } = require('./otp');
 const { sign, requireUser, requireAdmin } = require('./auth');
 const { RATES, haversineKm, fareFor, routeInfo, estimates } = require('./fare');
 const { OAuth2Client } = require('google-auth-library');
@@ -26,10 +28,12 @@ async function verifyGoogleIdToken(idToken) {
 const app = express();
 app.disable('x-powered-by');
 app.use(cors());
-app.use(express.json({ limit: '100kb' }));
+// KYC photo uploads are compressed in the app (~1000px JPEG); each request stays far below Vercel's 4.5 MB body limit.
+const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' });
+app.use((req, res, next) => (req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next));
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-const DEMO_OTP = () => (process.env.DEMO_OTP || 'true') !== 'false';
+const DEMO_OTP = () => getOtpProvider().demo;
 const ACTIVE = ['searching', 'accepted', 'arriving', 'ontrip'];
 const SEARCH_RADIUS_KM = 25;
 const ONLINE_WINDOW_MS = 3 * 60 * 1000;
@@ -57,11 +61,13 @@ function normPhone(p) {
 const validPlace = p => p && typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
 const cleanPlace = p => ({ name: String(p.name || 'Pinned location').slice(0, 120), lat: +p.lat, lng: +p.lng });
 
+const kycStatus = u => (u && u.kyc && u.kyc.status) || 'not_submitted';
 function publicUser(u) {
   if (!u) return null;
   return {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
     online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
+    kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
   };
 }
 function captainCard(u) {
@@ -83,7 +89,7 @@ async function rideView(r) {
 app.get(['/api', '/api/health'], wrap(async (req, res) => {
   let db = 'down';
   try { await connect(); db = 'up'; } catch (e) { db = 'down: ' + e.message; }
-  res.json({ ok: true, service: 'SkarduRide API v2', db, demoOtp: DEMO_OTP(), time: new Date().toISOString() });
+  res.json({ ok: true, service: 'SkarduRide API v2', db, demoOtp: DEMO_OTP(), otpProvider: getOtpProvider().name, time: new Date().toISOString() });
 }));
 app.get('/api/config', (req, res) => res.json({
   rates: RATES, demoOtp: DEMO_OTP(), demoOtpCode: DEMO_OTP() ? '123456' : undefined,
@@ -102,12 +108,18 @@ app.use('/api', wrap(async (req, res, next) => { await connect(); next(); }));
 app.post('/api/auth/request-otp', limit(8, 10 * 60 * 1000), wrap(async (req, res) => {
   const phone = normPhone(req.body.phone);
   if (!phone) return res.status(400).json({ error: 'Enter a valid Pakistani mobile number (03XXXXXXXXX)' });
-  const code = DEMO_OTP() ? '123456' : String(crypto.randomInt(100000, 999999));
+  const provider = getOtpProvider();
+  const code = provider.code();
   await Otp.deleteMany({ phone });
   await Otp.create({ phone, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000) });
+  try { await provider.send(phone, code); } catch (e) {
+    console.error('OTP send failed via', provider.name, e.message);
+    await Otp.deleteMany({ phone });
+    return res.status(503).json({ error: 'Could not send the code right now. Please try again shortly.' });
+  }
   const exists = !!(await User.exists({ phone }));
-  // No SMS provider on the free tier: in demo mode the code is returned so the app can show it.
-  res.json({ ok: true, phone, isNewUser: !exists, demo: DEMO_OTP(), demoCode: DEMO_OTP() ? code : undefined });
+  // Demo provider (no SMS gateway yet): the code is returned so the app can show it.
+  res.json({ ok: true, phone, isNewUser: !exists, demo: provider.demo, demoCode: provider.demo ? code : undefined });
 }));
 
 app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res) => {
@@ -158,7 +170,7 @@ app.get('/api/me', requireUser, wrap(async (req, res) => res.json({ user: public
 app.patch('/api/me', requireUser, wrap(async (req, res) => {
   const u = req.user;
   if (req.body.name) u.name = String(req.body.name).trim().slice(0, 60);
-  if (req.body.vehicle) {
+  if (req.body.vehicle && !kycLocked(u)) { // vehicle is part of driver verification; locked while pending/approved
     const v = req.body.vehicle;
     if (v.type && RATES[v.type]) u.vehicle.type = v.type;
     ['model', 'plate', 'color'].forEach(k => { if (typeof v[k] === 'string') u.vehicle[k] = v[k].trim().slice(0, 40); });
@@ -175,6 +187,64 @@ app.post('/api/me/captain', requireUser, wrap(async (req, res) => {
   u.vehicle = { type: v.type, model: String(v.model || '').slice(0, 40), plate: String(v.plate).trim().toUpperCase().slice(0, 20), color: String(v.color || '').slice(0, 20) };
   await u.save();
   res.json({ user: publicUser(u) });
+}));
+
+// ---------- driver verification (KYC) ----------
+const KYC_KINDS = ['cnicFront', 'cnicBack', 'selfie', 'license', 'vehicleReg'];
+const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
+const normCnic = c => { const d = String(c || '').replace(/\D/g, ''); return d.length === 13 ? d : null; };
+const fmtCnic = d => d ? `${d.slice(0, 5)}-${d.slice(5, 12)}-${d.slice(12)}` : '';
+function imageType(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  return null;
+}
+async function kycView(u) {
+  const imgs = await KycImage.find({ user: u._id }).select('kind size updatedAt');
+  return {
+    status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined,
+    fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),
+    submittedAt: u.kyc && u.kyc.submittedAt, reviewedAt: u.kyc && u.kyc.reviewedAt,
+    vehicle: u.vehicle, images: Object.fromEntries(KYC_KINDS.map(k => [k, imgs.some(i => i.kind === k)])),
+  };
+}
+const kycLocked = u => ['pending', 'approved'].includes(kycStatus(u));
+app.get('/api/kyc', requireUser, wrap(async (req, res) => res.json({ kyc: await kycView(req.user) })));
+app.post('/api/kyc/image', requireUser, limit(40, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = req.user;
+  if (kycLocked(u)) return res.status(409).json({ error: kycStatus(u) === 'approved' ? 'Your verification is already approved' : 'Your verification is under review' });
+  const kind = String(req.body.kind || '');
+  if (!KYC_KINDS.includes(kind)) return res.status(400).json({ error: 'Unknown document type' });
+  const b64 = String(req.body.data || '').replace(/^data:image\/\w+;base64,/, '');
+  const buf = Buffer.from(b64, 'base64');
+  if (!buf.length) return res.status(400).json({ error: 'Photo is missing' });
+  if (buf.length > MAX_IMAGE_BYTES) return res.status(413).json({ error: 'Photo is too large' });
+  const type = imageType(buf);
+  if (!type) return res.status(400).json({ error: 'Photo must be a JPEG or PNG image' });
+  await KycImage.findOneAndUpdate({ user: u._id, kind }, { $set: { data: buf, contentType: type, size: buf.length } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  res.json({ ok: true, kind, size: buf.length });
+}));
+app.post('/api/kyc/submit', requireUser, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = req.user;
+  if (kycLocked(u)) return res.status(409).json({ error: kycStatus(u) === 'approved' ? 'Your verification is already approved' : 'Your verification is under review' });
+  const fullName = String(req.body.fullName || '').trim().replace(/\s+/g, ' ');
+  if (fullName.length < 3 || fullName.length > 60) return res.status(400).json({ error: 'Enter your full name as on your CNIC' });
+  const cnic = normCnic(req.body.cnic);
+  if (!cnic) return res.status(400).json({ error: 'CNIC number must be 13 digits' });
+  const v = req.body.vehicle || {};
+  if (!RATES[v.type]) return res.status(400).json({ error: 'Choose a vehicle type (bike / mini / car)' });
+  if (!v.plate || String(v.plate).trim().length < 3) return res.status(400).json({ error: 'Enter the number plate' });
+  const taken = await User.exists({ _id: { $ne: u._id }, 'kyc.cnic': cnic, 'kyc.status': { $in: ['pending', 'approved'] } });
+  if (taken) return res.status(409).json({ error: 'This CNIC is already registered with another driver account' });
+  const have = (await KycImage.find({ user: u._id }).select('kind')).map(i => i.kind);
+  const missing = KYC_KINDS.filter(k => !have.includes(k));
+  if (missing.length) return res.status(400).json({ error: 'Please add all required photos', missing });
+  u.isCaptain = true;
+  u.online = false;
+  u.vehicle = { type: v.type, model: String(v.model || '').trim().slice(0, 40), plate: String(v.plate).trim().toUpperCase().slice(0, 20), color: String(v.color || '').trim().slice(0, 20) };
+  u.kyc = { status: 'pending', fullName: fullName.slice(0, 60), cnic, reason: '', submittedAt: new Date(), reviewedAt: undefined };
+  await u.save();
+  res.json({ user: publicUser(u), kyc: await kycView(u) });
 }));
 
 // ---------- fare ----------
@@ -250,7 +320,16 @@ function requireCaptain(req, res, next) {
   if (!req.user.isCaptain) return res.status(403).json({ error: 'Please register as a captain first' });
   next();
 }
-app.post('/api/captain/status', requireUser, requireCaptain, wrap(async (req, res) => {
+// Only drivers whose verification an admin approved can go online or take rides.
+function requireApproved(req, res, next) {
+  const s = kycStatus(req.user);
+  if (s === 'approved') return next();
+  const error = s === 'pending' ? 'Your driver verification is under review. You can go online once it is approved.'
+    : s === 'rejected' ? 'Your driver verification was rejected. Please fix it and submit again.'
+    : 'Please complete driver verification before going online.';
+  res.status(403).json({ error, kycStatus: s });
+}
+app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) => (req.body.online ? requireApproved(req, res, next) : next()), wrap(async (req, res) => {
   const u = req.user;
   u.online = !!req.body.online;
   if (validPlace(req.body.location)) u.location = { lat: req.body.location.lat, lng: req.body.location.lng };
@@ -267,7 +346,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   u.lastSeen = new Date(); await u.save();
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (current) return res.json({ current: await rideView(current), requests: [] });
-  if (!u.online) return res.json({ current: null, requests: [] });
+  if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [] });
   const since = new Date(Date.now() - 15 * 60 * 1000);
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
@@ -278,7 +357,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list });
 }));
-app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, wrap(async (req, res) => {
+app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (busy) return res.status(409).json({ error: 'Please complete your current ride first' });
   const ride = await Ride.findOneAndUpdate(
@@ -328,12 +407,55 @@ app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
     Ride.aggregate([{ $match: { status: 'completed' } }, { $group: { _id: null, t: { $sum: '$fare' } } }]),
   ]);
   const gross = revenue[0] ? revenue[0].t : 0;
-  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: Math.round(gross * 0.1) });
+  const kycPending = await User.countDocuments({ 'kyc.status': 'pending' });
+  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: Math.round(gross * 0.1), kycPending });
 }));
 app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   const q = req.query.captains === '1' ? { isCaptain: true } : {};
   const users = await User.find(q).sort({ createdAt: -1 }).limit(300);
   res.json({ users: users.map(u => ({ ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen })) });
+}));
+const adminKycRow = u => ({
+  ...publicUser(u), blocked: u.blocked, kycStatus: kycStatus(u), fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),
+  reason: (u.kyc && u.kyc.reason) || '', submittedAt: u.kyc && u.kyc.submittedAt, reviewedAt: u.kyc && u.kyc.reviewedAt,
+});
+app.get('/api/admin/kyc', requireAdmin, wrap(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected', 'not_submitted'].includes(req.query.status) ? req.query.status : 'pending';
+  const q = status === 'not_submitted' ? { isCaptain: true, 'kyc.status': { $in: ['not_submitted', null] } } : { 'kyc.status': status };
+  const sort = status === 'pending' ? { 'kyc.submittedAt': 1 } : { 'kyc.reviewedAt': -1, createdAt: -1 };
+  const [users, pending] = await Promise.all([User.find(q).sort(sort).limit(300), User.countDocuments({ 'kyc.status': 'pending' })]);
+  res.json({ status, pending, drivers: users.map(adminKycRow) });
+}));
+app.get('/api/admin/kyc/:id', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  const imgs = await KycImage.find({ user: u._id }).select('kind size updatedAt');
+  res.json({ driver: adminKycRow(u), images: imgs.map(i => ({ kind: i.kind, size: i.size, updatedAt: i.updatedAt })) });
+}));
+app.get('/api/admin/kyc/:id/image/:kind', requireAdmin, wrap(async (req, res) => {
+  if (!KYC_KINDS.includes(req.params.kind)) return res.status(404).json({ error: 'not found' });
+  const img = await KycImage.findOne({ user: req.params.id, kind: req.params.kind }).catch(() => null);
+  if (!img) return res.status(404).json({ error: 'not found' });
+  res.set({ 'Content-Type': img.contentType || 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(img.data);
+}));
+app.post('/api/admin/kyc/:id/approve', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  if (kycStatus(u) !== 'pending') return res.status(400).json({ error: 'Only pending verifications can be approved' });
+  u.kyc.status = 'approved'; u.kyc.reason = ''; u.kyc.reviewedAt = new Date(); u.isCaptain = true;
+  await u.save();
+  res.json({ ok: true, driver: adminKycRow(u) });
+}));
+app.post('/api/admin/kyc/:id/reject', requireAdmin, wrap(async (req, res) => {
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (reason.length < 3) return res.status(400).json({ error: 'Write a reason so the driver knows what to fix' });
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  if (!['pending', 'approved'].includes(kycStatus(u))) return res.status(400).json({ error: 'Only pending or approved verifications can be rejected' });
+  u.kyc.status = 'rejected'; u.kyc.reason = reason; u.kyc.reviewedAt = new Date(); u.online = false;
+  await u.save();
+  res.json({ ok: true, driver: adminKycRow(u) });
 }));
 app.post('/api/admin/users/:id/block', requireAdmin, wrap(async (req, res) => {
   const u = await User.findByIdAndUpdate(req.params.id, { blocked: !!req.body.blocked, ...(req.body.blocked ? { online: false } : {}) }, { new: true }).catch(() => null);
@@ -348,6 +470,8 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: req.path === '/api/kyc/image' ? 'Photo is too large' : 'Request is too large' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request' });
   console.error(err);
   res.status(500).json({ error: err.message && err.message.includes('configured') ? err.message : 'Server error, please try again' });
 });

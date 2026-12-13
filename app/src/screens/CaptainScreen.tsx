@@ -2,72 +2,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
-import { Button, Card, Chip, Empty, Input, Row } from '../components/ui';
+import { Button, Card, Chip, Empty, Row } from '../components/ui';
 import { POLL_MS } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
 import MapView from '../map/MapView';
 import { colors, radius, shadow } from '../theme';
-import type { Earnings, Ride, RideRequest, VehicleType } from '../types';
+import type { Earnings, Ride, RideRequest } from '../types';
 import { fetchRoute } from '../utils/geo';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
+import DriverKycScreen from './DriverKycScreen';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
-  if (!user?.isCaptain) return <CaptainSignup />;
+  // Captains must pass driver verification (admin approval) before they can go online.
+  if (!user?.isCaptain || user.kyc?.status !== 'approved') return <DriverKycScreen />;
   return <CaptainDashboard />;
 }
 
-function CaptainSignup() {
-  const { setUser } = useAuth();
-  const insets = useSafeAreaInsets();
-  const { t } = useT();
-  const [type, setType] = useState<VehicleType>('car');
-  const [model, setModel] = useState('');
-  const [plate, setPlate] = useState('');
-  const [color, setColor] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    setBusy(true);
-    try {
-      const { user } = await api.becomeCaptain({ type, model: model.trim(), plate: plate.trim(), color: color.trim() });
-      setUser(user);
-    } catch (e: any) {
-      Alert.alert(t('cs.registration'), e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20 }} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>{t('cs.title')}</Text>
-      <Text style={styles.sub}>{t('cs.sub')}</Text>
-      <Card style={{ marginTop: 20 }}>
-        <Text style={styles.label}>{t('cs.vehicleType')}</Text>
-        <Row style={{ gap: 10, marginBottom: 16 }}>
-          {(['bike', 'mini', 'car'] as VehicleType[]).map(v => (
-            <Pressable key={v} onPress={() => setType(v)} style={[styles.typeBtn, type === v && styles.typeBtnActive]}>
-              <Text style={{ fontSize: 26 }}>{VEHICLES[v].icon}</Text>
-              <Text style={[styles.typeText, type === v && { color: colors.primary }]}>{VEHICLES[v].label}</Text>
-            </Pressable>
-          ))}
-        </Row>
-        <Input label={t('cs.model')} placeholder={type === 'bike' ? 'Honda CD 70' : 'Toyota Corolla'} value={model} onChangeText={setModel} />
-        <Input label={t('cs.plate')} placeholder="GLT-1234" autoCapitalize="characters" value={plate} onChangeText={setPlate} />
-        <Input label={t('cs.color')} placeholder={t('cs.colorPh')} value={color} onChangeText={setColor} />
-        <Button title={t('cs.register')} onPress={submit} loading={busy} disabled={plate.trim().length < 3 || model.trim().length < 2} />
-      </Card>
-      <Text style={styles.note}>{t('cs.note')}</Text>
-    </ScrollView>
-  );
-}
-
 function CaptainDashboard() {
-  const { user, setUser } = useAuth();
+  const { user, setUser, refresh } = useAuth();
   const insets = useSafeAreaInsets();
   const { t } = useT();
   const { location, locate } = useMyLocation();
@@ -80,7 +36,7 @@ function CaptainDashboard() {
   const lastLocSent = useRef(0);
 
   const loadEarnings = useCallback(() => api.earnings().then(setEarnings).catch(() => {}), []);
-  useEffect(() => { loadEarnings(); locate(); }, [loadEarnings, locate]);
+  useEffect(() => { loadEarnings(); locate(); refresh().catch(() => {}); }, [loadEarnings, locate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const poll = useCallback(async () => {
     const r = await api.captainRequests();
@@ -112,6 +68,7 @@ function CaptainDashboard() {
     } catch (e: any) {
       setOnline(!v);
       Alert.alert(t('c.status'), e.message);
+      if (e?.data?.kycStatus) refresh().catch(() => {}); // verification changed (e.g. revoked): show the KYC screen
     }
   };
 

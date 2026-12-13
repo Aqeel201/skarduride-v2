@@ -17,5 +17,14 @@ const UserSchema = new Schema({
   rating: { type: Number, default: 5 },
   ratingCount: { type: Number, default: 0 },
   blocked: { type: Boolean, default: false },
+  // Driver verification (KYC). Drivers must be approved by an admin before going online or taking rides.
+  kyc: {
+    status: { type: String, enum: ['not_submitted', 'pending', 'approved', 'rejected'], default: 'not_submitted', index: true },
+    fullName: { type: String, default: '' },
+    cnic: { type: String, default: '' },
+    reason: { type: String, default: '' },
+    submittedAt: Date,
+    reviewedAt: Date,
+  },
 }, { timestamps: true });
 module.exports = models.User || model('User', UserSchema);

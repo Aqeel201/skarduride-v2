@@ -8,6 +8,13 @@ export type User = {
   id: string; phone: string; name: string; isCaptain: boolean; vehicle?: Vehicle;
   online: boolean; rating: number; ratingCount: number; createdAt: string;
   email?: string; google?: boolean;
+  kyc?: { status: KycStatus; reason?: string };
+};
+export type KycStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected';
+export type KycKind = 'cnicFront' | 'cnicBack' | 'selfie' | 'license' | 'vehicleReg';
+export type KycInfo = {
+  status: KycStatus; reason?: string; fullName: string; cnic: string;
+  submittedAt?: string; reviewedAt?: string; vehicle?: Vehicle; images: Record<KycKind, boolean>;
 };
 export type AppVersion = {
   latestVersion: string; versionCode: number; apkUrl: string; releaseUrl?: string;
