@@ -7,11 +7,13 @@ module.exports = {
   releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.1.1',
   notes: [
     'Now runs on 32-bit and 64-bit devices, including Amazon Fire tablets',
-    'Sign in with Google (phone login still works)',
+    'Google Sign-In fixes for the release build',
+    'Bug fixes and stability improvements',
   ],
   notesUr: [
     'Ab 32-bit aur 64-bit dono devices par chalta hai, Amazon Fire tablets samait',
-    'Google se login (phone login bhi chalta hai)',
+    'Release build mein Google login ki fixes',
+    'Bug fixes aur behtar stability',
   ],
   minSupportedVersionCode: 1,
 };
