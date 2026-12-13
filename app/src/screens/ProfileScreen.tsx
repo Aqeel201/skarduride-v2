@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 import { api } from '../api/client';
+import { googleSignOut } from '../auth/google';
+import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { Button, Card, Input, Row } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
@@ -15,6 +16,7 @@ export default function ProfileScreen() {
   const { t, lang, setLang } = useT();
   const [name, setName] = useState(user?.name ?? '');
   const [saving, setSaving] = useState(false);
+  const { state: upd, check } = useUpdateCheck();
   if (!user) return null;
 
   const save = async () => {
@@ -26,7 +28,7 @@ export default function ProfileScreen() {
 
   const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
-    { text: t('pr.logout'), style: 'destructive', onPress: signOut },
+    { text: t('pr.logout'), style: 'destructive', onPress: async () => { await googleSignOut(); await signOut(); } },
   ]);
 
   return (
@@ -35,6 +37,7 @@ export default function ProfileScreen() {
         <View style={styles.avatar}><Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text></View>
         <Text style={styles.name}>{user.name}</Text>
         <Text style={styles.phone}>{user.phone}</Text>
+        {user.email ? <Text style={styles.email}>{user.email}</Text> : null}
         <Row style={{ gap: 8, marginTop: 8 }}>
           <Text style={styles.badge}>★ {user.rating.toFixed(1)}</Text>
           {user.isCaptain ? <Text style={styles.badge}>{VEHICLES[user.vehicle!.type].icon} Captain</Text> : null}
@@ -66,13 +69,33 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={{ marginTop: 14 }}>
+        <Text style={styles.section}>{t('pr.updates')}</Text>
+        <Text style={styles.row}>{t('pr.currentVersion', { v: CURRENT_VERSION })}</Text>
+        {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
+        {upd.status === 'error' ? <Text style={[styles.row, styles.err]}>{t('pr.updateFailed')}</Text> : null}
+        {upd.status === 'available' ? (
+          <View style={styles.updBox}>
+            <Text style={styles.updTitle}>{t('pr.updateAvailable', { v: upd.info.latestVersion })}</Text>
+            <Text style={styles.updSub}>{t('pr.whatsNew')}</Text>
+            {(lang === 'ur' && upd.info.notesUr?.length ? upd.info.notesUr : upd.info.notes).map((n, i) => (
+              <Text key={i} style={styles.row}>• {n}</Text>
+            ))}
+            <Button title={t('pr.download')} style={{ marginTop: 12 }} onPress={() => Linking.openURL(upd.info.apkUrl)} />
+            <Text style={styles.hint}>{t('pr.installHint')}</Text>
+          </View>
+        ) : (
+          <Button title={t('pr.checkUpdates')} variant="outline" style={{ marginTop: 12, height: 46 }} loading={upd.status === 'checking'} onPress={check} />
+        )}
+      </Card>
+
+      <Card style={{ marginTop: 14 }}>
         <Text style={styles.section}>{t('pr.help')}</Text>
         <Text style={styles.row}>{t('pr.helpText')}</Text>
         <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
       </Card>
 
       <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 20 }} />
-      <Text style={styles.version}>SkarduRide v{Constants.expoConfig?.version ?? '2.0.0'} · {t('pr.madeIn')}</Text>
+      <Text style={styles.version}>SkarduRide v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
     </ScrollView>
   );
 }
@@ -91,5 +114,12 @@ const styles = StyleSheet.create({
   langActive: { backgroundColor: '#fff' },
   langText: { fontWeight: '700', color: colors.muted },
   langTextActive: { color: colors.primary },
+  email: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  ok: { color: colors.primary, fontWeight: '700' },
+  err: { color: colors.danger },
+  updBox: { marginTop: 10, padding: 12, borderRadius: radius.md, backgroundColor: '#EAF6F2' },
+  updTitle: { fontSize: 16, fontWeight: '800', color: colors.primary },
+  updSub: { fontSize: 12, fontWeight: '800', color: colors.muted, marginTop: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
+  hint: { fontSize: 12, color: colors.muted, marginTop: 8, lineHeight: 17 },
   version: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 20 },
 });

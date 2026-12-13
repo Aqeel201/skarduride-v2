@@ -9,7 +9,8 @@
   <a href="https://skarduride-v2.vercel.app">Website</a> ·
   <a href="https://skarduride-v2.vercel.app/admin">Admin panel</a> ·
   <a href="https://skarduride-v2.vercel.app/api/health">API health</a> ·
-  <a href="https://github.com/Aqeel201/skarduride-v2/releases/latest">Download APK</a>
+  <a href="https://github.com/Aqeel201/skarduride-v2/releases/latest">Download APK</a> ·
+  <a href="https://skarduride-v2.vercel.app/privacy">Privacy</a>
 </p>
 
 ---
@@ -33,7 +34,8 @@
 ## Features
 
 **Passenger**
-- Phone-number login (demo OTP while no SMS provider is connected)
+- Sign in with Google (Android) or with a mobile number (demo OTP while no SMS provider is connected)
+- Check for updates in Profile, plus a dismissible banner when a newer APK is published
 - English by default, with a Language switch in Profile for Roman Urdu (choice is remembered)
 - Pick pickup / drop from popular Skardu places, search (OpenStreetMap), your GPS location, or by tapping the map
 - Road route on the map (OSRM), distance, time and fare estimate in PKR for Bike, Mini and Car
@@ -130,6 +132,8 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | --- | --- | --- |
 | POST | `/api/auth/request-otp` | `{ phone }` |
 | POST | `/api/auth/verify-otp` | `{ phone, code, name? }` → `{ token, user }` |
+| POST | `/api/auth/google` | `{ idToken, phone?, name? }` → `{ token, user }` or `{ needProfile, email, name }` for a new user |
+| GET | `/api/app/version` | latest Android build: `latestVersion`, `versionCode`, `apkUrl`, `notes` |
 | GET / PATCH | `/api/me` | profile |
 | POST | `/api/me/captain` | register vehicle |
 | POST | `/api/fare/estimate` | `{ pickup, drop }` → distance, time, fares |
@@ -141,7 +145,21 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | POST | `/api/captain/rides/:id/accept`, `/api/captain/rides/:id/status` | |
 | * | `/api/admin/*` | admin (JWT from `/api/admin/login`) |
 
-## Limitations (v2.0)
+## Google Sign-In
+
+Uses `@react-native-google-signin/google-signin` with OAuth clients in the Google Cloud project `skarduride`:
+a **Web** client (its ID is the ID-token audience, set in `app/src/config.ts` and `GOOGLE_WEB_CLIENT_ID` on the backend)
+and an **Android** client for package `com.skarduride.app` with the SHA-1 of the release upload key. A build signed with a
+different key (e.g. the debug key) needs its own SHA-1 added to an Android client, otherwise Google returns `DEVELOPER_ERROR`.
+New Google users add their mobile number once, so captains and passengers can call each other.
+
+## Releasing an update
+
+1. Bump `expo.version` and `expo.android.versionCode` in `app/app.json`.
+2. Build the APK and publish it as a GitHub release asset.
+3. Update `backend/src/appVersion.js` (version, versionCode, apkUrl, notes) and deploy the backend; installed apps then offer the update.
+
+## Limitations (v2.1)
 
 - No SMS provider yet: OTP runs in **demo mode** (code `123456`, shown in the app). Set `DEMO_OTP=false` and add an SMS gateway before a public launch.
 - Cash only; no in-app payments.

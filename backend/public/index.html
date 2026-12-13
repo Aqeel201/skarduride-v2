@@ -31,7 +31,7 @@
     <a class="primary" href="https://github.com/Aqeel201/skarduride-v2/releases/latest">Download Android app</a>
     <a class="ghost" href="/admin">Admin panel</a>
   </div>
-  <small>API status: <span id="st">checking…</span></small>
+  <small>API status: <span id="st">checking…</span> · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/terms" style="color:inherit">Terms</a></small>
 </main>
 <script>
   fetch('/api/health').then(r => r.json()).then(j => { document.getElementById('st').textContent = j.db === 'up' ? 'online ✓' : 'degraded'; })

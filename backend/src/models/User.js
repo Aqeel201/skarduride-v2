@@ -2,6 +2,8 @@ const { Schema, model, models } = require('mongoose');
 const UserSchema = new Schema({
   phone: { type: String, required: true, unique: true, index: true },
   name: { type: String, required: true, trim: true, maxlength: 60 },
+  email: { type: String, lowercase: true, trim: true, index: { unique: true, sparse: true } },
+  googleId: { type: String, index: { unique: true, sparse: true } },
   isCaptain: { type: Boolean, default: false },
   vehicle: {
     type: { type: String, enum: ['bike', 'car', 'mini'], default: 'car' },

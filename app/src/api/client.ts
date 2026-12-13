@@ -1,6 +1,6 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { Earnings, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { AppVersion, Earnings, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -35,6 +35,9 @@ export const api = {
     request<{ ok: boolean; phone: string; isNewUser: boolean; demo: boolean; demoCode?: string }>('POST', '/auth/request-otp', { phone }),
   verifyOtp: (phone: string, code: string, name?: string) =>
     request<{ token: string; user: User }>('POST', '/auth/verify-otp', { phone, code, name }),
+  googleLogin: (idToken: string, profile?: { phone: string; name: string }) =>
+    request<{ token?: string; user?: User; needProfile?: boolean; email?: string; name?: string }>('POST', '/auth/google', { idToken, ...profile }),
+  appVersion: () => request<AppVersion>('GET', '/app/version'),
   me: () => request<{ user: User }>('GET', '/me'),
   updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),

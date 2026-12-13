@@ -1,0 +1,13 @@
+App title: SkarduRide
+Package name: com.skarduride.app
+Version: 2.1.0 (versionCode 2)
+Category: Travel & Local / Navigation (Amazon: Travel > Transportation)
+Content rating: Everyone (no mature content; shares user location with the captain during a ride)
+Price: Free, no in-app purchases, no ads
+Supported devices: Android 7.0+ (minSdk 24), arm64-v8a phones
+Permissions: location (while using the app), internet
+Contact email: aqeelah633@gmail.com
+Website: https://skarduride-v2.vercel.app
+Privacy policy URL: https://skarduride-v2.vercel.app/privacy
+Terms of service URL: https://skarduride-v2.vercel.app/terms
+Login for reviewers: mobile number login works with demo code 123456 (any Pakistani number 03XXXXXXXXX), or sign in with any Google account.

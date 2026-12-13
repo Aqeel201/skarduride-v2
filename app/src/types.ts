@@ -7,6 +7,11 @@ export type Vehicle = { type: VehicleType; model: string; plate: string; color: 
 export type User = {
   id: string; phone: string; name: string; isCaptain: boolean; vehicle?: Vehicle;
   online: boolean; rating: number; ratingCount: number; createdAt: string;
+  email?: string; google?: boolean;
+};
+export type AppVersion = {
+  latestVersion: string; versionCode: number; apkUrl: string; releaseUrl?: string;
+  notes: string[]; notesUr?: string[]; minSupportedVersionCode?: number;
 };
 export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; location?: LatLng };
 export type Ride = {

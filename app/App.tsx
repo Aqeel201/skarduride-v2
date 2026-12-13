@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import MainTabs from './src/navigation/MainTabs';
 import AuthScreen from './src/screens/AuthScreen';
+import UpdateBanner from './src/update/UpdateBanner';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -23,6 +24,7 @@ export default function App() {
         <AuthProvider>
           <StatusBar style="dark" />
           <Root />
+          <UpdateBanner />
         </AuthProvider>
       </LanguageProvider>
     </SafeAreaProvider>

@@ -48,6 +48,26 @@ async function login(phone, name) {
   ok(hist.rides && hist.rides[0].status === 'completed', 'history shows completed ride');
   const earn = await call('GET', '/captain/earnings', null, C.token);
   ok(earn.today && earn.today.trips >= 1, `earnings today gross ${earn.today && earn.today.gross}`);
+  // app version (update check)
+  const ver = await call('GET', '/app/version');
+  ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);
+  // Google sign-in: a fake token must be rejected
+  const gBad = await call('POST', '/auth/google', { idToken: 'not-a-real-token' });
+  ok(gBad.status === 401, 'invalid Google ID token rejected');
+  if (process.env.GOOGLE_TEST_MODE === 'true') {
+    const gsub = 'g' + sfx, gmail = `t${sfx}@example.com`;
+    const tok = `test:${gsub}:${gmail}:Google Tester`;
+    const g1 = await call('POST', '/auth/google', { idToken: tok });
+    ok(g1.needProfile && g1.email === gmail && g1.name === 'Google Tester', 'new Google user asked for phone');
+    const gDup = await call('POST', '/auth/google', { idToken: tok, phone: P.user.phone, name: 'Google Tester' });
+    ok(gDup.status === 409, 'Google signup with an already-registered phone refused');
+    const g2 = await call('POST', '/auth/google', { idToken: tok, phone: '0345' + sfx, name: 'Google Tester' });
+    ok(g2.token && g2.user && g2.user.email === gmail && g2.user.google, 'Google account created');
+    const g3 = await call('POST', '/auth/google', { idToken: tok });
+    ok(g3.token && g3.user && g3.user.id === g2.user.id, 'returning Google user logs straight in');
+    const gme = await call('GET', '/me', null, g3.token);
+    ok(gme.user && gme.user.phone === '0345' + sfx, 'Google JWT works on /me');
+  } else console.log('SKIP google account flow (GOOGLE_TEST_MODE not enabled on this server)');
   // cancel flow
   const r2 = await call('POST', '/rides', { pickup: drop, drop: pickup, vehicleType: 'bike' }, P.token);
   const cx = await call('POST', `/rides/${r2.ride.id}/cancel`, { reason: 'test' }, P.token);

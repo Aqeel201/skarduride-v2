@@ -1,0 +1,27 @@
+SkarduRide is a ride-hailing app made for Skardu, Gilgit-Baltistan. Whether you need a quick bike ride across town, a Mini for the family or a Car with AC to the airport, SkarduRide connects you with a nearby captain in minutes.
+
+FOR PASSENGERS
+- Choose pickup and drop from popular Skardu places (Yadgar Chowk, Skardu Airport, Shangrila, Satpara, Kachura and more), search any place, use your GPS location or simply tap the map.
+- See the road route, distance, travel time and the fare in PKR for Bike, Mini and Car before you book.
+- Request a ride and follow it live: searching, captain accepted, captain arriving, on trip, completed.
+- See your captain's name, vehicle, number plate and rating, and call them with one tap.
+- Cancel before the trip starts, rate your captain and keep a history of your rides.
+- Pay in cash, directly to your captain. No card needed.
+
+FOR CAPTAINS
+- Register your bike, mini or car with model, colour and number plate.
+- Go online or offline whenever you want.
+- See nearby ride requests for your vehicle type, sorted by distance, and accept the ones you want.
+- Navigate to the passenger with Google Maps and call them from the app.
+- Track your earnings for today, this week and all time.
+
+SIMPLE AND LOCAL
+- Sign in with your Google account or with your mobile number.
+- English by default, with a Roman Urdu option in Profile.
+- Light on data: free OpenStreetMap-based maps, works well on everyday Android phones.
+- Built-in update check in Profile so you always have the latest version.
+
+Fares are estimates based on distance and time; please confirm the final fare with your captain. SkarduRide is in its pilot phase in Skardu city and nearby areas.
+
+Questions or feedback: aqeelah633@gmail.com
+Privacy policy: https://skarduride-v2.vercel.app/privacy

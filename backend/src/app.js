@@ -7,6 +7,21 @@ const Ride = require('./models/Ride');
 const Otp = require('./models/Otp');
 const { sign, requireUser, requireAdmin } = require('./auth');
 const { RATES, haversineKm, fareFor, routeInfo, estimates } = require('./fare');
+const { OAuth2Client } = require('google-auth-library');
+const APP_VERSION = require('./appVersion');
+
+// Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
+const GOOGLE_WEB_CLIENT_ID = process.env.GOOGLE_WEB_CLIENT_ID || '884166827230-so5q7nr96theko8ohvbqqdn5v1026l3h.apps.googleusercontent.com';
+const googleClient = new OAuth2Client();
+async function verifyGoogleIdToken(idToken) {
+  // Test hook: only when GOOGLE_TEST_MODE=true (never set in production) accept 'test:<sub>:<email>:<name>' tokens.
+  if (process.env.GOOGLE_TEST_MODE === 'true' && typeof idToken === 'string' && idToken.startsWith('test:')) {
+    const [, sub, email, name] = idToken.split(':');
+    return { sub, email, email_verified: true, name };
+  }
+  const ticket = await googleClient.verifyIdToken({ idToken, audience: GOOGLE_WEB_CLIENT_ID });
+  return ticket.getPayload();
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -45,7 +60,7 @@ const cleanPlace = p => ({ name: String(p.name || 'Pinned location').slice(0, 12
 function publicUser(u) {
   if (!u) return null;
   return {
-    id: u._id, phone: u.phone, name: u.name, isCaptain: u.isCaptain, vehicle: u.vehicle,
+    id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
     online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
   };
 }
@@ -74,6 +89,12 @@ app.get('/api/config', (req, res) => res.json({
   rates: RATES, demoOtp: DEMO_OTP(), demoOtpCode: DEMO_OTP() ? '123456' : undefined,
   city: { name: 'Skardu', center: { lat: 35.2971, lng: 75.6333 } }, searchRadiusKm: SEARCH_RADIUS_KM,
 }));
+
+// Latest Android build, used by the app's "Check for updates".
+app.get('/api/app/version', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(APP_VERSION);
+});
 
 app.use('/api', wrap(async (req, res, next) => { await connect(); next(); }));
 
@@ -104,6 +125,31 @@ app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res
     user = await User.create({ phone, name });
   }
   await Otp.deleteMany({ phone });
+  res.json({ token: sign({ uid: String(user._id) }), user: publicUser(user) });
+}));
+
+// Google Sign-In. New users also give a mobile number (captains and passengers call each other) and a name.
+app.post('/api/auth/google', limit(20, 10 * 60 * 1000), wrap(async (req, res) => {
+  const idToken = String(req.body.idToken || '');
+  if (!idToken) return res.status(400).json({ error: 'Google sign-in failed. Please try again.' });
+  let g;
+  try { g = await verifyGoogleIdToken(idToken); } catch (e) { return res.status(401).json({ error: 'Google sign-in failed. Please try again.' }); }
+  if (!g || !g.sub || !g.email || g.email_verified === false) return res.status(401).json({ error: 'Google sign-in failed. Please try again.' });
+  const email = String(g.email).toLowerCase();
+  let user = await User.findOne({ googleId: g.sub }) || await User.findOne({ email });
+  if (user) {
+    if (user.blocked) return res.status(403).json({ error: 'Account blocked. Contact support.' });
+    if (!user.googleId) { user.googleId = g.sub; user.email = email; await user.save(); }
+    return res.json({ token: sign({ uid: String(user._id) }), user: publicUser(user) });
+  }
+  const suggestedName = String(g.name || '').trim().slice(0, 60);
+  const phone = req.body.phone ? normPhone(req.body.phone) : null;
+  const name = String(req.body.name || suggestedName).trim().slice(0, 60);
+  if (!req.body.phone) return res.json({ needProfile: true, email, name: suggestedName });
+  if (!phone) return res.status(400).json({ error: 'Enter a valid Pakistani mobile number (03XXXXXXXXX)' });
+  if (name.length < 2) return res.status(400).json({ error: 'New account: please enter your name', needName: true });
+  if (await User.exists({ phone })) return res.status(409).json({ error: 'This mobile number already has an account. Log in with your phone number.' });
+  user = await User.create({ phone, name, email, googleId: g.sub });
   res.json({ token: sign({ uid: String(user._id) }), user: publicUser(user) });
 }));
 
