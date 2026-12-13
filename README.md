@@ -49,10 +49,12 @@
 - Go online / offline, see nearby requests for your vehicle type sorted by distance
 - Accept (first captain wins, atomically), update status, navigate with Google Maps, call passenger
 - Earnings: today, this week, all time, 10% commission breakdown
+- Monthly fee: status (paid until / due / overdue), amount, how to pay (Easypaisa / JazzCash details set by the admin) and recent payments in Profile; a "fee due" banner on the Captain screen. Informational only, it does not stop a driver going online
 
 **Admin panel** (`/admin`)
 - Stats (users, captains online, active / completed / cancelled rides, gross fares, commission)
 - Rides with status filter, users with search and block / unblock, captains with online and KYC status
+- Drivers & monthly fee: fee status per driver (paid until / due / overdue), filter by due, **Mark paid** (months, amount, method, TID, date, note), payment history with undo of the latest entry, fee settings (monthly amount in PKR + payment instructions shown to drivers). Payments are checked and marked by hand; there is no payment gateway
 - Driver KYC: pending list with count, full details and document photos (served only to a logged-in admin), approve / reject with a reason, approved and rejected lists
 
 ## Tech stack
@@ -147,8 +149,9 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | POST | `/api/rides/:id/cancel`, `/api/rides/:id/rate` | |
 | POST | `/api/captain/status`, `/api/captain/location` | online / location |
 | GET | `/api/captain/requests`, `/api/captain/earnings` | |
+| GET | `/api/captain/fee` | own monthly fee status, amount, payment instructions, recent payments |
 | POST | `/api/captain/rides/:id/accept`, `/api/captain/rides/:id/status` | |
-| * | `/api/admin/*` | admin (JWT from `/api/admin/login`), incl. `/api/admin/kyc`, `/api/admin/kyc/:id`, `/api/admin/kyc/:id/image/:kind`, `/api/admin/kyc/:id/approve`, `/api/admin/kyc/:id/reject` |
+| * | `/api/admin/*` | admin (JWT from `/api/admin/login`), incl. `/api/admin/kyc`, `/api/admin/kyc/:id`, `/api/admin/kyc/:id/image/:kind`, `/api/admin/kyc/:id/approve`, `/api/admin/kyc/:id/reject`, `/api/admin/fees?filter=all\|due\|overdue\|paid`, `GET/PUT /api/admin/fees/settings`, `GET /api/admin/fees/:id`, `POST /api/admin/fees/:id/pay`, `DELETE /api/admin/fees/:id/payments/:pid` (latest only) |
 
 ## OTP / SMS
 

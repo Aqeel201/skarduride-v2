@@ -1,6 +1,6 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { AppVersion, DriverFee, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -63,4 +63,5 @@ export const api = {
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
     request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),
   earnings: () => request<Earnings>('GET', '/captain/earnings'),
+  driverFee: () => request<DriverFee>('GET', '/captain/fee'),
 };

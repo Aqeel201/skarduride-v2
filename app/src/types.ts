@@ -9,6 +9,18 @@ export type User = {
   online: boolean; rating: number; ratingCount: number; createdAt: string;
   email?: string; google?: boolean;
   kyc?: { status: KycStatus; reason?: string };
+  fee?: FeeLite; // captains only
+};
+export type FeeStatus = 'paid' | 'due' | 'overdue';
+export type FeeLite = { status: FeeStatus; paidUntil?: string | null; daysLeft: number; daysOverdue: number; neverPaid?: boolean };
+export type FeePayment = {
+  id: string; amount: number; months: number; month: string; method: 'easypaisa' | 'jazzcash' | 'cash' | 'bank' | 'other';
+  reference: string; periodStart: string; periodEnd: string; paidAt?: string; createdAt: string;
+};
+export type DriverFee = {
+  fee: FeeLite; monthlyFeePkr: number; graceDays: number;
+  payTo: { accountName: string; accountNumber: string; instructions: string };
+  payments: FeePayment[];
 };
 export type KycStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected';
 export type KycKind = 'cnicFront' | 'cnicBack' | 'selfie' | 'license' | 'vehicleReg';

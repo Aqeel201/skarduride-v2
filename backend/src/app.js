@@ -13,6 +13,7 @@ const { sign, requireUser, requireAdmin } = require('./auth');
 const { RATES, haversineKm, fareFor, routeInfo, estimates } = require('./fare');
 const { OAuth2Client } = require('google-auth-library');
 const APP_VERSION = require('./appVersion');
+const fees = require('./fees');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
 const GOOGLE_WEB_CLIENT_ID = process.env.GOOGLE_WEB_CLIENT_ID || '884166827230-so5q7nr96theko8ohvbqqdn5v1026l3h.apps.googleusercontent.com';
@@ -70,7 +71,12 @@ function publicUser(u) {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
     online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
     kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
+    fee: u.isCaptain ? feeLite(u) : undefined,
   };
+}
+function feeLite(u) {
+  const f = fees.feeStatus(u);
+  return { status: f.status, paidUntil: f.paidUntil || undefined, daysLeft: f.daysLeft, daysOverdue: f.daysOverdue };
 }
 function captainCard(u) {
   if (!u) return null;
@@ -393,6 +399,17 @@ app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, r
   res.json({ today: await agg(startOfDay), week: await agg(weekAgo), all: await agg(null), commissionRate: 0.1, rating: Math.round((req.user.rating || 5) * 10) / 10 });
 }));
 
+// Driver monthly fee: status, how to pay, and recent payments. Informational only (does not block going online).
+app.get('/api/captain/fee', requireUser, requireCaptain, wrap(async (req, res) => {
+  const set = await fees.getFeeSettings();
+  const pays = ((req.user.subscription && req.user.subscription.payments) || []).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 12);
+  res.json({
+    fee: fees.feeStatus(req.user), monthlyFeePkr: set.monthlyFeePkr, graceDays: fees.GRACE_DAYS,
+    payTo: { accountName: set.accountName, accountNumber: set.accountNumber, instructions: set.instructions },
+    payments: pays.map(p => fees.paymentView(p, false)),
+  });
+}));
+
 // ---------- admin ----------
 app.post('/api/admin/login', limit(10, 15 * 60 * 1000), wrap(async (req, res) => {
   const pw = process.env.ADMIN_PASSWORD;
@@ -412,12 +429,86 @@ app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
   ]);
   const gross = revenue[0] ? revenue[0].t : 0;
   const kycPending = await User.countDocuments({ 'kyc.status': 'pending' });
-  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: Math.round(gross * 0.1), kycPending });
+  const feesDue = await User.countDocuments({ isCaptain: true, 'kyc.status': 'approved', $or: [{ 'subscription.paidUntil': null }, { 'subscription.paidUntil': { $lte: new Date() } }] });
+  res.json({ feesDue, users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: Math.round(gross * 0.1), kycPending });
 }));
 app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   const q = req.query.captains === '1' ? { isCaptain: true } : {};
   const users = await User.find(q).sort({ createdAt: -1 }).limit(300);
   res.json({ users: users.map(u => ({ ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen })) });
+}));
+
+// ---------- admin: driver monthly fees (marked paid manually) ----------
+const FEE_ORDER = { overdue: 0, due: 1, paid: 2 };
+const feeRow = u => {
+  const pays = (u.subscription && u.subscription.payments) || [];
+  const last = pays.length ? pays.reduce((a, b) => (a.createdAt > b.createdAt ? a : b)) : null;
+  return { ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen, kycStatus: kycStatus(u), fee: fees.feeStatus(u), payments: pays.length, lastPayment: last ? fees.paymentView(last, true) : null };
+};
+app.get('/api/admin/fees/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await fees.getFeeSettings(), methods: fees.METHODS, graceDays: fees.GRACE_DAYS })));
+app.put('/api/admin/fees/settings', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await fees.saveFeeSettings(req.body || {}) }); }
+  catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
+}));
+app.get('/api/admin/fees', requireAdmin, wrap(async (req, res) => {
+  const filter = ['all', 'due', 'overdue', 'paid'].includes(req.query.filter) ? req.query.filter : 'all';
+  const caps = await User.find({ isCaptain: true }).limit(1000);
+  const rows = caps.map(feeRow);
+  const counts = { all: rows.length, paid: 0, due: 0, overdue: 0 };
+  rows.forEach(r => { counts[r.fee.status]++; });
+  const list = rows.filter(r => filter === 'all' || (filter === 'due' ? r.fee.status !== 'paid' : r.fee.status === filter))
+    .sort((a, b) => FEE_ORDER[a.fee.status] - FEE_ORDER[b.fee.status] || (a.fee.paidUntil || 0) - (b.fee.paidUntil || 0));
+  const set = await fees.getFeeSettings();
+  res.json({ filter, counts, monthlyFeePkr: set.monthlyFeePkr, drivers: list });
+}));
+app.get('/api/admin/fees/:id', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
+  const pays = ((u.subscription && u.subscription.payments) || []).slice().sort((a, b) => b.createdAt - a.createdAt);
+  res.json({ driver: feeRow(u), history: pays.map(p => fees.paymentView(p, true)) });
+}));
+app.post('/api/admin/fees/:id/pay', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
+  const b = req.body || {};
+  const months = b.months === undefined ? 1 : Number(b.months);
+  if (!Number.isInteger(months) || months < 1 || months > 12) return res.status(400).json({ error: 'Months must be 1 to 12' });
+  const set = await fees.getFeeSettings();
+  const amount = b.amount === undefined || b.amount === '' ? set.monthlyFeePkr * months : Math.round(Number(b.amount));
+  if (!(amount >= 0 && amount <= 1000000)) return res.status(400).json({ error: 'Enter a valid amount in PKR' });
+  const method = String(b.method || 'easypaisa').toLowerCase();
+  if (!fees.METHODS.includes(method)) return res.status(400).json({ error: 'Choose a payment method' });
+  const reference = String(b.reference || '').trim().slice(0, 60);
+  if (reference && await User.exists({ 'subscription.payments.reference': reference })) return res.status(409).json({ error: 'This transaction ID (TID) is already recorded' });
+  let paidAt = new Date();
+  if (b.paidAt) { paidAt = fees.parsePkDate(b.paidAt) || new Date(b.paidAt); if (isNaN(paidAt)) return res.status(400).json({ error: 'Invalid payment date' }); }
+  const now = Date.now();
+  const prev = u.subscription && u.subscription.paidUntil ? new Date(u.subscription.paidUntil) : null;
+  let start = prev && prev.getTime() > now ? prev : fees.pkDayStart(now);
+  if (b.startDate) { const sd = fees.parsePkDate(b.startDate); if (!sd) return res.status(400).json({ error: 'Invalid start date' }); start = sd; }
+  const end = fees.addMonthsPk(start, months);
+  if (end.getTime() <= now) return res.status(400).json({ error: 'That period has already ended. Pick a later start date.' });
+  if (!u.subscription) u.subscription = {};
+  u.subscription.payments.push({
+    amount, months, month: fees.monthLabel(start), method, reference, note: String(b.note || '').trim().slice(0, 300),
+    markedBy: String(b.markedBy || 'admin').trim().slice(0, 40) || 'admin', paidAt, periodStart: start, periodEnd: end, prevPaidUntil: prev || undefined,
+  });
+  u.subscription.paidUntil = prev && prev > end ? prev : end;
+  await u.save();
+  res.json({ ok: true, driver: feeRow(u) });
+}));
+// Undo a mistaken entry: only the latest payment can be removed, and paidUntil goes back to what it was before it.
+app.delete('/api/admin/fees/:id/payments/:pid', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
+  const pays = (u.subscription && u.subscription.payments) || [];
+  if (!pays.length) return res.status(404).json({ error: 'Payment not found' });
+  const last = pays.reduce((a, b) => (a.createdAt > b.createdAt ? a : b));
+  if (String(last._id) !== String(req.params.pid)) return res.status(400).json({ error: 'Only the latest payment can be undone' });
+  u.subscription.paidUntil = last.prevPaidUntil || undefined;
+  pays.pull(last._id);
+  await u.save();
+  res.json({ ok: true, driver: feeRow(u) });
 }));
 const adminKycRow = u => ({
   ...publicUser(u), blocked: u.blocked, kycStatus: kycStatus(u), fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),

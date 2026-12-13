@@ -26,7 +26,7 @@
         <button data-view="dashboard" class="active">Dashboard</button>
         <button data-view="rides">Rides</button>
         <button data-view="users">Users</button>
-        <button data-view="captains">Captains</button>
+        <button data-view="captains">Drivers <span id="feeCount" class="count warn hidden" title="Approved drivers with fee due"></span></button>
         <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
@@ -54,7 +54,19 @@
         <div class="table-wrap"><table id="users"></table></div>
       </div>
       <div id="view-captains" class="view hidden">
-        <h2>Captains</h2>
+        <div class="toolbar">
+          <h2>Drivers &amp; monthly fee</h2>
+          <div class="tools">
+            <select id="feeFilter">
+              <option value="all">All drivers</option>
+              <option value="due">Fee due or overdue</option>
+              <option value="overdue">Overdue only</option>
+              <option value="paid">Paid</option>
+            </select>
+            <button id="feeSettingsBtn" class="ghost">Fee settings</button>
+          </div>
+        </div>
+        <div id="feeSummary" class="fee-summary"></div>
         <div class="table-wrap"><table id="captains"></table></div>
       </div>
       <div id="view-kyc" class="view hidden">
@@ -77,7 +89,13 @@
       <button class="close ghost" id="kycClose" aria-label="Close">✕</button>
       <div id="kycDetail"></div>
     </div>
-  </section>
+  </div>
+  <div id="feeModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card narrow">
+      <button class="close ghost" id="feeClose" aria-label="Close">✕</button>
+      <div id="feeDetail"></div>
+    </div>
+  </div>
   <script src="/admin/admin.js"></script>
 </body>
 </html>

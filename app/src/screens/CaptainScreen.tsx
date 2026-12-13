@@ -14,6 +14,7 @@ import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/fo
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
 import DriverKycScreen from './DriverKycScreen';
+import { FeeBanner, useDriverFee } from '../components/DriverFee';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -34,6 +35,8 @@ function CaptainDashboard() {
   const [route, setRoute] = useState<[number, number][] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const lastLocSent = useRef(0);
+  const feeKey = `${user?.fee?.status}|${user?.fee?.paidUntil ?? ''}`;
+  const { data: feeInfo } = useDriverFee(feeKey);
 
   const loadEarnings = useCallback(() => api.earnings().then(setEarnings).catch(() => {}), []);
   useEffect(() => { loadEarnings(); locate(); refresh().catch(() => {}); }, [loadEarnings, locate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -157,6 +160,7 @@ function CaptainDashboard() {
           </Card>
         ) : (
           <>
+            <FeeBanner fee={feeInfo?.fee ?? user?.fee} amount={feeInfo?.monthlyFeePkr} />
             {earnings ? (
               <Row style={{ gap: 10, marginBottom: 14 }}>
                 <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />

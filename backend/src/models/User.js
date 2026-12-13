@@ -26,5 +26,22 @@ const UserSchema = new Schema({
     submittedAt: Date,
     reviewedAt: Date,
   },
+  // Driver monthly fee, marked paid manually by an admin (no payment gateway). Not enforced: drivers can still go online.
+  subscription: {
+    paidUntil: { type: Date, index: true },
+    payments: [new Schema({
+      amount: { type: Number, required: true },       // PKR
+      months: { type: Number, default: 1 },
+      month: { type: String, default: '' },          // 'YYYY-MM' of the period start (Pakistan time)
+      method: { type: String, enum: ['easypaisa', 'jazzcash', 'cash', 'bank', 'other'], default: 'easypaisa' },
+      reference: { type: String, default: '' },      // Easypaisa/JazzCash TID
+      note: { type: String, default: '' },
+      markedBy: { type: String, default: 'admin' },
+      paidAt: Date,                                  // when the driver paid (admin's entry), defaults to now
+      periodStart: Date,
+      periodEnd: Date,
+      prevPaidUntil: Date,                           // lets the latest entry be undone
+    }, { timestamps: true })],
+  },
 }, { timestamps: true });
 module.exports = models.User || model('User', UserSchema);

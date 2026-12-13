@@ -82,6 +82,54 @@ async function kycFlow(C, sfx) {
   r = await call('GET', '/admin/kyc?status=approved', null, A);
   ok(r.drivers.some(d => d.id === C.user.id), 'approved list shows driver');
 }
+async function feeFlow(C) {
+  let r = await call('GET', '/captain/fee', null, C.token);
+  ok(r.fee && r.fee.status === 'due' && r.fee.neverPaid && r.monthlyFeePkr >= 0 && r.payTo && Array.isArray(r.payments), 'new driver fee status: due (never paid)');
+  const me = await call('GET', '/me', null, C.token);
+  ok(me.user.fee && me.user.fee.status === 'due', '/me carries fee status for captains');
+  r = await call('GET', '/admin/fees');
+  ok(r.status === 401, 'admin fees list requires auth');
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { months: 1 }, C.token);
+  ok(r.status === 401, 'user token cannot mark fee paid');
+  const A = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
+  const old = (await call('GET', '/admin/fees/settings', null, A)).settings;
+  ok(old && old.monthlyFeePkr >= 0 && typeof old.instructions === 'string', 'admin reads fee settings');
+  r = await call('PUT', '/admin/fees/settings', { monthlyFeePkr: -5 }, A);
+  ok(r.status === 400, 'negative fee refused');
+  r = await call('PUT', '/admin/fees/settings', { monthlyFeePkr: 1200, accountName: 'SkarduRide Test', accountNumber: '03001234567', instructions: 'Test: pay via Easypaisa and send TID' }, A);
+  ok(r.settings && r.settings.monthlyFeePkr === 1200 && r.settings.accountNumber === '03001234567', 'admin updates fee settings');
+  r = await call('GET', '/captain/fee', null, C.token);
+  ok(r.monthlyFeePkr === 1200 && r.payTo.accountName === 'SkarduRide Test' && r.payTo.instructions.startsWith('Test:'), 'driver sees new fee + payment instructions');
+  r = await call('GET', '/admin/fees?filter=due', null, A);
+  ok(r.drivers && r.drivers.some(d => d.id === C.user.id) && r.counts.due >= 1, 'due filter lists the driver');
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { months: 0 }, A);
+  ok(r.status === 400, 'months 0 refused');
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { method: 'bitcoin' }, A);
+  ok(r.status === 400, 'unknown method refused');
+  const tid = 'TEST' + Date.now();
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { method: 'easypaisa', reference: tid, note: 'test entry' }, A);
+  const until1 = r.driver && new Date(r.driver.fee.paidUntil);
+  ok(r.ok && r.driver.fee.status === 'paid' && r.driver.lastPayment.amount === 1200 && r.driver.fee.daysLeft >= 28 && r.driver.fee.daysLeft <= 31, `marked paid 1 month (Rs ${r.driver && r.driver.lastPayment.amount}, ${r.driver && r.driver.fee.daysLeft} days)`);
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { reference: tid }, A);
+  ok(r.status === 409, 'duplicate TID refused');
+  r = await call('POST', `/admin/fees/${C.user.id}/pay`, { months: 2, amount: 2000, method: 'cash', markedBy: 'Tester' }, A);
+  const until2 = r.driver && new Date(r.driver.fee.paidUntil);
+  ok(r.ok && until2 > until1 && (until2 - until1) / 864e5 >= 58 && r.driver.lastPayment.markedBy === 'Tester', 'second payment extends from previous paidUntil (+2 months)');
+  r = await call('GET', `/admin/fees/${C.user.id}`, null, A);
+  ok(r.history && r.history.length === 2 && r.history[0].method === 'cash' && r.history[1].reference === tid, 'admin history shows 2 entries, newest first');
+  const firstId = r.history[1].id, lastId = r.history[0].id;
+  r = await call('DELETE', `/admin/fees/${C.user.id}/payments/${firstId}`, null, A);
+  ok(r.status === 400, 'only the latest payment can be undone');
+  r = await call('DELETE', `/admin/fees/${C.user.id}/payments/${lastId}`, null, A);
+  ok(r.ok && new Date(r.driver.fee.paidUntil).getTime() === until1.getTime() && r.driver.payments === 1, 'undo latest payment restores previous paidUntil');
+  r = await call('GET', '/captain/fee', null, C.token);
+  ok(r.fee.status === 'paid' && r.payments.length === 1 && r.payments[0].note === undefined, 'driver sees paid status + history (no admin notes)');
+  r = await call('GET', '/admin/fees?filter=paid', null, A);
+  ok(r.drivers.some(d => d.id === C.user.id), 'paid filter lists the driver');
+  const st = await call('GET', '/admin/stats', null, A);
+  ok(typeof st.feesDue === 'number', 'stats include feesDue (' + st.feesDue + ')');
+  await call('PUT', '/admin/fees/settings', old, A); // restore test-db settings
+}
 (async () => {
   const h = await call('GET', '/health'); ok(h.db === 'up', 'health db up');
   const sfx = String(Date.now()).slice(-7);
@@ -94,6 +142,7 @@ async function kycFlow(C, sfx) {
   const reg = await call('POST', '/me/captain', { vehicle: { type: 'car', model: 'Toyota Corolla', plate: 'GLT-1234', color: 'White' } }, C.token);
   ok(reg.user && reg.user.isCaptain && reg.user.kyc.status === 'not_submitted', 'captain registered (legacy endpoint), KYC not_submitted');
   await kycFlow(C, sfx);
+  if (process.env.ADMIN_PASSWORD) await feeFlow(C);
   const on = await call('POST', '/captain/status', { online: true, location: { lat: 35.30, lng: 75.62 } }, C.token);
   ok(on.user && on.user.online, 'approved captain can go online');
   const ride = await call('POST', '/rides', { pickup, drop, vehicleType: 'car' }, P.token);

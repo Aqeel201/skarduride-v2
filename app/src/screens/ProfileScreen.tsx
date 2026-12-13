@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { Button, Card, Input, Row } from '../components/ui';
+import { DriverFeeCard } from '../components/DriverFee';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
@@ -56,6 +57,10 @@ export default function ProfileScreen() {
           <Text style={styles.row}>{VEHICLES[user.vehicle.type].label} · {user.vehicle.color} {user.vehicle.model}</Text>
           <Text style={styles.row}>{t('pr.plate', { plate: user.vehicle.plate })}</Text>
         </Card>
+      ) : null}
+
+      {user.isCaptain && user.kyc?.status === 'approved' ? (
+        <DriverFeeCard statusKey={`${user.fee?.status}|${user.fee?.paidUntil ?? ''}`} />
       ) : null}
 
       <Card style={{ marginTop: 14 }}>
