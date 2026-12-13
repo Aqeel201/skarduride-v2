@@ -4,7 +4,17 @@
 // - Builds native code for armeabi-v7a + arm64-v8a (32-bit + 64-bit), so 32-bit devices such as
 //   Amazon Fire tablets are supported (Amazon Appstore rejects arm64-only APKs for them).
 //   ndk.abiFilters also keeps the partial x86/x86_64 libs from prebuilt AARs out of the APK.
-const { withAppBuildGradle, withGradleProperties } = require('expo/config-plugins');
+// - Declares location hardware and portrait screen as optional (<uses-feature required="false">), so
+//   devices without GPS such as Amazon Fire tablets are not filtered out by app stores. Location
+//   permissions otherwise imply android.hardware.location(.gps/.network) as required.
+const { withAppBuildGradle, withGradleProperties, withAndroidManifest } = require('expo/config-plugins');
+
+const OPTIONAL_FEATURES = [
+  'android.hardware.location',
+  'android.hardware.location.gps',
+  'android.hardware.location.network',
+  'android.hardware.screen.portrait',
+];
 
 const ABIS = 'armeabi-v7a,arm64-v8a';
 
@@ -22,6 +32,17 @@ module.exports = function withAndroidBuildTweaks(config) {
     const props = cfg.modResults.filter(p => !(p.type === 'property' && p.key === 'reactNativeArchitectures'));
     props.push({ type: 'property', key: 'reactNativeArchitectures', value: ABIS });
     cfg.modResults = props;
+    return cfg;
+  });
+  config = withAndroidManifest(config, cfg => {
+    const manifest = cfg.modResults.manifest;
+    const features = (manifest['uses-feature'] || []).filter(
+      f => !OPTIONAL_FEATURES.includes(f.$['android:name']),
+    );
+    for (const name of OPTIONAL_FEATURES) {
+      features.push({ $: { 'android:name': name, 'android:required': 'false' } });
+    }
+    manifest['uses-feature'] = features;
     return cfg;
   });
   return config;
