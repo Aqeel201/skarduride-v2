@@ -166,7 +166,7 @@ function CaptainDashboard() {
           pickup={current?.pickup ?? null}
           drop={current?.drop ?? null}
           route={route}
-          padding={{ top: insets.top + 90, bottom: 40, left: 40, right: 40 }}
+          padding={{ top: insets.top + 100, bottom: 50, left: 50, right: 50 }}
         />
         <View style={[styles.statusBar, { top: insets.top + 10 }]}>
           <View>

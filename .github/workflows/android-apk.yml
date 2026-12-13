@@ -1,0 +1,51 @@
+name: Android APK
+
+# Manual build (Actions tab -> Android APK -> Run workflow) or on version tags (v*).
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      # Optional release signing: add repo secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
+      # Without them the APK is signed with the debug key (still installable).
+      - name: Configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+            mkdir -p ~/.gradle
+            {
+              echo "SKARDURIDE_STORE_FILE=$RUNNER_TEMP/upload.keystore"
+              echo "SKARDURIDE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "SKARDURIDE_KEY_ALIAS=$KEY_ALIAS"
+              echo "SKARDURIDE_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> ~/.gradle/gradle.properties
+          fi
+      - run: ./scripts/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkarduRide-v2-apk
+          path: app/dist/SkarduRide-v2.apk
