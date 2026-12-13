@@ -1,0 +1,30 @@
+import type { Place } from '../types';
+
+// Popular places in and around Skardu. Coordinates from OpenStreetMap (some approximate).
+export const SKARDU_PLACES: (Place & { id: string; icon: string })[] = [
+  { id: 'yadgar', name: 'Yadgar Chowk', area: 'Main Bazaar, Skardu', icon: '🏙️', lat: 35.30098, lng: 75.63017 },
+  { id: 'naya-bazar', name: 'Naya Bazar', area: 'Skardu City', icon: '🛍️', lat: 35.30009, lng: 75.63328 },
+  { id: 'airport', name: 'Skardu International Airport', area: 'Gamba', icon: '✈️', lat: 35.33881, lng: 75.53655 },
+  { id: 'dhq', name: 'DHQ Hospital Skardu', area: 'Alamdar Road', icon: '🏥', lat: 35.2901, lng: 75.65944 },
+  { id: 'uobs', name: 'University of Baltistan', area: 'Hussainabad, Skardu', icon: '🎓', lat: 35.2786, lng: 75.629 },
+  { id: 'college-road', name: 'College Road', area: 'Skardu City', icon: '🏫', lat: 35.30518, lng: 75.62022 },
+  { id: 'kushmara', name: 'Kushmara', area: 'Kushmara Road, Skardu', icon: '🏘️', lat: 35.28261, lng: 75.59387 },
+  { id: 'hussainabad', name: 'Hussainabad', area: 'Skardu', icon: '🏘️', lat: 35.2715, lng: 75.63658 },
+  { id: 'bus-stand', name: 'Jail Gate Bus Stand', area: 'Hussainabad', icon: '🚌', lat: 35.28566, lng: 75.66543 },
+  { id: 'imambargah', name: 'Imam Bargah', area: 'Skardu', icon: '🕌', lat: 35.29132, lng: 75.6234 },
+  { id: 'kharpocho', name: 'Kharpocho Fort', area: 'Skardu Fort', icon: '🏯', lat: 35.3041, lng: 75.64029 },
+  { id: 'mashabrum', name: 'Hotel Mashabrum', area: 'College Road', icon: '🏨', lat: 35.3027, lng: 75.62337 },
+  { id: 'ptdc', name: 'PTDC Motel Skardu', area: 'Hameed Garh Road', icon: '🏨', lat: 35.2958, lng: 75.64755 },
+  { id: 'hargisa', name: 'Hargisa Inn', area: 'Maqponser', icon: '🏨', lat: 35.31031, lng: 75.60866 },
+  { id: 'gamba', name: 'Gamba', area: 'Skardu', icon: '🏘️', lat: 35.31326, lng: 75.54247 },
+  { id: 'katpana', name: 'Katpana Cold Desert & Lake', area: 'Katpana', icon: '🏜️', lat: 35.31856, lng: 75.57424 },
+  { id: 'satpara', name: 'Satpara Lake', area: 'Sadpara Road', icon: '🏞️', lat: 35.22857, lng: 75.62999 },
+  { id: 'sadpara-dam', name: 'Sadpara Dam', area: 'Sadpara', icon: '💧', lat: 35.24338, lng: 75.63744 },
+  { id: 'shangrila', name: 'Shangrila Resort', area: 'Lower Kachura', icon: '🏝️', lat: 35.42756, lng: 75.45574 },
+  { id: 'upper-kachura', name: 'Upper Kachura Lake', area: 'Kachura', icon: '🏞️', lat: 35.44664, lng: 75.44595 },
+  { id: 'chunda', name: 'Chunda', area: 'Gamba Tehsil', icon: '🏘️', lat: 35.33311, lng: 75.49117 },
+  { id: 'thorgu', name: 'Thorgu', area: 'Skardu Tehsil', icon: '🏘️', lat: 35.30149, lng: 75.74286 },
+  { id: 'sarfaranga', name: 'Sarfaranga Cold Desert', area: 'Shigar', icon: '🏜️', lat: 35.32667, lng: 75.75571 },
+  { id: 'shigar-fort', name: 'Shigar Fort (Serena)', area: 'Shigar', icon: '🏰', lat: 35.42268, lng: 75.74266 },
+  { id: 'basho', name: 'Basho Valley', area: 'Basho', icon: '🌲', lat: 35.46868, lng: 75.35842 },
+];

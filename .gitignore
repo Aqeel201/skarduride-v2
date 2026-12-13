@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# secrets & local env (never commit)
+.secrets/
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+!app/android/app/debug.keystore
+
+# build output & logs
+logs/
+dist/
+app/android/
+app/ios/
+.expo/
+.vercel/
+*.apk
+*.aab
+*.log
+.DS_Store

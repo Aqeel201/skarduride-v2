@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SkarduRide Admin</title>
+<link rel="icon" href="/favicon.png" />
+<link rel="stylesheet" href="/admin/admin.css" />
+</head>
+<body>
+  <section id="login" class="login hidden">
+    <form id="loginForm" class="login-card">
+      <img src="/favicon.png" alt="" width="56" height="56" />
+      <h1>SkarduRide Admin</h1>
+      <p>Admin password se login karein</p>
+      <input id="password" type="password" placeholder="Admin password" autocomplete="current-password" required />
+      <button type="submit">Login</button>
+      <div id="loginError" class="error"></div>
+    </form>
+  </section>
+
+  <section id="app" class="hidden">
+    <header class="top">
+      <div class="brand"><img src="/favicon.png" alt="" width="32" height="32" /> SkarduRide <span>Admin</span></div>
+      <nav>
+        <button data-view="dashboard" class="active">Dashboard</button>
+        <button data-view="rides">Rides</button>
+        <button data-view="users">Users</button>
+        <button data-view="captains">Captains</button>
+      </nav>
+      <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
+    </header>
+
+    <main>
+      <div id="view-dashboard" class="view">
+        <div id="stats" class="stats"></div>
+        <h2>Latest rides</h2>
+        <div class="table-wrap"><table id="latest"></table></div>
+      </div>
+      <div id="view-rides" class="view hidden">
+        <div class="toolbar">
+          <h2>Rides</h2>
+          <select id="rideStatus">
+            <option value="">All statuses</option>
+            <option>searching</option><option>accepted</option><option>arriving</option>
+            <option>ontrip</option><option>completed</option><option>cancelled</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table id="rides"></table></div>
+      </div>
+      <div id="view-users" class="view hidden">
+        <div class="toolbar"><h2>Users</h2><input id="userSearch" placeholder="Search name / phone" /></div>
+        <div class="table-wrap"><table id="users"></table></div>
+      </div>
+      <div id="view-captains" class="view hidden">
+        <h2>Captains</h2>
+        <div class="table-wrap"><table id="captains"></table></div>
+      </div>
+    </main>
+  </section>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>
