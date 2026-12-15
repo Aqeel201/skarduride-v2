@@ -1,6 +1,7 @@
 // Registers this phone for push alerts whenever someone is logged in, and shares the status with Profile.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useT } from '../i18n/LanguageContext';
 import { getNotificationPref, onNotificationTap, registerForPush, setNotificationsEnabled, type PushStatus } from './push';
 
 type PushState = { status: PushStatus | 'checking'; enabled: boolean; setEnabled: (on: boolean) => Promise<void>; lastTap: number };
@@ -8,6 +9,7 @@ const Ctx = createContext<PushState>({ status: 'checking', enabled: true, setEna
 
 export function PushProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { lang } = useT();
   const [status, setStatus] = useState<PushStatus | 'checking'>('checking');
   const [enabled, setEnabledState] = useState(true);
   const [lastTap, setLastTap] = useState(0);
@@ -18,7 +20,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
     let alive = true;
     registerForPush().then(s => alive && setStatus(s));
     return () => { alive = false; };
-  }, [user?.id]);
+  }, [user?.id, lang]); // language change re-registers so alerts switch language too
   // A tapped alert bumps lastTap so open screens can reload at once (they also poll).
   useEffect(() => onNotificationTap(() => setLastTap(Date.now())), []);
 

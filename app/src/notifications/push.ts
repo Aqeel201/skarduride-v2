@@ -9,6 +9,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
+import { currentLang } from '../i18n/LanguageContext';
 import { APP_VARIANT } from '../variant';
 
 const PREF_KEY = 'skarduride.notifications';   // 'on' | 'off' (device setting, default on)
@@ -55,7 +56,7 @@ export async function registerForPush(): Promise<PushStatus> {
     if (!perm.granted) return 'denied';
     if (!PUSH_CONFIGURED) return 'unavailable';
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    await api.registerPush({ token, app: APP_VARIANT, platform: Platform.OS, enabled: true });
+    await api.registerPush({ token, app: APP_VARIANT, platform: Platform.OS, enabled: true, lang: currentLang() }); // alerts come in the app's language
     await AsyncStorage.setItem(TOKEN_KEY, token);
     return 'registered';
   } catch (e) {
@@ -70,7 +71,7 @@ export async function setNotificationsEnabled(on: boolean): Promise<PushStatus> 
   await AsyncStorage.setItem(PREF_KEY, on ? 'on' : 'off');
   const token = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
   if (!on) {
-    if (token) await api.registerPush({ token, app: APP_VARIANT, platform: Platform.OS, enabled: false }).catch(() => {});
+    if (token) await api.registerPush({ token, app: APP_VARIANT, platform: Platform.OS, enabled: false, lang: currentLang() }).catch(() => {});
     return 'off';
   }
   return registerForPush();
