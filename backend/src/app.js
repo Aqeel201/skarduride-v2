@@ -106,7 +106,8 @@ app.get('/api/config', (req, res) => res.json({
 // Latest Android build, used by the app's "Check for updates".
 app.get('/api/app/version', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
-  res.json(APP_VERSION);
+  const { captain, ...customer } = APP_VERSION;
+  res.json(req.query.app === 'captain' ? captain : customer); // rider app (default, also old builds) or Captain app
 });
 
 app.use('/api', wrap(async (req, res, next) => { await connect(); next(); }));

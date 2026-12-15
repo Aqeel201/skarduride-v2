@@ -26,6 +26,11 @@ export default function ProfileScreen() {
   const [saving, setSaving] = useState(false);
   const { state: upd, check } = useUpdateCheck();
   const [otherAppUrl, setOtherAppUrl] = useState(RELEASES_URL);
+  const [trips, setTrips] = useState<number | null>(null);
+  // Completed trips on this app's side (rider: rides taken, captain: trips driven).
+  useEffect(() => {
+    api.history(IS_CAPTAIN_APP ? 'captain' : 'passenger').then(r => setTrips(r.rides.filter(x => x.status === 'completed').length)).catch(() => {});
+  }, [user?.id]);
   useEffect(() => { setName(user?.name ?? ''); }, [user?.name]);
   // Link to the other app's latest APK (falls back to the releases page).
   useEffect(() => {
@@ -62,7 +67,7 @@ export default function ProfileScreen() {
       <Row style={styles.statsRow}>
         <View style={styles.stat}><Text style={styles.statValue}>★ {user.rating.toFixed(1)}</Text><Text style={styles.statLabel}>{t('pr.stats.rating')}</Text></View>
         <View style={styles.statDivider} />
-        <View style={styles.stat}><Text style={styles.statValue}>{user.ratingCount}</Text><Text style={styles.statLabel}>{t('pr.stats.rides')}</Text></View>
+        <View style={styles.stat}><Text style={styles.statValue}>{trips == null ? '–' : trips >= 50 ? '50+' : trips}</Text><Text style={styles.statLabel}>{t('pr.stats.rides')}</Text></View>
         {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}
       </Row>
 

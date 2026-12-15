@@ -16,4 +16,15 @@ module.exports = {
     'App se Easypaisa payment: number copy karein, Easypaisa kholein, phir TID likhein; admin approve karta hai',
   ],
   minSupportedVersionCode: 1,
+  // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
+  // Served by /api/app/version?app=captain. Bump with each Captain APK.
+  captain: {
+    latestVersion: '1.0.0',
+    versionCode: 1,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.2.0/SkarduRide-Captain-v1.0.0.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.2.0',
+    notes: ['First release of SkarduRide Captain: the driver app, separate from the rider app'],
+    notesUr: ['SkarduRide Captain ki pehli release: drivers ki alag app'],
+    minSupportedVersionCode: 1,
+  },
 };
