@@ -28,12 +28,12 @@ module.exports = {
     notes: [
       'First release of SkarduRide Captain: the driver app, separate from the rider app (same login)',
       'Ride requests, commission card, overdue warnings and payouts in one place',
-      'Notifications for new ride requests, rider payments, commission approvals and payouts',
+      'Push notifications for ride requests, payments and payouts arrive in the next Captain update (1.0.1)',
     ],
     notesUr: [
       'SkarduRide Captain ki pehli release: drivers ki alag app (login wohi)',
       'Ride requests, commission card, overdue warning aur payouts aik jagah',
-      'Nayi ride request, rider payment, commission approval aur payout ki notifications',
+      'Ride request, payment aur payout ki push notifications agle Captain update (1.0.1) mein',
     ],
     minSupportedVersionCode: 1,
   },
