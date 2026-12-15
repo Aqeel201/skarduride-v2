@@ -118,3 +118,58 @@ await push.safe(push.toUsers([ride.passenger], 'customer', 'paymentReceived', { 
 - **Phase 4:** dono APK build (rider v2.2.0 code 8, Captain v1.0.0 code 1), main mein merge, Vercel deploy, GitHub release — v2.1.5 confirm hone ke baad.
 - **Aqeel ke liye (push):** Firebase project (free) → Android apps `com.skarduride.app` + `com.skarduride.captain` add karein → `google-services.json` + EAS projectId; tab tak push alerts band (app normal chalti hai).
 - **Aqeel ke liye:** FBR NTN (Iris) → bank certificate → JazzCash merchant apply (CNIC + NTN, biometric, agreement, 2%) → live keys Vercel mein.
+
+---
+
+# SkarduRide v2.3 (branch `v2.3`, Rider 2.3.0 / vc9, Captain 1.1.0 / vc2, release v1.3.0)
+
+Plan: 6 phases — P1 fixes · P2 profile photos · P3 maps + live car · P4 chat + call · P5 rewards · P6 build/merge/deploy/release.
+APKs are built only in P6. Nothing merged or deployed before that.
+
+## ✅ Phase 1 mukammal: Captain push fix, live data, scrollable captain sheet
+
+- **Captain push:** Captain 1.0.0 APK `google-services.json` ke baghair bana tha, is liye push token kabhi nahi bana. Config pehle se sahi thi (`app.config.js` dono variants ko `googleServicesFile` deta hai, file mein dono packages hain) — asal masla build ke waqt file ka na hona tha. Ab **`app/scripts/check-push-config.js`** har variant ke liye check karta hai: googleServicesFile, us package ka Firebase client, EAS projectId, expo-notifications plugin. `build-apk.sh` yeh check pehle chalata hai (fail = build ruk jata hai; `ALLOW_NO_PUSH=1` se skip), prebuild ke baad `android/app/google-services.json` bhi verify karta hai, aur APK ka naam variant + version se (`SkarduRide-Captain-v1.1.0.apk`).
+- **Push audit (backend `src/push.js`, `src/app.js`), jo kami mili theek ki:**
+  - Rider ko **"Trip started"** alert (pehle trip start par kuch nahi jata tha).
+  - Rider ne accept ke baad cancel kiya to captain ko **"Ride cancelled by rider"** (pehle captain ko pata nahi chalta tha).
+  - Captain ride chhor de to ride dobara queue mein: **baqi nearby captains ko phir se "New ride request"** (chhorne wale ko nahi).
+  - "New ride request" sirf un captains ko jata tha jo 30 min mein poll kar chuke hon — lekin app background mein ho to poll band hota hai, aur tabhi push sab se zaroori hai. Ab push window **8 ghante** (online + approved + right vehicle + radius waise hi). Logic `push.pickCaptains()` (pure, unit-tested).
+  - Ride request push par **ttl 120 s** — purani request der se phone par na aaye.
+  - Sab naye alerts English + Roman Urdu. Purani apps (v2.1.5 / v2.2) ke liye koi API change nahi — sirf naye alerts.
+- **Live data (dono apps), `app/src/live/`:**
+  - `policy.ts` (pure): intervals — ride chal rahi ho to **2.5 s** (doosre tab par 6 s), captain online **3 s**, lists (history, earnings, commission, profile) **30 s sirf jab tab screen par ho**, captain offline / app background = **zero requests**. Invalidation bus (`liveBus`), push kind → kaunsi screens reload, `optimistic()` helper.
+  - `useLive.tsx`: tab focus par refetch (MainTabs har tab ko `ScreenFocusContext` deta hai), app foreground par refetch, interval, bus invalidation; aik waqt mein aik hi request, beech mein aayi request baad mein chalti hai (purana data naye ko overwrite nahi karta). Usi tab ko dobara tap = sab reload.
+  - Push alert (tap **ya** app khuli ho to aate hi) → mutalliqa screens foran reload.
+  - Mutations ke baad invalidation: ride book / cancel / complete / rate / accept / cash collected → history, earnings, commission khud update.
+  - **Optimistic UI:** rider cancel (sheet foran band, error par wapas), rating, captain accept (card foran list se hatta hai), "At pickup" / "Start trip" foran, leave ride.
+  - History: purani rows refresh ke dauran nazar aati rahti hain (skeleton sirf pehli dafa), pull-to-refresh baqi.
+- **Admin panel live:** dashboard / rides har 5 s, fare + commission payments 8 s, KYC 10 s, users 15 s, earnings / notifications 30 s; tab ya window par wapas aate hi refresh; modal khula ho ya form mein likh rahe hon to auto-refresh rukta hai; overlapping loads nahi, purana response naye filter par paint nahi hota; header mein "Live · updated …".
+- **Rider accept sheet scroll:** captain details + trip + payment + cancel ab `ScrollView` mein (sheet max 62% screen), drag handle; rating panel bhi scroll. Small phone (360×640), light/dark, English/Roman Urdu check kiya — Urdu mein "Pay now / Pay cash" buttons 3 line ho kar kat rahe the, ab upar-neeche (stacked).
+- **Versions:** Rider 2.3.0 (vc9), Captain 1.1.0 (vc2) in `app.config.js`, `app.json`, `backend/src/appVersion.js` (v1.3.0 links — yeh file release se pehle deploy NA karein).
+- **Tests:** backend unit **39** ✅ (+3: new alerts, ttl, pickCaptains) · end-to-end **195** ✅ (+4: trip started, rider-cancel alert, leaver not re-alerted, ttl) · app live-data tests **7** ✅ (`node --test app/test/*.test.ts`) · push config check ✅ (dono variants) · typecheck ✅.
+
+**Previews:** `phase1-accept-sheet-{light,dark}-{en,ur}-{top,scrolled}`, `phase1-live-1..5` (captain status API se badla, rider screen bina reload ke follow karti hai) + `phase1-overview.png`. (v2.2 ka purana Phase 1 overview ab `v22-phase1-overview.png`.)
+
+### 📘 Seekho: Polling ko "smart" banana
+- **File:** `app/src/live/policy.ts`, `app/src/live/useLive.tsx`
+- **Concept:** har screen har 2 second server ko na maare. Interval is par depend: kya app samne hai (AppState), kya yeh tab screen par hai, kya ride chal rahi hai.
+```ts
+if (!s.appActive) return null;               // background: koi request nahi
+case 'rideActive': return s.focused ? 2500 : 6000;
+case 'list':       return s.focused ? 30000 : null;
+```
+Vercel free tier par is ka matlab: zyada tar requests sirf tab jab sach mein ride chal rahi ho.
+
+### 📘 Seekho: Invalidation bus
+- **Concept:** aik screen par kuch badla (ride complete) to doosri screens (History, Earnings) ko batana. Chhota pub/sub: screens keys par subscribe karti hain, mutation `liveBus.invalidate('history', 'earnings')` bolti hai.
+```ts
+const off = liveBus.subscribe(['history'], () => run());
+liveBus.invalidate('history');   // History tab foran reload
+```
+
+### 📘 Seekho: Optimistic UI + rollback
+- **Concept:** user ko server ka intezar na karwao — UI foran badlo, server mana kare to wapas.
+```ts
+set(next);
+try { return await commit(); } catch (e) { set(prev); throw e; }
+```

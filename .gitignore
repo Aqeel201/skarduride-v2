@@ -21,3 +21,7 @@ app/ios/
 *.aab
 *.log
 .DS_Store
+
+# native build output of local Expo modules (never commit)
+app/modules/*/android/build/
+app/modules/*/android/.cxx/

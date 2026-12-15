@@ -118,6 +118,33 @@ t('push: broadcast text is passed through unchanged on the news channel', () => 
   assert.strictEqual(m.title, 'Eid Mubarak'); assert.strictEqual(m.body, 'Hello'); assert.strictEqual(m.channelId, 'news');
 });
 
+// ---- v2.3 Phase 1: push audit ----
+t('push v2.3: trip started (rider) and rider cancelled (captain) alerts exist in both languages', () => {
+  const a = push.buildMessages([{ token: 'T', lang: 'en' }, { token: 'U', lang: 'ur' }], 'rideStarted', { drop: 'Satpara Lake' }, { rideId: 'r' });
+  assert.ok(/started/i.test(a[0].title) && a[0].body.includes('Satpara Lake') && /shuru/.test(a[1].title) && a[0].channelId === 'rides');
+  const b = push.buildMessages([{ token: 'T', lang: 'en' }], 'rideCancelledByRider', { pickup: 'Yadgar Chowk' });
+  assert.ok(/cancelled/i.test(b[0].title) && b[0].body.includes('Yadgar Chowk'));
+});
+t('push v2.3: ride request alerts expire after 120 s, others have no ttl', () => {
+  assert.strictEqual(push.buildMessages([{ token: 'T' }], 'rideRequest', { fare: 1, pickup: 'a', drop: 'b' })[0].ttl, 120);
+  assert.strictEqual(push.buildMessages([{ token: 'T' }], 'rideAccepted', { captain: 'c' })[0].ttl, undefined);
+});
+t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen captains; keeps unknown location', () => {
+  const now = Date.parse('2026-12-16T00:00:00Z');
+  const dist = (a, b) => Math.abs(a.lat - b.lat) * 111; // km, enough for a test
+  const ride = { passenger: 'P', pickup: { lat: 35.3, lng: 75.6 } };
+  const caps = [
+    { _id: 'near', location: { lat: 35.31, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'far', location: { lat: 36.0, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'noLoc', lastSeen: new Date(now - 60e3) },
+    { _id: 'bg2h', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 2 * 3600e3) }, // app in background 2 h: still alerted
+    { _id: 'stale', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 9 * 3600e3) },
+    { _id: 'left', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'P', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now) },
+  ];
+  assert.deepStrictEqual(push.pickCaptains(caps, ride, { radiusKm: 25, distKm: dist, exclude: ['left'], now }), ['near', 'noLoc', 'bg2h']);
+});
+
 (async () => {
   const at = async (m, fn) => { try { await fn(); ok(true, m); } catch (e) { ok(false, m + ' -> ' + e.message); } };
   const realFetch = global.fetch;

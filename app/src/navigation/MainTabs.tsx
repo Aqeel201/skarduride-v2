@@ -10,6 +10,8 @@ import { useT } from '../i18n/LanguageContext';
 import type { StringKey } from '../i18n/strings';
 import { makeStyles } from '../theme';
 import { IS_CAPTAIN_APP } from '../variant';
+import { liveBus } from '../live/policy';
+import { ScreenFocusContext } from '../live/useLive';
 
 type Tab = { key: string; label: StringKey; icon: string; Screen: ComponentType };
 const CUSTOMER_TABS: Tab[] = [
@@ -33,7 +35,8 @@ export default function MainTabs() {
   // Visited tabs stay mounted so the map and polling state survive tab switches.
   const [mounted, setMounted] = useState<string[]>([home]);
 
-  const open = (k: string) => { setTab(k); setMounted(m => (m.includes(k) ? m : [...m, k])); };
+  // Tapping a tab brings it into view (it refetches itself, see useLive); tapping the tab you are on reloads it now.
+  const open = (k: string) => { if (k === tab) liveBus.invalidate(); setTab(k); setMounted(m => (m.includes(k) ? m : [...m, k])); };
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -48,7 +51,7 @@ export default function MainTabs() {
       <View style={{ flex: 1 }}>
         {tabs.filter(t => mounted.includes(t.key)).map(({ key, Screen }) => (
           <View key={key} style={[StyleSheet.absoluteFill, tab !== key && styles.hidden]} pointerEvents={tab === key ? 'auto' : 'none'}>
-            <Screen />
+            <ScreenFocusContext.Provider value={tab === key}><Screen /></ScreenFocusContext.Provider>
           </View>
         ))}
       </View>

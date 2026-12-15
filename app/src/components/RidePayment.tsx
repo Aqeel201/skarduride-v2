@@ -99,10 +99,11 @@ export function RidePaymentBox({ ride, methods, onRide }: { ride: Ride; methods:
         {method !== 'cash' ? <Text style={[styles.pill, { color: tone.c, backgroundColor: tone.bg }]}>{t(`pay.st.${p.status}` as StringKey)}</Text> : null}
       </Row>
       {canPay ? (
-        <Row style={{ gap: 8, marginTop: 10 }}>
-          <Button title={t('pay.payNow', { fare: pkr(ride.fare) })} style={{ flex: 1.4, height: 46, backgroundColor: BRAND[method].color }} onPress={() => setOpen(true)} />
-          <Button title={t('pay.useCash')} variant="outline" style={{ flex: 1, height: 46 }} onPress={useCash} />
-        </Row>
+        // Stacked (v2.3): side by side, the Roman Urdu labels wrapped to 3 lines and got cut off on small phones.
+        <View style={{ gap: 8, marginTop: 10 }}>
+          <Button title={t('pay.payNow', { fare: pkr(ride.fare) })} style={{ height: 46, backgroundColor: BRAND[method].color }} onPress={() => setOpen(true)} />
+          <Button title={t('pay.useCash')} variant="outline" style={{ height: 44 }} onPress={useCash} />
+        </View>
       ) : null}
       {p.status === 'pending' ? <Button title={t('pay.check')} variant="outline" loading={checking} style={{ marginTop: 10, height: 44 }} onPress={check} /> : null}
       {option ? <PayModal visible={open} ride={ride} option={option} onClose={() => setOpen(false)} onRide={r => { onRide(r); }} /> : null}

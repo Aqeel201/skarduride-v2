@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useLive } from '../live/useLive';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
@@ -19,15 +20,17 @@ export default function HistoryScreen() {
   // Each app shows its own side of the trips: riders their rides, captains the trips they drove.
   const as: 'passenger' | 'captain' = IS_CAPTAIN_APP ? 'captain' : 'passenger';
   const [rides, setRides] = useState<Ride[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);   // first load only (skeletons)
+  const [pulling, setPulling] = useState(false);   // pull-to-refresh spinner
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try { setRides((await api.history(as)).rides); } catch (e: any) { setError(e.message); } finally { setLoading(false); }
+  // Live: reloads whenever this tab comes into view, every 30 s while visible, and right after a ride
+  // is booked / completed / cancelled / paid anywhere in the app. Old rows stay on screen while it reloads.
+  const fetchRides = useCallback(async () => {
+    try { setRides((await api.history(as)).rides); setError(''); } catch (e: any) { setError(e.message); } finally { setLoading(false); }
   }, [as]);
-  useEffect(() => { load(); }, [load]);
+  const run = useLive(fetchRides, { kind: 'list', keys: ['history'] });
+  const load = useCallback(async () => { setPulling(true); try { await run(); } finally { setPulling(false); } }, [run]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 12 }}>
@@ -36,8 +39,8 @@ export default function HistoryScreen() {
         data={rides}
         keyExtractor={r => r.id}
         contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading && rides.length > 0} onRefresh={load} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />}
-        ListEmptyComponent={loading ? <View><SkeletonCard /><SkeletonCard /><SkeletonCard /></View>
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={load} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />}
+        ListEmptyComponent={loading && !error ? <View><SkeletonCard /><SkeletonCard /><SkeletonCard /></View>
           : error ? <ErrorState message={tr('h.loadFailed')} onRetry={load} retryLabel={tr('common.retry')} />
           : <Empty icon={IS_CAPTAIN_APP ? '🛣️' : '🧾'} title={tr('h.empty')} sub={tr('h.emptySub')} />}
         renderItem={({ item }) => {

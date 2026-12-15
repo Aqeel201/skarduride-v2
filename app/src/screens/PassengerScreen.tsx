@@ -5,7 +5,6 @@ import { api } from '../api/client';
 import PlacePicker from '../components/PlacePicker';
 import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
 import { Button, Card, Chip, Row, Stars } from '../components/ui';
-import { POLL_MS } from '../config';
 import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle } from '../map/MapView';
 import { makeStyles, radius, useTheme } from '../theme';
@@ -13,8 +12,8 @@ import type { Estimate, LatLng, PaymentMethod, PaymentOption, Place, Ride, Vehic
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
-import { usePolling } from '../utils/usePolling';
-import { usePush } from '../notifications/usePush';
+import { liveBus, optimistic } from '../live/policy';
+import { useLive } from '../live/useLive';
 
 type Field = 'pickup' | 'drop';
 
@@ -44,11 +43,7 @@ export default function PassengerScreen() {
   // If a method gets switched off on the server, fall back to cash.
   useEffect(() => { if (!payMethods.some(m => m.id === payMethod)) setPayMethod('cash'); }, [payMethods, payMethod]);
 
-  // Restore an active ride when the screen opens (e.g. app restarted mid-trip).
-  useEffect(() => {
-    api.activeRide().then(r => r.ride && setRide(r.ride)).catch(() => {});
-    locate();
-  }, [locate]);
+  useEffect(() => { locate(); }, [locate]);
 
   // Route + fare whenever both points are set.
   useEffect(() => {
@@ -78,20 +73,28 @@ export default function PassengerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownId]);
 
-  const poll = useCallback(async () => {
-    if (!ride) return;
+  // Live ride sync (v2.3). One function for: restoring a ride after an app restart, following the ride every 2.5 s
+  // while it is in progress, a light check when idle, and instant reloads after push alerts / tab taps / app foreground.
+  const rideRef = useRef<Ride | null>(null);
+  rideRef.current = ride;
+  const dropped = useRef(new Set<string>()); // rides cancelled here: ignore an in-flight poll that still says "searching"
+  const sync = useCallback(async () => {
+    const cur = rideRef.current;
     const { ride: active } = await api.activeRide();
-    if (active && active.status !== 'completed' && active.status !== 'cancelled') { setRide(active); return; }
+    if (active && active.status !== 'completed' && active.status !== 'cancelled') {
+      if (!dropped.current.has(active.id)) setRide(active);
+      return;
+    }
+    if (!cur || dropped.current.has(cur.id)) return;
     // The ride has left the active states: find out how it ended.
-    const last = active ?? (await api.ride(ride.id)).ride;
+    const last = active && active.id === cur.id ? active : (await api.ride(cur.id)).ride;
+    if (last.status !== 'completed' && last.status !== 'cancelled') { setRide(last); return; }
     setRide(null);
+    liveBus.invalidate('history');
     if (last.status === 'completed') { setFinished(last); setStars(5); }
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
-  }, [ride, t]);
-  usePolling(poll, POLL_MS, !!ride);
-  // Tapped a push alert (e.g. "Captain arriving"): refresh at once instead of waiting for the next poll.
-  const { lastTap } = usePush();
-  useEffect(() => { if (lastTap) (ride ? poll() : api.activeRide().then(r => r.ride && setRide(r.ride))).catch(() => {}); }, [lastTap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t]);
+  useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
 
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
 
@@ -116,6 +119,7 @@ export default function PassengerScreen() {
     try {
       const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod);
       setRide(ride);
+      liveBus.invalidate('history');
     } catch (e: any) {
       if (e.data?.ride) setRide(e.data.ride);
       else Alert.alert(t('p.requestTitle'), e.message);
@@ -130,17 +134,23 @@ export default function PassengerScreen() {
       { text: t('common.no'), style: 'cancel' },
       {
         text: t('p.cancelYes'), style: 'destructive', onPress: async () => {
-          try { await api.cancelRide(ride.id, 'passenger cancelled'); setRide(null); } catch (e: any) { Alert.alert(t('common.cancel'), e.message); }
+          // Optimistic: the sheet closes at once; if the server refuses (e.g. trip already started) the ride comes back.
+          const prev = ride;
+          dropped.current.add(prev.id);
+          try { await optimistic<Ride | null, unknown>(prev, null, setRide, () => api.cancelRide(prev.id, 'passenger cancelled')); liveBus.invalidate('history'); }
+          catch (e: any) { dropped.current.delete(prev.id); Alert.alert(t('common.cancel'), e.message); }
         },
       },
     ]);
   };
 
   const submitRating = async (skip = false) => {
-    if (finished && !skip) await api.rateRide(finished.id, stars).catch(() => {});
+    // Optimistic: close the rating panel at once, send the stars in the background.
+    const f = finished;
     setFinished(null);
     setDrop(null);
     setRoute(null);
+    if (f && !skip) api.rateRide(f.id, stars).then(() => liveBus.invalidate('history', 'me')).catch(() => {});
   };
 
   const shown = ride ?? finished;
@@ -194,11 +204,17 @@ export default function PassengerScreen() {
 
       {/* Bottom sheet */}
       {!mapPick && (
-        <View style={[styles.sheet, { paddingBottom: 16 }]}>
+        <View style={[styles.sheet, { paddingBottom: 12 }]}>
+          <View style={styles.handle} />
           {finished ? (
-            <RatingPanel ride={finished} methods={payMethods} onRide={setFinished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
+            <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="rating-scroll">
+              <RatingPanel ride={finished} methods={payMethods} onRide={setFinished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
+            </ScrollView>
           ) : ride ? (
-            <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
+            // v2.3: captain details + actions scroll (was fixed and got cut off on small screens / with the payment box).
+            <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="active-ride-scroll">
+              <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
+            </ScrollView>
           ) : pickup && drop ? (
             <ScrollView showsVerticalScrollIndicator={false}>
               <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
@@ -338,7 +354,10 @@ const useStyles = makeStyles((colors, shadow) => ({
   bannerText: { color: '#fff', fontWeight: '700', flex: 1 },
   bannerCancel: { color: colors.accent, fontWeight: '800' },
   recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, ...shadow },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingTop: 8, ...shadow },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.border, marginBottom: 12 },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  sheetContent: { paddingBottom: 8 },
   h2: { fontSize: 20, fontWeight: '800', color: colors.text },
   meta: { fontSize: 14, color: colors.muted, marginTop: 2 },
   opt: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: radius.md, borderWidth: 2, borderColor: 'transparent', marginBottom: 6 },

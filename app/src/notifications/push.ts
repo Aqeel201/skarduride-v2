@@ -84,6 +84,12 @@ export async function unregisterPush() {
   await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
 }
 
+/** An alert arrived while the app is open (shown as a banner): screens reload right away too. */
+export function onNotificationReceived(fn: (data: Record<string, unknown>) => void) {
+  const sub = Notifications.addNotificationReceivedListener(n => fn((n.request.content.data ?? {}) as Record<string, unknown>));
+  return () => sub.remove();
+}
+
 /** Tapping a notification opens the app; listeners let screens refresh right away. */
 export function onNotificationTap(fn: (data: Record<string, unknown>) => void) {
   const sub = Notifications.addNotificationResponseReceivedListener(r => fn((r.notification.request.content.data ?? {}) as Record<string, unknown>));

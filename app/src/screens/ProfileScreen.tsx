@@ -7,6 +7,7 @@ import { CommissionCard } from '../components/Commission';
 import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { Button, Card, Input, Row, SectionTitle, Segmented } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
+import { useLive } from '../live/useLive';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
 import { unregisterPush } from '../notifications/push';
 import { usePush } from '../notifications/usePush';
@@ -31,9 +32,10 @@ export default function ProfileScreen() {
   const [otherAppUrl, setOtherAppUrl] = useState(RELEASES_URL);
   const [trips, setTrips] = useState<number | null>(null);
   // Completed trips on this app's side (rider: rides taken, captain: trips driven).
-  useEffect(() => {
-    api.history(IS_CAPTAIN_APP ? 'captain' : 'passenger').then(r => setTrips(r.rides.filter(x => x.status === 'completed').length)).catch(() => {});
-  }, [user?.id]);
+  // Live: trip count + account (KYC status, rating, name) refresh when Profile comes into view or after a ride.
+  const { refresh } = useAuth();
+  useLive(() => api.history(IS_CAPTAIN_APP ? 'captain' : 'passenger').then(r => setTrips(r.rides.filter(x => x.status === 'completed').length)), { kind: 'list', keys: ['history'] });
+  useLive(() => refresh(), { kind: 'list', keys: ['me'], initial: false });
   useEffect(() => { setName(user?.name ?? ''); }, [user?.name]);
   // Link to the other app's latest APK (falls back to the releases page).
   useEffect(() => {

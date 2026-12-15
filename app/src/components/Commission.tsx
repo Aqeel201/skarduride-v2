@@ -1,6 +1,7 @@
 // Captain commission: what they owe SkarduRide on completed rides (nothing else, no monthly fee),
 // and paying it from the app with Easypaisa (TID reviewed by an admin) or, when enabled, Safepay card checkout.
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useLive } from '../live/useLive';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,15 +33,17 @@ const payStatus = (colors: Palette): Record<string, { key: StringKey; color: str
 });
 
 /** Loads the captain's commission summary; reloads when `key` changes. */
-export function useCommission(key = '') {
+/** Loads the captain's commission summary and keeps it live (screen focus, light polling, 'commission' invalidation). */
+export function useCommission() {
   const [data, setData] = useState<CommissionSummary | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setData(await api.commission()); setError(false); } catch { setError(true); } finally { setLoading(false); }
+  const fetchIt = useCallback(async () => {
+    try { setData(await api.commission()); setError(false); } catch { setError(true); }
   }, []);
-  useEffect(() => { load(); }, [load, key]);
+  const run = useLive(fetchIt, { kind: 'list', keys: ['commission'] });
+  // Manual refresh (button / pull): shows a spinner; background refreshes don't.
+  const load = useCallback(async () => { setLoading(true); try { await run(); } finally { setLoading(false); } }, [run]);
   return { data, setData, error, loading, load };
 }
 

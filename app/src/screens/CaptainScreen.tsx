@@ -12,8 +12,8 @@ import type { Earnings, Overdue, Ride, RideRequest } from '../types';
 import { fetchRoute } from '../utils/geo';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
-import { usePolling } from '../utils/usePolling';
-import { usePush } from '../notifications/usePush';
+import { liveBus, optimistic } from '../live/policy';
+import { useLive } from '../live/useLive';
 import DriverKycScreen from './DriverKycScreen';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
 import type { StringKey } from '../i18n/strings';
@@ -36,19 +36,25 @@ function CaptainDashboard() {
   const [requests, setRequests] = useState<RideRequest[]>([]);
   const [current, setCurrent] = useState<Ride | null>(null);
   const [earnings, setEarnings] = useState<Earnings | null>(null);
-  const { data: commissionInfo, setData: setCommission, load: loadCommission } = useCommission(String(earnings?.all.trips ?? ''));
+  const { data: commissionInfo, setData: setCommission, load: loadCommission } = useCommission();
   const [serverBlock, setServerBlock] = useState<Overdue | null>(null);
   const [route, setRoute] = useState<[number, number][] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const lastLocSent = useRef(0);
 
-  const loadEarnings = useCallback(() => api.earnings().then(setEarnings).catch(() => {}), []);
-  useEffect(() => { loadEarnings(); locate(); refresh().catch(() => {}); }, [loadEarnings, locate]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Earnings: live (tab focus, 30 s while visible, right after a trip completes or a payout/commission alert).
+  const fetchEarnings = useCallback(() => api.earnings().then(setEarnings), []);
+  const loadEarnings = useLive(fetchEarnings, { kind: 'list', keys: ['earnings'] });
+  useEffect(() => { locate(); refresh().catch(() => {}); }, [locate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const currentRef = useRef<Ride | null>(null);
+  currentRef.current = current;
 
   const poll = useCallback(async () => {
     const r = await api.captainRequests();
+    // The rider cancelled / the ride ended elsewhere: trips list + earnings change too.
+    if (currentRef.current && !r.current) liveBus.invalidate('history', 'earnings', 'commission');
     setCurrent(r.current);
-    setRequests(r.requests);
+    setRequests(r.requests.filter(x => !taking.current.has(String(x.id))));
     const nb = r.overdue?.blocked ? r.overdue : null;
     setServerBlock(prev => { if (!!prev !== !!nb) loadCommission(); return nb; });
     if (online && location && Date.now() - lastLocSent.current > 20000) {
@@ -56,17 +62,16 @@ function CaptainDashboard() {
       api.sendLocation(location).catch(() => {});
     }
   }, [online, location]);
-  usePolling(poll, POLL_MS, online || !!current);
-  useEffect(() => { poll().catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Push alert tapped (new request, payment, commission approved…): reload right away.
-  const { lastTap } = usePush();
-  useEffect(() => { if (lastTap) { poll().catch(() => {}); loadEarnings(); loadCommission(); } }, [lastTap]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Live (v2.3): 2.5 s while driving a ride, 3 s while online, none while offline or with the app in the background;
+  // plus instant reloads on tab focus, app foreground and push alerts ("New ride request", "Rider cancelled"…).
+  const taking = useRef(new Set<string>()); // requests being accepted right now: keep them hidden from the list
+  const runPoll = useLive(poll, { kind: current ? 'captainCurrent' : online ? 'captainOnline' : 'captainOffline', keys: ['requests'] });
   // Pull down to refresh requests, earnings and commission.
   const [pulling, setPulling] = useState(false);
   const pullRefresh = useCallback(async () => {
     setPulling(true);
-    try { await Promise.all([poll().catch(() => {}), loadEarnings(), Promise.resolve(loadCommission()).catch(() => {})]); } finally { setPulling(false); }
-  }, [poll, loadEarnings, loadCommission]);
+    try { await Promise.all([runPoll(), loadEarnings(), Promise.resolve(loadCommission()).catch(() => {})]); } finally { setPulling(false); }
+  }, [runPoll, loadEarnings, loadCommission]);
 
   useEffect(() => {
     setRoute(null);
@@ -82,7 +87,7 @@ function CaptainDashboard() {
       const loc = v ? (location ?? (await locate())) : null;
       const { user } = await api.setOnline(v, loc ?? undefined);
       setUser(user);
-      if (!v) setRequests([]);
+      if (!v) setRequests([]); else runPoll();
     } catch (e: any) {
       setOnline(!v);
       Alert.alert(t('c.status'), e.message);
@@ -93,14 +98,20 @@ function CaptainDashboard() {
 
   const accept = async (id: string) => {
     setBusyId(id);
+    taking.current.add(id);
+    const before = requests;
+    setRequests(rs => rs.filter(r => String(r.id) !== id)); // optimistic: the card leaves the list at once
     try {
       const { ride } = await api.acceptRide(id);
       setCurrent(ride);
       setRequests([]);
+      liveBus.invalidate('history');
     } catch (e: any) {
+      setRequests(before);
       Alert.alert(t('c.request'), e.message);
-      poll().catch(() => {});
+      runPoll();
     } finally {
+      taking.current.delete(id);
       setBusyId(null);
     }
   };
@@ -109,22 +120,27 @@ function CaptainDashboard() {
     if (!current) return;
     const next = current.status === 'accepted' ? 'arriving' : current.status === 'arriving' ? 'ontrip' : 'completed';
     setBusyId(current.id);
+    const prev = current;
+    // Optimistic: "At pickup" / "Start trip" flip at once; completing waits for the server (it returns the payment state).
+    if (next !== 'completed') setCurrent({ ...current, status: next });
     try {
       const { ride } = await api.updateRideStatus(current.id, next);
       if (ride.status === 'completed') {
         setCurrent(null);
-        loadEarnings();
+        liveBus.invalidate('earnings', 'commission', 'history');
         const pay = ride.payment;
         const online = pay && pay.method !== 'cash';
         if (online && pay.status === 'paid') Alert.alert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
         else if (online) Alert.alert(t('c.tripComplete'), t('c.notPaidDone', { fare: pkr(ride.fare) }), [
           { text: t('common.no'), style: 'cancel' },
-          { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => { loadEarnings(); loadCommission(); }).catch((err: any) => Alert.alert(t('c.status'), err.message)); } },
+          { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => liveBus.invalidate('earnings', 'commission', 'history')).catch((err: any) => Alert.alert(t('c.status'), err.message)); } },
         ]);
         else Alert.alert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
       } else setCurrent(ride);
     } catch (e: any) {
+      setCurrent(prev);
       Alert.alert(t('c.status'), e.message);
+      runPoll();
     } finally {
       setBusyId(null);
     }
@@ -134,7 +150,11 @@ function CaptainDashboard() {
     if (!current) return;
     Alert.alert(t('c.releaseTitle'), t('c.releaseMsg'), [
       { text: t('common.no'), style: 'cancel' },
-      { text: t('common.yes'), style: 'destructive', onPress: async () => { await api.cancelRide(current.id).catch(() => {}); setCurrent(null); } },
+      { text: t('common.yes'), style: 'destructive', onPress: async () => {
+        const prev = current;
+        try { await optimistic<Ride | null, unknown>(prev, null, setCurrent, () => api.cancelRide(prev.id)); runPoll(); }
+        catch (e: any) { Alert.alert(t('c.status'), e.message); }
+      } },
     ]);
   };
 

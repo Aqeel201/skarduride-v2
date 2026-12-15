@@ -19,6 +19,8 @@ const T = {
   rideAccepted: (p) => ({ channel: 'rides', en: ['Captain on the way 🚗', `${p.captain} accepted your ride${p.vehicle ? ` · ${p.vehicle}` : ''}`], ur: ['Captain aa raha hai 🚗', `${p.captain} ne aap ki ride accept kar li${p.vehicle ? ` · ${p.vehicle}` : ''}`] }),
   rideArriving: (p) => ({ channel: 'rides', en: ['Your captain has arrived 📍', `${p.captain} is at the pickup point${p.plate ? ` (${p.plate})` : ''}`], ur: ['Captain pohanch gaya 📍', `${p.captain} pickup point par hai${p.plate ? ` (${p.plate})` : ''}`] }),
   rideCompleted: (p) => ({ channel: 'rides', en: ['Trip completed ✅', `Fare ${pkr(p.fare)}. Thanks for riding with SkarduRide! Tap to rate your captain.`], ur: ['Safar mukammal ✅', `Kiraya ${pkr(p.fare)}. SkarduRide istemal karne ka shukriya! Captain ko rating dein.`] }),
+  rideStarted: (p) => ({ channel: 'rides', en: ['Trip started 🛣️', `On the way to ${p.drop}. Have a safe ride!`], ur: ['Safar shuru 🛣️', `${p.drop} ki taraf rawana. Safar mubarak!`] }),
+  rideCancelledByRider: (p) => ({ channel: 'rides', en: ['Ride cancelled by rider', `The rider cancelled the trip from ${p.pickup}. You can take new requests now.`], ur: ['Rider ne ride cancel kar di', `${p.pickup} wali ride cancel ho gayi. Ab nayi requests le sakte hain.`] }),
   rideRequeued: () => ({ channel: 'rides', en: ['Finding you another captain', 'Your captain had to leave the ride. We are looking for another one.'], ur: ['Doosra captain dhoonda ja raha hai', 'Captain ride chhor gaya. Hum doosra captain dhoond rahe hain.'] }),
   paymentReceived: (p) => ({ channel: 'payments', en: ['Payment received ✅', `${pkr(p.amount)} via ${p.method} for your ride is confirmed.`], ur: ['Payment mil gayi ✅', `Aap ki ride ke ${pkr(p.amount)} (${p.method}) confirm ho gaye.`] }),
   paymentApproved: (p) => ({ channel: 'payments', en: ['Payment approved ✅', `Your Easypaisa payment of ${pkr(p.amount)} (TID ${p.tid}) was approved.`], ur: ['Payment approve ✅', `Aap ki Easypaisa payment ${pkr(p.amount)} (TID ${p.tid}) approve ho gayi.`] }),
@@ -30,6 +32,8 @@ const T = {
   overdueBlocked: (p) => ({ channel: 'payments', en: ['New rides paused ⛔', `Unpaid commission ${pkr(p.owed)}. Pay it in the app to get rides again.`], ur: ['Nayi rides band ⛔', `Baqi commission ${pkr(p.owed)}. App se ada karein, rides dobara shuru ho jayengi.`] }),
   payoutSent: (p) => ({ channel: 'payments', en: ['Payout sent 💸', `SkarduRide sent you ${pkr(p.amount)}${p.method ? ` via ${p.method}` : ''}${p.tid ? ` (TID ${p.tid})` : ''}.${p.offset > 0 ? ` ${pkr(p.offset)} commission was deducted.` : ''}`], ur: ['Payout bhej diya 💸', `SkarduRide ne aap ko ${pkr(p.amount)} bheje${p.method ? ` (${p.method})` : ''}${p.tid ? ` TID ${p.tid}` : ''}.${p.offset > 0 ? ` ${pkr(p.offset)} commission kaat liya gaya.` : ''}`] }),
 };
+// Alerts that are useless once old (a ride request is taken or expires within minutes): Expo/FCM drop them after ttl seconds.
+const TTL = { rideRequest: 120 };
 const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer' };
 
 /** Build Expo messages for these token rows; text in each phone's language. */
@@ -37,7 +41,9 @@ function buildMessages(rows, kind, params = {}, data = {}) {
   const tpl = kind === 'custom' ? { channel: 'news', en: [params.title, params.body], ur: [params.title, params.body] } : T[kind](params);
   return rows.map(r => {
     const [title, body] = (r.lang === 'ur' ? tpl.ur : tpl.en);
-    return { to: r.token, title: String(title).slice(0, 100), body: String(body).slice(0, 300), data: { kind, ...data }, sound: 'default', priority: 'high', channelId: tpl.channel };
+    const m = { to: r.token, title: String(title).slice(0, 100), body: String(body).slice(0, 300), data: { kind, ...data }, sound: 'default', priority: 'high', channelId: tpl.channel };
+    if (TTL[kind]) m.ttl = TTL[kind];
+    return m;
   });
 }
 
@@ -96,6 +102,21 @@ function safe(promiseOrFn, ms = 3000) {
   return Promise.race([p.catch(e => { console.warn('push failed:', e && e.message); }), new Promise(r => setTimeout(r, ms))]);
 }
 
+/**
+ * Which captains get a "New ride request" push (pure, unit-tested).
+ * Approved + online + right vehicle are filtered by the DB query; here: not the rider, not excluded (e.g. the captain who
+ * just left this ride), within the search radius (captains with no known location are included), and seen recently.
+ * The push window is much longer than the polling window: a captain who put the app in the background stays "online"
+ * and stops polling, which is exactly when the push matters.
+ */
+const PUSH_ONLINE_WINDOW_MS = 8 * 3600e3;
+function pickCaptains(caps, ride, { radiusKm, distKm, exclude = [], now = Date.now(), windowMs = PUSH_ONLINE_WINDOW_MS }) {
+  const skip = new Set([String(ride.passenger), ...exclude.map(String)]);
+  return caps.filter(c => !skip.has(String(c._id))
+    && (!c.lastSeen || now - new Date(c.lastSeen).getTime() <= windowMs)
+    && (!c.location || c.location.lat == null || distKm(c.location, ride.pickup) <= radiusKm)).map(c => c._id);
+}
+
 const notify = (userId, app, kind, params, data) => safe(() => toUsers([userId], app, kind, params, data));
 
-module.exports = { isToken, buildMessages, deliver, toUsers, broadcast, safe, notify, enabled, METHOD, TEMPLATES: T };
+module.exports = { pickCaptains, PUSH_ONLINE_WINDOW_MS, TTL, isToken, buildMessages, deliver, toUsers, broadcast, safe, notify, enabled, METHOD, TEMPLATES: T };

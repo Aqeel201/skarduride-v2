@@ -422,7 +422,18 @@
     }
   });
 
-  async function load() {
+  // Live refresh (v2.3): one load at a time, newest view wins, fast on live lists, slower on heavy reports.
+  // auto=true (timer/focus): skip if a load is already running. User actions always load, after any running one,
+  // so an older response can never paint over a newer filter.
+  let running = Promise.resolve(), inFlight = false, loadSeq = 0;
+  function load(auto = false) {
+    if (auto && inFlight) return running;
+    const seq = ++loadSeq;
+    inFlight = true;
+    running = running.catch(() => {}).then(() => (seq === loadSeq ? loadView(() => seq === loadSeq) : null)).finally(() => { if (seq === loadSeq) inFlight = false; });
+    return running;
+  }
+  async function loadView(isCurrent) {
     try {
       if (view === 'dashboard') {
         const [s, r] = await Promise.all([api('/admin/stats'), api('/admin/rides')]);
@@ -493,10 +504,23 @@
       } else if (view !== 'dashboard') {
         api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); setFareCount(s.ridePaymentsPending || 0); }).catch(() => {});
       }
-      $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
+      if (!isCurrent()) return;
+      $('updated').textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
     } catch (err) { console.error(err); }
   }
 
   if (token) { show(true); load(); } else show(false);
-  setInterval(() => { if (token && !document.hidden) load(); }, 15000);
+  // Dashboard / rides / review queues change every few seconds; earnings and broadcasts are heavy and slow-moving.
+  const LIVE_MS = { dashboard: 5000, rides: 5000, fares: 8000, payments: 8000, kyc: 10000, users: 15000, earnings: 30000, push: 30000 };
+  let lastLoad = 0;
+  const busyEditing = () => !$('kycModal').classList.contains('hidden') || !$('payModal').classList.contains('hidden')
+    || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.id !== 'userSearch');
+  setInterval(() => {
+    if (!token || document.hidden || busyEditing()) return;
+    if (Date.now() - lastLoad >= (LIVE_MS[view] || 15000)) { lastLoad = Date.now(); load(true); }
+  }, 1000);
+  // Coming back to the tab/window: refresh at once instead of showing old numbers.
+  const wake = () => { if (token && !document.hidden) { lastLoad = Date.now(); load(true); } };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('focus', wake);
 })();

@@ -299,10 +299,10 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   res.status(201).json({ ride: await rideView(ride) });
 }));
 // Push "New ride request" to approved captains who are online nearby with the right vehicle.
-async function alertCaptains(ride) {
+async function alertCaptains(ride, exclude = []) {
   const caps = await User.find({ isCaptain: true, online: true, blocked: { $ne: true }, 'kyc.status': 'approved', 'vehicle.type': ride.vehicleType,
-    lastSeen: { $gte: new Date(Date.now() - 30 * 60e3) }, _id: { $ne: ride.passenger } }).select('location').limit(200).lean();
-  const near = caps.filter(c => !c.location || c.location.lat == null || haversineKm(c.location, ride.pickup) <= SEARCH_RADIUS_KM).map(c => c._id);
+    lastSeen: { $gte: new Date(Date.now() - push.PUSH_ONLINE_WINDOW_MS) }, _id: { $ne: ride.passenger } }).select('location lastSeen').limit(200).lean();
+  const near = push.pickCaptains(caps, ride, { radiusKm: SEARCH_RADIUS_KM, distKm: haversineKm, exclude });
   return push.toUsers(near, 'captain', 'rideRequest', { fare: ride.fare, pickup: ride.pickup.name, drop: ride.drop.name }, { rideId: String(ride._id) });
 }
 const vehicleLine = v => (v ? [v.color, v.model].filter(Boolean).join(' ') + (v.plate ? ` · ${v.plate}` : '') : '');
@@ -330,13 +330,19 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   const isP = String(ride.passenger) === String(req.user._id), isC = ride.captain && String(ride.captain) === String(req.user._id);
   if (!isP && !isC) return res.status(403).json({ error: 'Not your ride' });
   if (!['searching', 'accepted', 'arriving'].includes(ride.status)) return res.status(400).json({ error: 'The trip has already started and can no longer be cancelled' });
+  const prevCaptain = ride.captain;
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
   } else {
     ride.status = 'cancelled'; ride.cancelledBy = 'passenger'; ride.cancelReason = String(req.body.reason || '').slice(0, 100); ride.times.cancelled = new Date();
   }
   await ride.save();
-  if (isC) await push.notify(ride.passenger, 'customer', 'rideRequeued', {}, { rideId: String(ride._id) });
+  if (isC) {
+    await push.notify(ride.passenger, 'customer', 'rideRequeued', {}, { rideId: String(ride._id) });
+    await push.safe(() => alertCaptains(ride, [req.user._id])); // the ride is open again: tell other nearby captains
+  } else if (prevCaptain) {
+    await push.notify(prevCaptain, 'captain', 'rideCancelledByRider', { pickup: ride.pickup.name }, { rideId: String(ride._id) });
+  }
   res.json({ ride: await rideView(ride) });
 }));
 app.post('/api/rides/:id/rate', requireUser, wrap(async (req, res) => {
@@ -444,6 +450,7 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   await ride.save();
   const data = { rideId: String(ride._id) };
   if (to === 'arriving') await push.notify(ride.passenger, 'customer', 'rideArriving', { captain: req.user.name, plate: req.user.vehicle && req.user.vehicle.plate }, data);
+  if (to === 'ontrip') await push.notify(ride.passenger, 'customer', 'rideStarted', { drop: ride.drop.name }, data);
   if (to === 'completed') {
     await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: ride.fare }, data);
     await push.safe(async () => overdueNudge(req.user, await overdueOf(req.user)));
