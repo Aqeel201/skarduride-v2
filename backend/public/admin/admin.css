@@ -22,7 +22,7 @@ button { font: inherit; cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
 .brand img { border-radius: 8px; }
 .brand span { color: var(--p); }
-nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; min-width: 0; }
+nav { display: flex; gap: 4px; flex: 1 1 100%; overflow-x: auto; min-width: 0; flex-wrap: wrap; order: 3; }
 nav button { white-space: nowrap; border: 0; background: none; padding: 8px 12px; border-radius: 10px; font-weight: 600; color: var(--muted); }
 nav button.active { background: var(--soft); color: var(--pd); }
 .right { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: 13px; }
