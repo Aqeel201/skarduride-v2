@@ -82,7 +82,39 @@ Overdue: `owed = payable − shareDue`; `blocked = owed >= maxPkr || oldestDays 
 - **File:** `backend/public/admin/admin.js` (`barChart`, `donut`)
 - **Concept:** bar = `<rect>` jiski height = value/max × chart height. Donut = `<circle>` par `stroke-dasharray` (kitna rang, kitna khali) aur `stroke-dashoffset` (kahan se shuru). Colors CSS variables se, is liye dark mode khud chalta hai.
 
+## ✅ Phase 3 mukammal: push notifications, admin broadcast, polish
+
+- **Push alerts (backend `backend/src/push.js`):** Expo push service ke zariye, har user + har app ka alag token (`customer` = SkarduRide, `captain` = SkarduRide Captain). Alerts: nayi ride request (captain), captain accepted / arrived / trip completed / doosra captain dhoond rahe (rider), payment received/approved/rejected, rider ne online pay kiya, commission approved/rejected, overdue warning/block, payout sent. Har alert **English + Roman Urdu** — phone ki app language se.
+- **Best-effort:** token na ho, Firebase na ho ya Expo down ho — ride/payment kabhi nahi rukti. Kill switch `PUSH_ENABLED=false`. `DeviceNotRegistered` wale token khud delete.
+- **App (`app/src/notifications/push.ts`):** expo-notifications registration per variant, Profile mein **Notifications toggle**, alert tap → screen refresh, Captain par pull-to-refresh. Firebase (`google-services.json`) + EAS projectId na hon to app chupchaap no-op karti hai aur Profile mein "server setup pending" dikhati hai.
+- **Admin › Notifications tab:** riders / captains / everyone ko announcement, live preview, char limits (title 65, message 240), sent history (kitne phones, kitne delivered).
+- **Polish:** online payments ki help text, admin nav narrow screen par wrap, header ka Updated/Logout right side (`.right { margin-left: auto }`), release versions `appVersion.js` mein (rider 2.2.0, Captain 1.0.0, release v1.2.0).
+- **Tests:** unit 36 ✅ + end-to-end 191 ✅ (local Expo mock ke sath). Typecheck ✅.
+
+**Previews:** `rider-notifications`, `captain-notifications`, `admin-notifications` (`-light` / `-dark`) + `phase3-overview.png`.
+
+### 📘 Seekho: Push notification ka safar
+- **Kya bana:** server se phone tak alert.
+- **Concept:** phone app khulte hi Expo se aik **push token** leti hai (`ExponentPushToken[...]`) aur hamare server ko bhejti hai (`POST /api/push/register`). Server jab kuch hota hai, Expo ko JSON bhejta hai; Expo Firebase (FCM) ke zariye Android phone tak pohanchata hai.
+```js
+await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify([{ to: token, title, body, channelId: 'rides', priority: 'high' }]) });
+```
+Expo har message ka "ticket" wapas deta hai; `DeviceNotRegistered` matlab app uninstall — token delete.
+
+### 📘 Seekho: Best-effort kaam (timeout + kabhi throw nahi)
+- **File:** `backend/src/push.js` (`safe`, `notify`), `backend/src/ridePayments.js`
+- **Concept:** asal kaam (ride accept, payment save) pehle DB mein; notification baad mein `push.safe(...)` ke andar — yeh zyada se zyada **3 second** intezar karta hai aur error ko nigal leta hai. Is se Expo slow ya down ho to bhi user ka response nahi rukta.
+```js
+await txn.save(); await ride.save();
+await push.safe(push.toUsers([ride.passenger], 'customer', 'paymentReceived', { amount, method }));
+```
+
+### 📘 Seekho: Chunking
+- Expo aik request mein **100** messages leta hai. 1,000 captains ko broadcast = 10 requests: `for (i = 0; i < msgs.length; i += 100) send(msgs.slice(i, i + 100))`.
+
 ## ⏭️ Agla
-- **Phase 3:** push notifications (expo-notifications, Expo push tokens backend par: ride accepted / arriving / payment received / overdue warning / payout sent) + baqi screens ki polish.
 - **Phase 4:** dono APK build (rider v2.2.0 code 8, Captain v1.0.0 code 1), main mein merge, Vercel deploy, GitHub release — v2.1.5 confirm hone ke baad.
+- **Aqeel ke liye (push):** Firebase project (free) → Android apps `com.skarduride.app` + `com.skarduride.captain` add karein → `google-services.json` + EAS projectId; tab tak push alerts band (app normal chalti hai).
 - **Aqeel ke liye:** FBR NTN (Iris) → bank certificate → JazzCash merchant apply (CNIC + NTN, biometric, agreement, 2%) → live keys Vercel mein.
