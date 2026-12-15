@@ -26,7 +26,7 @@
         <button data-view="dashboard" class="active">Dashboard</button>
         <button data-view="rides">Rides</button>
         <button data-view="users">Users</button>
-        <button data-view="captains">Drivers <span id="feeCount" class="count warn hidden" title="Approved drivers with fee due"></span></button>
+        <button data-view="payments">Commission Payments <span id="payCount" class="count warn hidden" title="Payments waiting for review"></span></button>
         <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
@@ -53,21 +53,24 @@
         <div class="toolbar"><h2>Users</h2><input id="userSearch" placeholder="Search name / phone" /></div>
         <div class="table-wrap"><table id="users"></table></div>
       </div>
-      <div id="view-captains" class="view hidden">
+      <div id="view-payments" class="view hidden">
         <div class="toolbar">
-          <h2>Drivers &amp; monthly fee</h2>
+          <h2>Commission payments</h2>
           <div class="tools">
-            <select id="feeFilter">
-              <option value="all">All drivers</option>
-              <option value="due">Fee due or overdue</option>
-              <option value="overdue">Overdue only</option>
-              <option value="paid">Paid</option>
+            <select id="payStatus">
+              <option value="pending">Waiting for review</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="all">All</option>
             </select>
-            <button id="feeSettingsBtn" class="ghost">Fee settings</button>
+            <button id="paySettingsBtn" class="ghost">Commission settings</button>
           </div>
         </div>
-        <div id="feeSummary" class="fee-summary"></div>
-        <div class="table-wrap"><table id="captains"></table></div>
+        <p class="muted small">Captains pay the commission on their completed rides by Easypaisa and submit the TID in the app. Check the TID in your Easypaisa app, then approve it (their owed amount goes down) or reject it with a reason. Card payments via Safepay are approved automatically.</p>
+        <div id="paySummary" class="fee-summary"></div>
+        <div class="table-wrap"><table id="payments"></table></div>
+        <h2 style="margin-top:26px">Commission by captain</h2>
+        <div class="table-wrap"><table id="owedTable"></table></div>
       </div>
       <div id="view-kyc" class="view hidden">
         <div class="toolbar">
@@ -90,10 +93,10 @@
       <div id="kycDetail"></div>
     </div>
   </div>
-  <div id="feeModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="payModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card narrow">
-      <button class="close ghost" id="feeClose" aria-label="Close">✕</button>
-      <div id="feeDetail"></div>
+      <button class="close ghost" id="payClose" aria-label="Close">✕</button>
+      <div id="payDetail"></div>
     </div>
   </div>
   <script src="/admin/admin.js"></script>

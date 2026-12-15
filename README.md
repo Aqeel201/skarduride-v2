@@ -48,13 +48,13 @@
 - Status screen (under review / rejected with reason / approved); resubmit after a rejection. Only approved captains can go online or accept rides (enforced by the API)
 - Go online / offline, see nearby requests for your vehicle type sorted by distance
 - Accept (first captain wins, atomically), update status, navigate with Google Maps, call passenger
-- Earnings: today, this week, all time, 10% commission breakdown
-- Monthly fee: status (paid until / due / overdue), amount, how to pay (Easypaisa / JazzCash details set by the admin) and recent payments in Profile; a "fee due" banner on the Captain screen. Informational only, it does not stop a driver going online
+- Earnings: today, this week, all time, commission breakdown (rate set by the admin, default 10%)
+- Commission (no monthly fee): captains only owe the commission on rides they completed. Profile shows an earnings summary, the commission owed, the rides behind it and payment history; with nothing owed it shows "Nothing due". **Pay with Easypaisa**: amount, account name/number with Copy, opens the Easypaisa app (or Play Store), then the captain submits the TID; an admin approves or rejects it. Optional card/wallet checkout via Safepay (off unless `SAFEPAY_ENABLED=true`)
 
 **Admin panel** (`/admin`)
 - Stats (users, captains online, active / completed / cancelled rides, gross fares, commission)
 - Rides with status filter, users with search and block / unblock, captains with online and KYC status
-- Drivers & monthly fee: fee status per driver (paid until / due / overdue), filter by due, **Mark paid** (months, amount, method, TID, date, note), payment history with undo of the latest entry, fee settings (monthly amount in PKR + payment instructions shown to drivers). Payments are checked and marked by hand; there is no payment gateway
+- Commission Payments: Easypaisa TIDs waiting for review with Approve / Reject (reason shown to the captain), approved/rejected history, commission owed per captain, settings (commission %, Easypaisa account name and number). Approved payments reduce what the captain owes; Safepay payments are approved automatically
 - Driver KYC: pending list with count, full details and document photos (served only to a logged-in admin), approve / reject with a reason, approved and rejected lists
 
 ## Tech stack
@@ -149,9 +149,11 @@ Deploy the `backend/` folder as a Vercel project and set the environment variabl
 | POST | `/api/rides/:id/cancel`, `/api/rides/:id/rate` | |
 | POST | `/api/captain/status`, `/api/captain/location` | online / location |
 | GET | `/api/captain/requests`, `/api/captain/earnings` | |
-| GET | `/api/captain/fee` | own monthly fee status, amount, payment instructions, recent payments |
+| GET | `/api/captain/commission` | own earnings, commission owed (completed rides only), unpaid rides, payments, Easypaisa details |
+| POST | `/api/captain/commission/easypaisa` | submit an Easypaisa payment `{ tid, amount }` (pending until an admin approves) |
+| POST | `/api/captain/commission/safepay` | start a Safepay checkout (only when `SAFEPAY_ENABLED=true`) |
 | POST | `/api/captain/rides/:id/accept`, `/api/captain/rides/:id/status` | |
-| * | `/api/admin/*` | admin (JWT from `/api/admin/login`), incl. `/api/admin/kyc`, `/api/admin/kyc/:id`, `/api/admin/kyc/:id/image/:kind`, `/api/admin/kyc/:id/approve`, `/api/admin/kyc/:id/reject`, `/api/admin/fees?filter=all\|due\|overdue\|paid`, `GET/PUT /api/admin/fees/settings`, `GET /api/admin/fees/:id`, `POST /api/admin/fees/:id/pay`, `DELETE /api/admin/fees/:id/payments/:pid` (latest only) |
+| * | `/api/admin/*` | admin (JWT from `/api/admin/login`), incl. `/api/admin/kyc`, `/api/admin/kyc/:id`, `/api/admin/kyc/:id/image/:kind`, `/api/admin/kyc/:id/approve`, `/api/admin/kyc/:id/reject`, `GET /api/admin/commission/payments?status=pending\|approved\|rejected\|all`, `POST /api/admin/commission/payments/:id/approve`, `POST /api/admin/commission/payments/:id/reject`, `GET /api/admin/commission/overview`, `GET/PUT /api/admin/commission/settings` |
 
 ## OTP / SMS
 
@@ -166,6 +168,23 @@ OTP delivery sits behind a provider interface in `backend/src/otp/` (`configured
 | `OTP_HASH_SECRET` | optional; defaults to `JWT_SECRET` |
 
 To add another gateway, create `backend/src/otp/providers/<name>.js` and register it in `PROVIDERS`.
+
+## Commission payments
+
+Captains owe only the commission on rides they complete (no monthly fee). Each completed ride stores its commission at the rate in force when it completed. The rate is set in the admin panel (Commission Payments → Commission settings); before an admin saves one it comes from `COMMISSION_RATE_PCT` (default `10`).
+
+Easypaisa: the captain pays to the account shown in the app and submits the TID; it stays **pending** until an admin approves it (owed amount goes down) or rejects it with a reason.
+
+Safepay card/wallet checkout is optional and hidden unless enabled:
+
+| Env var | |
+| --- | --- |
+| `SAFEPAY_ENABLED` | `true` to show "Pay with card / wallet" in the app; anything else = off |
+| `SAFEPAY_ENV` | `sandbox` (default) or `production` (needs a verified Safepay merchant account) |
+| `SAFEPAY_API_KEY` | Safepay public API key (`merchant_api_key`) |
+| `SAFEPAY_SECRET_KEY` | Safepay secret key (`X-SFPY-MERCHANT-SECRET`), server only |
+| `SAFEPAY_WEBHOOK_SECRET` | optional; verifies `payment.succeeded` webhooks at `/api/pay/safepay/webhook` |
+| `PUBLIC_BASE_URL` | optional; defaults to `https://skarduride-v2.vercel.app` (Safepay return URLs) |
 
 ## Google Sign-In
 

@@ -1,19 +1,19 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.1.4',
-  versionCode: 6,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.1.4/SkarduRide-v2.1.4.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.1.4',
+  latestVersion: '2.1.5',
+  versionCode: 7,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.1.5/SkarduRide-v2.1.5.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.1.5',
   notes: [
-    'Driver monthly fee card in Profile: see your fee status (paid / due / overdue) and how to pay',
-    'Fee due banner for captains on the Captain screen',
-    'Driver verification photo fix',
+    'No more monthly fee: captains only pay commission on rides they complete. Nothing owed shows "Nothing due"',
+    'New Commission card in Profile: earnings summary, commission owed, the rides behind it and payment history',
+    'Pay with Easypaisa in the app: copy the number, open Easypaisa, then enter the TID; admin approves it',
   ],
   notesUr: [
-    'Profile mein driver monthly fee card: fee ka status (paid / due / overdue) aur payment ka tareeqa',
-    'Captains ke liye Captain screen par fee due banner',
-    'Driver verification photo ka masla theek',
+    'Monthly fee khatam: captain sirf complete rides ka commission dete hain. Kuch baqi na ho to "Kuch baqi nahi"',
+    'Profile mein naya Commission card: kamai, baqi commission, rides aur payments ki history',
+    'App se Easypaisa payment: number copy karein, Easypaisa kholein, phir TID likhein; admin approve karta hai',
   ],
   minSupportedVersionCode: 1,
 };

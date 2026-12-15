@@ -9,18 +9,24 @@ export type User = {
   online: boolean; rating: number; ratingCount: number; createdAt: string;
   email?: string; google?: boolean;
   kyc?: { status: KycStatus; reason?: string };
-  fee?: FeeLite; // captains only
 };
-export type FeeStatus = 'paid' | 'due' | 'overdue';
-export type FeeLite = { status: FeeStatus; paidUntil?: string | null; daysLeft: number; daysOverdue: number; neverPaid?: boolean };
-export type FeePayment = {
-  id: string; amount: number; months: number; month: string; method: 'easypaisa' | 'jazzcash' | 'cash' | 'bank' | 'other';
-  reference: string; periodStart: string; periodEnd: string; paidAt?: string; createdAt: string;
+export type CommissionPaymentStatus = 'pending' | 'approved' | 'rejected';
+export type CommissionPayment = {
+  id: string; amount: number; method: 'easypaisa' | 'safepay'; status: CommissionPaymentStatus | 'initiated' | 'failed';
+  tid?: string; reason?: string; createdAt: string; reviewedAt?: string;
 };
-export type DriverFee = {
-  fee: FeeLite; monthlyFeePkr: number; graceDays: number;
-  payTo: { accountName: string; accountNumber: string; instructions: string };
-  payments: FeePayment[];
+export type UnpaidRide = {
+  id: string; fare: number; commission: number; due: number; ratePct?: number; pickup?: string; drop?: string;
+  distanceKm?: number; vehicleType?: VehicleType; completedAt: string;
+};
+export type CommissionSummary = {
+  ratePct: number;
+  earnings: { gross: number; trips: number; net: number };
+  commission: { total: number; paid: number; pending: number; owed: number; payable: number; credit: number };
+  unpaidRides: UnpaidRide[]; unpaidCount: number;
+  payments: CommissionPayment[];
+  payTo: { easypaisaName: string; easypaisaNumber: string; androidPackage: string };
+  safepay: { enabled: boolean; env?: 'sandbox' | 'production' };
 };
 export type KycStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected';
 export type KycKind = 'cnicFront' | 'cnicBack' | 'selfie' | 'license' | 'vehicleReg';

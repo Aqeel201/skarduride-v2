@@ -13,7 +13,10 @@ const { sign, requireUser, requireAdmin } = require('./auth');
 const { RATES, haversineKm, fareFor, routeInfo, estimates } = require('./fare');
 const { OAuth2Client } = require('google-auth-library');
 const APP_VERSION = require('./appVersion');
-const fees = require('./fees');
+const commission = require('./commission');
+const safepay = require('./safepay');
+const CommissionPayment = require('./models/CommissionPayment');
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
 const GOOGLE_WEB_CLIENT_ID = process.env.GOOGLE_WEB_CLIENT_ID || '884166827230-so5q7nr96theko8ohvbqqdn5v1026l3h.apps.googleusercontent.com';
@@ -33,7 +36,8 @@ app.disable('x-powered-by');
 app.use(cors());
 // KYC photo uploads are compressed in the app (~1000px JPEG); each request stays far below Vercel's 4.5 MB body limit.
 const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' });
-app.use((req, res, next) => (req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next));
+const rawWebhook = express.text({ type: '*/*', limit: '100kb' });
+app.use((req, res, next) => (req.path === '/api/pay/safepay/webhook' ? rawWebhook : req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next));
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const DEMO_OTP = () => getOtpProvider().demo;
@@ -71,12 +75,7 @@ function publicUser(u) {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
     online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
     kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
-    fee: u.isCaptain ? feeLite(u) : undefined,
   };
-}
-function feeLite(u) {
-  const f = fees.feeStatus(u);
-  return { status: f.status, paidUntil: f.paidUntil || undefined, daysLeft: f.daysLeft, daysOverdue: f.daysOverdue };
 }
 function captainCard(u) {
   if (!u) return null;
@@ -383,30 +382,102 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   if (!ride) return res.status(404).json({ error: 'Ride not found' });
   const to = req.body.status;
   if (NEXT[ride.status] !== to && !(ride.status === 'accepted' && to === 'ontrip')) return res.status(400).json({ error: `Cannot change status from ${ride.status} to ${to}` });
-  ride.status = to; ride.times[to] = new Date(); await ride.save();
+  ride.status = to; ride.times[to] = new Date();
+  if (to === 'completed') { const { ratePct } = await commission.getSettings(); ride.commission = commission.commissionFor(ride.fare, ratePct); ride.commissionRatePct = ratePct; }
+  await ride.save();
   res.json({ ride: await rideView(ride) });
 }));
 app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, res) => {
   const PK = 5 * 3600e3; // midnight Pakistan time
   const startOfDay = new Date(Math.floor((Date.now() + PK) / 864e5) * 864e5 - PK);
   const weekAgo = new Date(Date.now() - 7 * 864e5);
+  const { ratePct } = await commission.getSettings();
+  await commission.stampMissing({ captain: req.user._id }, ratePct);
   const agg = async since => {
     const r = await Ride.aggregate([{ $match: { captain: req.user._id, status: 'completed', ...(since ? { 'times.completed': { $gte: since } } : {}) } },
-      { $group: { _id: null, total: { $sum: '$fare' }, trips: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
-    const x = r[0] || { total: 0, trips: 0, km: 0 };
-    return { gross: x.total, commission: Math.round(x.total * 0.1), net: x.total - Math.round(x.total * 0.1), trips: x.trips, km: Math.round(x.km * 10) / 10 };
+      { $group: { _id: null, total: { $sum: '$fare' }, comm: { $sum: { $ifNull: ['$commission', 0] } }, trips: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
+    const x = r[0] || { total: 0, comm: 0, trips: 0, km: 0 };
+    return { gross: x.total, commission: x.comm, net: x.total - x.comm, trips: x.trips, km: Math.round(x.km * 10) / 10 };
   };
-  res.json({ today: await agg(startOfDay), week: await agg(weekAgo), all: await agg(null), commissionRate: 0.1, rating: Math.round((req.user.rating || 5) * 10) / 10 });
+  res.json({ today: await agg(startOfDay), week: await agg(weekAgo), all: await agg(null), commissionRate: ratePct / 100, rating: Math.round((req.user.rating || 5) * 10) / 10 });
 }));
 
-// Driver monthly fee: status, how to pay, and recent payments. Informational only (does not block going online).
+// ---------- captain: commission owed on completed rides, and paying it ----------
+// A captain owes only the commission on rides they completed; with no rides they owe nothing.
+app.get('/api/captain/commission', requireUser, requireCaptain, wrap(async (req, res) => {
+  const s = await commission.summary(req.user._id);
+  res.json({ ...s, safepay: { enabled: safepay.enabled(), env: safepay.enabled() ? safepay.env() : undefined } });
+}));
+// Easypaisa: the captain paid to the SkarduRide Easypaisa account and submits the TID; an admin approves it.
+app.post('/api/captain/commission/easypaisa', requireUser, requireCaptain, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
+  const tid = String((req.body && req.body.tid) || '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z0-9]{6,20}$/.test(tid)) return res.status(400).json({ error: 'Enter the transaction ID (TID) from your Easypaisa receipt' });
+  const s = await commission.summary(req.user._id);
+  if (s.commission.payable <= 0) return res.status(400).json({ error: s.commission.owed > 0 ? 'Your payment is already under review' : 'You have nothing to pay right now' });
+  const amount = req.body.amount === undefined || req.body.amount === '' ? s.commission.payable : Math.round(Number(req.body.amount));
+  if (!(amount >= 1 && amount <= s.commission.payable)) return res.status(400).json({ error: `Amount must be between Rs 1 and Rs ${s.commission.payable}` });
+  if (await CommissionPayment.exists({ tid, status: { $in: ['pending', 'approved'] } })) return res.status(409).json({ error: 'This transaction ID (TID) was already submitted' });
+  await CommissionPayment.create({ captain: req.user._id, amount, method: 'easypaisa', status: 'pending', tid, owedAtSubmit: s.commission.owed });
+  const next = await commission.summary(req.user._id);
+  res.status(201).json({ ok: true, ...next, safepay: { enabled: safepay.enabled() } });
+}));
+// Safepay (card/wallet): start a hosted checkout. Hidden unless SAFEPAY_ENABLED=true.
+app.post('/api/captain/commission/safepay', requireUser, requireCaptain, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
+  if (!safepay.enabled()) return res.status(404).json({ error: 'Card payments are not available yet' });
+  const s = await commission.summary(req.user._id);
+  if (s.commission.payable <= 0) return res.status(400).json({ error: 'You have nothing to pay right now' });
+  const amount = req.body && req.body.amount ? Math.round(Number(req.body.amount)) : s.commission.payable;
+  if (!(amount >= 1 && amount <= s.commission.payable)) return res.status(400).json({ error: `Amount must be between Rs 1 and Rs ${s.commission.payable}` });
+  const p = new CommissionPayment({ captain: req.user._id, amount, method: 'safepay', status: 'initiated', owedAtSubmit: s.commission.owed, safepayEnv: safepay.env() });
+  const back = `${PUBLIC_BASE_URL}/api/pay/safepay`;
+  const co = await safepay.createCheckout({ amountPkr: amount, orderId: String(p._id), redirectUrl: `${back}/return?pid=${p._id}`, cancelUrl: `${back}/cancel?pid=${p._id}` });
+  p.tracker = co.tracker; await p.save();
+  res.status(201).json({ paymentId: p._id, url: co.url, returnPrefix: `${back}/`, env: co.env });
+}));
+async function settleSafepay(p) {
+  if (!p || p.method !== 'safepay' || !p.tracker || p.status !== 'initiated') return p;
+  const r = await safepay.fetchPayment(p.tracker);
+  if (r.paid) {
+    if (r.amountPkr != null && Math.round(r.amountPkr) !== p.amount) p.amount = Math.round(r.amountPkr);
+    p.status = 'approved'; p.reviewedBy = 'safepay'; p.reviewedAt = new Date(); await p.save();
+  }
+  return p;
+}
+app.post('/api/captain/commission/safepay/:id/check', requireUser, requireCaptain, wrap(async (req, res) => {
+  const p = await CommissionPayment.findOne({ _id: req.params.id, captain: req.user._id }).catch(() => null);
+  if (!p) return res.status(404).json({ error: 'Payment not found' });
+  if (safepay.enabled()) await settleSafepay(p);
+  if (p.status === 'initiated' && req.body && req.body.cancelled) { p.status = 'failed'; p.reason = 'Cancelled'; await p.save(); }
+  res.json({ payment: commission.paymentView(p, false), ...(await commission.summary(req.user._id)) });
+}));
+const payPage = (title, msg) => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 20px;color:#14211d"><div style="font-size:48px">${title === 'Payment received' ? '✅' : 'ℹ️'}</div><h2>${title}</h2><p>${msg}</p><p style="color:#5b6b66">You can go back to the SkarduRide app.</p></body>`;
+app.get('/api/pay/safepay/return', wrap(async (req, res) => {
+  let p = await CommissionPayment.findById(req.query.pid).catch(() => null);
+  if (p && safepay.enabled()) p = await settleSafepay(p).catch(() => p);
+  const paid = p && p.status === 'approved';
+  res.type('html').send(payPage(paid ? 'Payment received' : 'Payment processing', paid ? 'Thank you! Your commission payment is confirmed.' : 'We are confirming your payment. It will show in the app shortly.'));
+}));
+app.get('/api/pay/safepay/cancel', wrap(async (req, res) => res.type('html').send(payPage('Payment cancelled', 'No money was taken.'))));
+app.post('/api/pay/safepay/webhook', wrap(async (req, res) => {
+  if (!safepay.verifyWebhook(req.body, req.get('x-sfpy-signature'))) return res.status(401).json({ error: 'bad signature' });
+  let ev; try { ev = JSON.parse(req.body); } catch { return res.status(400).json({ error: 'bad body' }); }
+  const tracker = ev && ev.data && ev.data.tracker;
+  if (ev.type === 'payment.succeeded' && tracker) { const p = await CommissionPayment.findOne({ tracker }); await settleSafepay(p).catch(() => null); }
+  res.json({ ok: true });
+}));
+
+// Compatibility for app v2.1.4, which still shows a "monthly fee" card: the old flat fee is gone, so it now
+// reports only the commission owed on completed rides (status 'paid' = nothing owed).
 app.get('/api/captain/fee', requireUser, requireCaptain, wrap(async (req, res) => {
-  const set = await fees.getFeeSettings();
-  const pays = ((req.user.subscription && req.user.subscription.payments) || []).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 12);
+  const s = await commission.summary(req.user._id);
+  const owed = s.commission.owed;
+  const PK = 5 * 3600e3, d = new Date(Date.now() + PK), monthEnd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - PK);
   res.json({
-    fee: fees.feeStatus(req.user), monthlyFeePkr: set.monthlyFeePkr, graceDays: fees.GRACE_DAYS,
-    payTo: { accountName: set.accountName, accountNumber: set.accountNumber, instructions: set.instructions },
-    payments: pays.map(p => fees.paymentView(p, false)),
+    fee: owed > 0 ? { status: 'due', paidUntil: null, daysLeft: 0, daysOverdue: 0 } : { status: 'paid', paidUntil: monthEnd, daysLeft: Math.max(1, Math.ceil((monthEnd - Date.now()) / 864e5)), daysOverdue: 0 },
+    monthlyFeePkr: owed, graceDays: 0,
+    payTo: { accountName: s.payTo.easypaisaName, accountNumber: s.payTo.easypaisaNumber,
+      instructions: owed > 0 ? `This is the ${s.ratePct}% commission on your completed rides (no monthly fee). Update SkarduRide to pay it in the app with Easypaisa.` : 'No monthly fee. You only pay commission on completed rides, and you owe nothing right now.' },
+    payments: [],
   });
 }));
 
@@ -429,8 +500,9 @@ app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
   ]);
   const gross = revenue[0] ? revenue[0].t : 0;
   const kycPending = await User.countDocuments({ 'kyc.status': 'pending' });
-  const feesDue = await User.countDocuments({ isCaptain: true, 'kyc.status': 'approved', $or: [{ 'subscription.paidUntil': null }, { 'subscription.paidUntil': { $lte: new Date() } }] });
-  res.json({ feesDue, users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: Math.round(gross * 0.1), kycPending });
+  const ov = await commission.overview(User);
+  const paymentsPending = await CommissionPayment.countDocuments({ status: 'pending' });
+  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: ov.totals.total, commissionOwedPkr: ov.totals.owed, commissionPaidPkr: ov.totals.paid, commissionRatePct: ov.ratePct, paymentsPending, kycPending });
 }));
 app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   const q = req.query.captains === '1' ? { isCaptain: true } : {};
@@ -438,77 +510,35 @@ app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   res.json({ users: users.map(u => ({ ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen })) });
 }));
 
-// ---------- admin: driver monthly fees (marked paid manually) ----------
-const FEE_ORDER = { overdue: 0, due: 1, paid: 2 };
-const feeRow = u => {
-  const pays = (u.subscription && u.subscription.payments) || [];
-  const last = pays.length ? pays.reduce((a, b) => (a.createdAt > b.createdAt ? a : b)) : null;
-  return { ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen, kycStatus: kycStatus(u), fee: fees.feeStatus(u), payments: pays.length, lastPayment: last ? fees.paymentView(last, true) : null };
-};
-app.get('/api/admin/fees/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await fees.getFeeSettings(), methods: fees.METHODS, graceDays: fees.GRACE_DAYS })));
-app.put('/api/admin/fees/settings', requireAdmin, wrap(async (req, res) => {
-  try { res.json({ settings: await fees.saveFeeSettings(req.body || {}) }); }
+// ---------- admin: commission payments ----------
+app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
+app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await commission.saveSettings(req.body || {}) }); }
   catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
 }));
-app.get('/api/admin/fees', requireAdmin, wrap(async (req, res) => {
-  const filter = ['all', 'due', 'overdue', 'paid'].includes(req.query.filter) ? req.query.filter : 'all';
-  const caps = await User.find({ isCaptain: true }).limit(1000);
-  const rows = caps.map(feeRow);
-  const counts = { all: rows.length, paid: 0, due: 0, overdue: 0 };
-  rows.forEach(r => { counts[r.fee.status]++; });
-  const list = rows.filter(r => filter === 'all' || (filter === 'due' ? r.fee.status !== 'paid' : r.fee.status === filter))
-    .sort((a, b) => FEE_ORDER[a.fee.status] - FEE_ORDER[b.fee.status] || (a.fee.paidUntil || 0) - (b.fee.paidUntil || 0));
-  const set = await fees.getFeeSettings();
-  res.json({ filter, counts, monthlyFeePkr: set.monthlyFeePkr, drivers: list });
+app.get('/api/admin/commission/overview', requireAdmin, wrap(async (req, res) => res.json(await commission.overview(User))));
+app.get('/api/admin/commission/payments', requireAdmin, wrap(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
+  const q = status === 'all' ? { status: { $in: ['pending', 'approved', 'rejected'] } } : { status };
+  const [list, counts] = await Promise.all([
+    CommissionPayment.find(q).sort({ createdAt: status === 'pending' ? 1 : -1 }).limit(300).populate('captain', 'name phone vehicle').lean(),
+    CommissionPayment.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
+  ]);
+  const c = { pending: 0, approved: 0, rejected: 0 }; counts.forEach(x => { if (x._id in c) c[x._id] = x.n; });
+  res.json({ status, counts: c, payments: list.map(p => ({ ...commission.paymentView(p, true), captain: p.captain ? { id: p.captain._id, name: p.captain.name, phone: p.captain.phone, vehicle: p.captain.vehicle } : null })) });
 }));
-app.get('/api/admin/fees/:id', requireAdmin, wrap(async (req, res) => {
-  const u = await User.findById(req.params.id).catch(() => null);
-  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
-  const pays = ((u.subscription && u.subscription.payments) || []).slice().sort((a, b) => b.createdAt - a.createdAt);
-  res.json({ driver: feeRow(u), history: pays.map(p => fees.paymentView(p, true)) });
+app.post('/api/admin/commission/payments/:id/approve', requireAdmin, wrap(async (req, res) => {
+  const p = await CommissionPayment.findOneAndUpdate({ _id: req.params.id, status: 'pending' }, { $set: { status: 'approved', reviewedBy: 'admin', reviewedAt: new Date(), reason: '' } }, { new: true }).catch(() => null);
+  if (!p) return res.status(400).json({ error: 'Only pending payments can be approved' });
+  const s = await commission.summary(p.captain);
+  res.json({ ok: true, payment: commission.paymentView(p, true), captainOwed: s.commission.owed });
 }));
-app.post('/api/admin/fees/:id/pay', requireAdmin, wrap(async (req, res) => {
-  const u = await User.findById(req.params.id).catch(() => null);
-  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
-  const b = req.body || {};
-  const months = b.months === undefined ? 1 : Number(b.months);
-  if (!Number.isInteger(months) || months < 1 || months > 12) return res.status(400).json({ error: 'Months must be 1 to 12' });
-  const set = await fees.getFeeSettings();
-  const amount = b.amount === undefined || b.amount === '' ? set.monthlyFeePkr * months : Math.round(Number(b.amount));
-  if (!(amount >= 0 && amount <= 1000000)) return res.status(400).json({ error: 'Enter a valid amount in PKR' });
-  const method = String(b.method || 'easypaisa').toLowerCase();
-  if (!fees.METHODS.includes(method)) return res.status(400).json({ error: 'Choose a payment method' });
-  const reference = String(b.reference || '').trim().slice(0, 60);
-  if (reference && await User.exists({ 'subscription.payments.reference': reference })) return res.status(409).json({ error: 'This transaction ID (TID) is already recorded' });
-  let paidAt = new Date();
-  if (b.paidAt) { paidAt = fees.parsePkDate(b.paidAt) || new Date(b.paidAt); if (isNaN(paidAt)) return res.status(400).json({ error: 'Invalid payment date' }); }
-  const now = Date.now();
-  const prev = u.subscription && u.subscription.paidUntil ? new Date(u.subscription.paidUntil) : null;
-  let start = prev && prev.getTime() > now ? prev : fees.pkDayStart(now);
-  if (b.startDate) { const sd = fees.parsePkDate(b.startDate); if (!sd) return res.status(400).json({ error: 'Invalid start date' }); start = sd; }
-  const end = fees.addMonthsPk(start, months);
-  if (end.getTime() <= now) return res.status(400).json({ error: 'That period has already ended. Pick a later start date.' });
-  if (!u.subscription) u.subscription = {};
-  u.subscription.payments.push({
-    amount, months, month: fees.monthLabel(start), method, reference, note: String(b.note || '').trim().slice(0, 300),
-    markedBy: String(b.markedBy || 'admin').trim().slice(0, 40) || 'admin', paidAt, periodStart: start, periodEnd: end, prevPaidUntil: prev || undefined,
-  });
-  u.subscription.paidUntil = prev && prev > end ? prev : end;
-  await u.save();
-  res.json({ ok: true, driver: feeRow(u) });
-}));
-// Undo a mistaken entry: only the latest payment can be removed, and paidUntil goes back to what it was before it.
-app.delete('/api/admin/fees/:id/payments/:pid', requireAdmin, wrap(async (req, res) => {
-  const u = await User.findById(req.params.id).catch(() => null);
-  if (!u || !u.isCaptain) return res.status(404).json({ error: 'Driver not found' });
-  const pays = (u.subscription && u.subscription.payments) || [];
-  if (!pays.length) return res.status(404).json({ error: 'Payment not found' });
-  const last = pays.reduce((a, b) => (a.createdAt > b.createdAt ? a : b));
-  if (String(last._id) !== String(req.params.pid)) return res.status(400).json({ error: 'Only the latest payment can be undone' });
-  u.subscription.paidUntil = last.prevPaidUntil || undefined;
-  pays.pull(last._id);
-  await u.save();
-  res.json({ ok: true, driver: feeRow(u) });
+app.post('/api/admin/commission/payments/:id/reject', requireAdmin, wrap(async (req, res) => {
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 300);
+  if (reason.length < 3) return res.status(400).json({ error: 'Write a reason so the captain knows what was wrong' });
+  const p = await CommissionPayment.findOneAndUpdate({ _id: req.params.id, status: 'pending' }, { $set: { status: 'rejected', reviewedBy: 'admin', reviewedAt: new Date(), reason } }, { new: true }).catch(() => null);
+  if (!p) return res.status(400).json({ error: 'Only pending payments can be rejected' });
+  res.json({ ok: true, payment: commission.paymentView(p, true) });
 }));
 const adminKycRow = u => ({
   ...publicUser(u), blocked: u.blocked, kycStatus: kycStatus(u), fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),

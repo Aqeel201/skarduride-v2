@@ -1,6 +1,6 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, DriverFee, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { AppVersion, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -63,5 +63,9 @@ export const api = {
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
     request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),
   earnings: () => request<Earnings>('GET', '/captain/earnings'),
-  driverFee: () => request<DriverFee>('GET', '/captain/fee'),
+  commission: () => request<CommissionSummary>('GET', '/captain/commission'),
+  payEasypaisa: (tid: string, amount: number) => request<CommissionSummary & { ok: boolean }>('POST', '/captain/commission/easypaisa', { tid, amount }),
+  startSafepay: (amount?: number) => request<{ paymentId: string; url: string; returnPrefix: string; env: string }>('POST', '/captain/commission/safepay', { amount }, 30000),
+  checkSafepay: (id: string, cancelled?: boolean) =>
+    request<CommissionSummary & { payment: CommissionPayment }>('POST', `/captain/commission/safepay/${id}/check`, { cancelled }, 30000),
 };

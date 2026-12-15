@@ -49,11 +49,11 @@
   $('kycModal').addEventListener('click', e => { if (e.target.id === 'kycModal') closeKyc(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeKyc(); });
   $('userSearch').oninput = () => renderUsers();
-  $('feeFilter').onchange = () => load();
-  $('feeSettingsBtn').onclick = () => openFeeSettings();
-  $('feeClose').onclick = closeFee;
-  $('feeModal').addEventListener('click', e => { if (e.target.id === 'feeModal') closeFee(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFee(); });
+  $('payStatus').onchange = () => load();
+  $('paySettingsBtn').onclick = () => openPaySettings();
+  $('payClose').onclick = closePay;
+  $('payModal').addEventListener('click', e => { if (e.target.id === 'payModal') closePay(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePay(); });
 
   const rideRows = rides => rides.length ? `
     <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Rating</th></tr>
@@ -158,113 +158,55 @@
   });
 
 
-  // ---------- driver monthly fee (marked paid manually) ----------
-  const METHOD_LABEL = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', cash: 'Cash', bank: 'Bank transfer', other: 'Other' };
-  const day = d => (d ? new Date(d).toLocaleDateString('en-PK', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-  const monthName = m => { const [y, mo] = String(m || '').split('-'); return y && mo ? new Date(Date.UTC(+y, +mo - 1, 15)).toLocaleDateString('en-PK', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'; };
-  const pkToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
-  let feeDrivers = [];
-  let feeDefault = 1000;
-  function feeText(f) {
-    if (!f) return '—';
-    if (f.status === 'paid') return `Paid until ${day(f.paidUntil)}<br>${f.daysLeft} day${f.daysLeft === 1 ? '' : 's'} left`;
-    if (f.neverPaid) return 'Never paid';
-    return `Expired ${day(f.paidUntil)}<br>${f.daysOverdue} day${f.daysOverdue === 1 ? '' : 's'} ago`;
-  }
-  function setFeeCount(n) { const el = $('feeCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
-  function closeFee() { $('feeModal').classList.add('hidden'); $('feeDetail').innerHTML = ''; }
-  function openFeeModal(html, wide) { $('feeDetail').innerHTML = html; $('feeModal').querySelector('.modal-card').classList.toggle('narrow', !wide); $('feeModal').classList.remove('hidden'); }
+  // ---------- commission payments (Easypaisa TID review, Safepay auto) ----------
+  const METHOD_LABEL = { easypaisa: 'Easypaisa', safepay: 'Card (Safepay)' };
+  let payments = [];
+  function setPayCount(n) { const el = $('payCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
+  function closePay() { $('payModal').classList.add('hidden'); $('payDetail').innerHTML = ''; }
+  function openPayModal(html) { $('payDetail').innerHTML = html; $('payModal').classList.remove('hidden'); }
 
-  async function openFeeSettings() {
-    openFeeModal('<p>Loading…</p>');
+  async function openPaySettings() {
+    openPayModal('<p>Loading…</p>');
     try {
-      const { settings: s, graceDays } = await api('/admin/fees/settings');
-      openFeeModal(`
-        <h3>Driver fee settings</h3>
-        <p class="muted">Drivers see the fee and these payment details in the app (Profile and Captain screen). After a driver pays, find them in the Drivers list and press <b>Mark paid</b>. Status turns <b>Due</b> when the paid period ends and <b>Overdue</b> after ${graceDays} days. Drivers are not blocked from going online.</p>
-        <form id="feeSettingsForm" class="form">
-          <label>Monthly fee (PKR)<input name="monthlyFeePkr" type="number" min="0" max="100000" step="1" required value="${esc(s.monthlyFeePkr)}" /></label>
-          <label>Account / merchant name<input name="accountName" maxlength="80" placeholder="e.g. SkarduRide (Easypaisa merchant)" value="${esc(s.accountName)}" /></label>
-          <label class="full">Account number / till ID<input name="accountNumber" maxlength="40" placeholder="e.g. 03XX-XXXXXXX or merchant till ID" value="${esc(s.accountNumber)}" /></label>
-          <label class="full">Payment instructions shown to drivers<textarea name="instructions" maxlength="1000">${esc(s.instructions)}</textarea></label>
+      const { settings: s, safepay } = await api('/admin/commission/settings');
+      openPayModal(`
+        <h3>Commission settings</h3>
+        <p class="muted">Captains owe this share of each completed ride's fare. A new rate applies to rides completed after you save it; past rides keep the rate they were completed at. There is no monthly fee.</p>
+        <form id="paySettingsForm" class="form">
+          <label>Commission (% of fare)<input name="ratePct" type="number" min="0" max="50" step="0.5" required value="${esc(s.ratePct)}" /></label>
+          <label>Easypaisa account name<input name="easypaisaName" maxlength="60" value="${esc(s.easypaisaName)}" /></label>
+          <label>Easypaisa number<input name="easypaisaNumber" maxlength="11" placeholder="03XXXXXXXXX" value="${esc(s.easypaisaNumber)}" /></label>
         </form>
-        <div class="form-actions"><span id="feeSetErr" class="error"></span><button class="ghost" data-fee-cancel>Cancel</button><button class="btn" id="feeSetSave">Save settings</button></div>
-        ${s.updatedAt ? `<p class="muted small">Last saved ${when(s.updatedAt)}</p>` : '<p class="muted small">Using defaults (not saved yet)</p>'}`);
-      $('feeSetSave').onclick = async () => {
-        const f = new FormData($('feeSettingsForm'));
-        const body = Object.fromEntries(f.entries()); body.monthlyFeePkr = Number(body.monthlyFeePkr);
-        try { await api('/admin/fees/settings', { method: 'PUT', body: JSON.stringify(body) }); closeFee(); load(); }
-        catch (err) { $('feeSetErr').textContent = err.message; }
+        <p class="muted small">Card payments (Safepay): <b>${safepay.enabled ? 'ON (' + esc(safepay.env) + ')' : 'OFF'}</b>. Controlled by the SAFEPAY_ENABLED env var in Vercel.</p>
+        <div class="form-actions"><span id="paySetErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn" id="paySetSave">Save settings</button></div>`);
+      $('paySetSave').onclick = async () => {
+        const body = Object.fromEntries(new FormData($('paySettingsForm')).entries()); body.ratePct = Number(body.ratePct);
+        try { await api('/admin/commission/settings', { method: 'PUT', body: JSON.stringify(body) }); closePay(); load(); }
+        catch (err) { $('paySetErr').textContent = err.message; }
       };
-    } catch (err) { openFeeModal(`<p class="error">${esc(err.message)}</p>`); }
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
   }
-
-  function openMarkPaid(id) {
-    const d = feeDrivers.find(x => x.id === id);
-    if (!d) return;
-    const f = d.fee || {};
-    const startsAt = f.status === 'paid' ? `Extends from ${day(f.paidUntil)}` : 'Starts today';
-    openFeeModal(`
-      <h3>Mark fee paid</h3>
-      <p class="muted">${esc(d.name)} · ${esc(d.phone)} · ${esc(d.vehicle?.plate || '')} — currently ${badge(f.status)}</p>
-      <form id="payForm" class="form">
-        <label>Months<select name="months">${[1, 2, 3, 4, 5, 6, 12].map(n => `<option value="${n}">${n} month${n > 1 ? 's' : ''}</option>`).join('')}</select></label>
-        <label>Amount (PKR)<input name="amount" type="number" min="0" step="1" required value="${feeDefault}" /></label>
-        <label>Method<select name="method">${Object.entries(METHOD_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-        <label>Transaction ID (TID)<input name="reference" maxlength="60" placeholder="Easypaisa / JazzCash TID" /></label>
-        <label>Payment date<input name="paidAt" type="date" value="${pkToday()}" max="${pkToday()}" /></label>
-        <label>Period start <span class="hint">${startsAt}; change only to backdate</span><input name="startDate" type="date" /></label>
-        <label>Marked by<input name="markedBy" maxlength="40" value="${esc(localStorage.getItem('skarduride.admin.name') || 'Admin')}" /></label>
-        <label>Note<input name="note" maxlength="300" placeholder="Optional" /></label>
-      </form>
-      <div class="form-actions"><span id="payErr" class="error"></span><button class="ghost" data-fee-cancel>Cancel</button><button class="btn" id="paySave">Mark paid</button></div>`);
-    const form = $('payForm');
-    form.months.onchange = () => { form.amount.value = feeDefault * Number(form.months.value); };
-    $('paySave').onclick = async () => {
-      const body = Object.fromEntries(new FormData(form).entries());
-      body.months = Number(body.months); body.amount = Number(body.amount);
-      if (!body.startDate) delete body.startDate;
-      if (!body.reference.trim() && body.method !== 'cash' && !confirm('No transaction ID entered. Mark paid anyway?')) return;
-      localStorage.setItem('skarduride.admin.name', body.markedBy || 'Admin');
-      $('paySave').disabled = true;
-      try {
-        const r = await api(`/admin/fees/${id}/pay`, { method: 'POST', body: JSON.stringify(body) });
-        closeFee(); load();
-        alert(`${d.name} is paid until ${day(r.driver.fee.paidUntil)}.`);
-      } catch (err) { $('payErr').textContent = err.message; $('paySave').disabled = false; }
+  function openReject(id) {
+    const p = payments.find(x => x.id === id); if (!p) return;
+    openPayModal(`
+      <h3>Reject payment</h3>
+      <p class="muted">${esc(p.captain?.name)} · ${pkr(p.amount)} · TID <b>${esc(p.tid || '—')}</b></p>
+      <form id="rejForm" class="form"><label>Reason (the captain sees this)<input name="reason" maxlength="300" placeholder="e.g. TID not found in Easypaisa" required /></label></form>
+      <div class="form-actions"><span id="rejErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn danger" id="rejSave">Reject</button></div>`);
+    $('rejSave').onclick = async () => {
+      try { await api(`/admin/commission/payments/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason: $('rejForm').reason.value }) }); closePay(); load(); }
+      catch (err) { $('rejErr').textContent = err.message; }
     };
   }
-
-  async function openFeeHistory(id) {
-    openFeeModal('<p>Loading…</p>');
-    try {
-      const { driver: d, history } = await api('/admin/fees/' + id);
-      openFeeModal(`
-        <h3>${esc(d.name)} — fee history</h3>
-        <p class="muted">${esc(d.phone)} · ${esc(d.vehicle?.plate || '')} · ${badge(d.fee.status)} ${d.fee.paidUntil ? (d.fee.status === 'paid' ? 'paid until ' : 'expired ') + day(d.fee.paidUntil) : 'never paid'}</p>
-        <div class="table-wrap"><table>${history.length ? `
-          <tr><th>Month</th><th>Period</th><th>Amount</th><th>Method</th><th>TID</th><th>Paid</th><th>By</th><th></th></tr>
-          ${history.map((p, i) => `<tr>
-            <td>${monthName(p.month)}${p.months > 1 ? ` <small>+${p.months - 1}</small>` : ''}</td>
-            <td><small>${day(p.periodStart)} → ${day(p.periodEnd)}</small></td>
-            <td>${pkr(p.amount)}</td><td>${esc(METHOD_LABEL[p.method] || p.method)}</td><td>${esc(p.reference) || '—'}</td>
-            <td>${day(p.paidAt)}${p.note ? `<br><small class="wrap">${esc(p.note)}</small>` : ''}</td><td>${esc(p.markedBy)}</td>
-            <td>${i === 0 ? `<button class="mini danger" data-fee-undo="${esc(p.id)}" data-driver="${esc(d.id)}">Undo</button>` : ''}</td>
-          </tr>`).join('')}` : '<tr><td class="empty">No payments recorded yet</td></tr>'}</table></div>
-        <div class="form-actions"><button class="ghost" data-fee-cancel>Close</button><button class="btn" data-fee-pay="${esc(d.id)}">Mark paid</button></div>`, true);
-    } catch (err) { openFeeModal(`<p class="error">${esc(err.message)}</p>`); }
-  }
-
   document.addEventListener('click', async e => {
-    if (e.target.closest('[data-fee-cancel]')) return closeFee();
-    const pay = e.target.closest('[data-fee-pay]');
-    if (pay) return openMarkPaid(pay.dataset.feePay);
-    const hist = e.target.closest('[data-fee-history]');
-    if (hist) return openFeeHistory(hist.dataset.feeHistory);
-    const undo = e.target.closest('[data-fee-undo]');
-    if (undo) {
-      if (!confirm('Undo this payment? The paid-until date goes back to what it was before it was marked.')) return;
-      try { await api(`/admin/fees/${undo.dataset.driver}/payments/${undo.dataset.feeUndo}`, { method: 'DELETE' }); openFeeHistory(undo.dataset.driver); load(); }
+    if (e.target.closest('[data-pay-cancel]')) return closePay();
+    const rej = e.target.closest('[data-pay-reject]');
+    if (rej) return openReject(rej.dataset.payReject);
+    const ap = e.target.closest('[data-pay-approve]');
+    if (ap) {
+      const p = payments.find(x => x.id === ap.dataset.payApprove);
+      if (!p || !confirm(`Approve ${pkr(p.amount)} from ${p.captain?.name || 'captain'}?\nTID ${p.tid || '—'}\n\nOnly approve after you see this payment in your Easypaisa account.`)) return;
+      try { const r = await api(`/admin/commission/payments/${p.id}/approve`, { method: 'POST' }); load(); alert(`Approved. ${p.captain?.name || 'Captain'} now owes ${pkr(r.captainOwed)}.`); }
       catch (err) { alert(err.message); }
     }
   });
@@ -277,10 +219,11 @@
           ['Total users', s.users], ['Captains', s.captains], ['Online captains', s.onlineCaptains],
           ['Active rides', s.active], ['Rides (24h)', s.rides24h], ['Total rides', s.rides],
           ['Completed', s.completed], ['Cancelled', s.cancelled],
-          ['Gross fares', pkr(s.grossPkr), true], ['Commission (10%)', pkr(s.commissionPkr), true],
+          ['Gross fares', pkr(s.grossPkr), true], [`Commission (${s.commissionRatePct}%)`, pkr(s.commissionPkr), true],
+          ['Commission owed', pkr(s.commissionOwedPkr), true], ['Commission paid', pkr(s.commissionPaidPkr), true],
         ];
-        setKycCount(s.kycPending || 0); setFeeCount(s.feesDue || 0);
-        cards.splice(3, 0, ['Drivers with fee due', s.feesDue || 0]);
+        setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0);
+        cards.splice(3, 0, ['Payments to review', s.paymentsPending || 0]);
         cards.splice(2, 0, ['KYC pending review', s.kycPending || 0]);
         $('stats').innerHTML = cards.map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
         $('latest').innerHTML = rideRows(r.rides.slice(0, 10));
@@ -289,21 +232,29 @@
         $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
-      } else if (view === 'captains') {
-        const r = await api('/admin/fees?filter=' + $('feeFilter').value);
-        feeDrivers = r.drivers; feeDefault = r.monthlyFeePkr;
-        const c = r.counts;
-        $('feeSummary').innerHTML = `<span>Monthly fee <b>${pkr(r.monthlyFeePkr)}</b></span> · <span><b>${c.paid}</b> paid</span> · <span><b>${c.due}</b> due</span> · <span><b>${c.overdue}</b> overdue</span> · <span>${c.all} drivers</span>`;
-        $('captains').innerHTML = feeDrivers.length ? `
-          <tr><th>Driver</th><th>Vehicle</th><th>KYC</th><th>Online</th><th>Monthly fee</th><th>Last payment</th><th></th></tr>
-          ${feeDrivers.map(c => `<tr>
-            <td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td>
-            <td><b>${esc(c.vehicle?.plate)}</b><br><small>${esc(c.vehicle?.type)} · ${esc(c.vehicle?.color)} ${esc(c.vehicle?.model)}</small></td>
-            <td>${badge(c.kycStatus || 'not_submitted')}</td><td>${badge(c.online ? 'online' : 'offline')}<br><small>${when(c.lastSeen)}</small></td>
-            <td>${badge(c.fee.status)}<br><small>${feeText(c.fee).replace('<br>', ' · ')}</small></td>
-            <td>${c.lastPayment ? `${pkr(c.lastPayment.amount)} · ${esc(METHOD_LABEL[c.lastPayment.method] || c.lastPayment.method)}<br><small>${day(c.lastPayment.paidAt)}</small>` : '—'}</td>
-            <td><button class="mini ok" data-fee-pay="${c.id}">Mark paid</button><button class="mini" data-fee-history="${c.id}">History</button></td>
-          </tr>`).join('')}` : `<tr><td class="empty">${$('feeFilter').value === 'all' ? 'No drivers registered yet' : 'No drivers in this filter'}</td></tr>`;
+      } else if (view === 'payments') {
+        const st = $('payStatus').value;
+        const [r, ov] = await Promise.all([api('/admin/commission/payments?status=' + st), api('/admin/commission/overview')]);
+        payments = r.payments; setPayCount(r.counts.pending);
+        const t = ov.totals;
+        $('paySummary').innerHTML = `<span>Rate <b>${ov.ratePct}%</b> of fare</span> · <span>Owed <b>${pkr(t.owed)}</b></span> · <span>Paid <b>${pkr(t.paid)}</b></span> · <span>Under review <b>${pkr(t.pending)}</b></span> · <span><b>${r.counts.pending}</b> to review</span>`;
+        $('payments').innerHTML = payments.length ? `
+          <tr><th>Submitted</th><th>Captain</th><th>Amount</th><th>Method</th><th>TID</th><th>Owed then</th><th>Status</th><th></th></tr>
+          ${payments.map(p => `<tr>
+            <td>${when(p.createdAt)}</td>
+            <td>${esc(p.captain?.name)}<br><small>${esc(p.captain?.phone)} · ${esc(p.captain?.vehicle?.plate || '')}</small></td>
+            <td><b>${pkr(p.amount)}</b></td><td>${esc(METHOD_LABEL[p.method] || p.method)}${p.safepayEnv === 'sandbox' ? ' <small>(sandbox)</small>' : ''}</td>
+            <td><b>${esc(p.tid || (p.tracker ? p.tracker.slice(0, 14) + '…' : '—'))}</b></td>
+            <td>${p.owedAtSubmit != null ? pkr(p.owedAtSubmit) : '—'}</td>
+            <td>${badge(p.status)}${p.reason ? `<br><small class="wrap">${esc(p.reason)}</small>` : ''}${p.reviewedAt ? `<br><small>${when(p.reviewedAt)}${p.reviewedBy === 'safepay' ? ' · auto' : ''}</small>` : ''}</td>
+            <td>${p.status === 'pending' ? `<button class="mini ok" data-pay-approve="${p.id}">Approve</button><button class="mini danger" data-pay-reject="${p.id}">Reject</button>` : ''}</td>
+          </tr>`).join('')}` : `<tr><td class="empty">${st === 'pending' ? 'No payments waiting for review' : 'Nothing here yet'}</td></tr>`;
+        $('owedTable').innerHTML = ov.captains.length ? `
+          <tr><th>Captain</th><th>Completed rides</th><th>Gross fares</th><th>Commission</th><th>Paid</th><th>Under review</th><th>Owed</th></tr>
+          ${ov.captains.map(c => `<tr>
+            <td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td>${c.trips}</td><td>${pkr(c.gross)}</td><td>${pkr(c.total)}</td>
+            <td>${pkr(c.paid)}</td><td>${c.pending ? pkr(c.pending) : '—'}</td><td>${c.owed ? `<b>${pkr(c.owed)}</b>` : badge('clear')}</td>
+          </tr>`).join('')}` : '<tr><td class="empty">No completed rides yet, so nobody owes commission</td></tr>';
       }
       if (view === 'kyc') {
         const st = $('kycStatus').value;
@@ -320,7 +271,7 @@
             <td>${st === 'not_submitted' ? '' : `<button class="mini ${st === 'pending' ? 'ok' : ''}" data-kyc-open="${d.id}">${st === 'pending' ? 'Review' : 'View'}</button>`}</td>
           </tr>`).join('')}` : `<tr><td class="empty">${st === 'pending' ? 'No drivers waiting for review' : 'Nothing here yet'}</td></tr>`;
       } else if (view !== 'dashboard') {
-        api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setFeeCount(s.feesDue || 0); }).catch(() => {});
+        api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); }).catch(() => {});
       }
       $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
     } catch (err) { console.error(err); }

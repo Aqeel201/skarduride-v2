@@ -73,7 +73,9 @@ tr:last-child td { border-bottom: 0; }
 .btn.danger { background: var(--danger); }
 .reason { background: #fdecec; color: #a3262b; padding: 10px 12px; border-radius: 10px; margin-top: 10px; font-size: 14px; }
 
-/* driver monthly fee */
+/* commission payments */
+.s-clear { background: #e9f9ee; color: #18794e; }
+.s-initiated { background: #f1f3f5; color: var(--muted); }
 .tools { display: flex; gap: 10px; align-items: center; }
 .toolbar .ghost { height: 46px; }
 .count.warn { background: #e38b00; }

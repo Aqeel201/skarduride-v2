@@ -6,7 +6,7 @@ import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { Button, Card, Input, Row } from '../components/ui';
-import { DriverFeeCard } from '../components/DriverFee';
+import { CommissionCard } from '../components/Commission';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
 import { colors, radius } from '../theme';
@@ -60,7 +60,7 @@ export default function ProfileScreen() {
       ) : null}
 
       {user.isCaptain && user.kyc?.status === 'approved' ? (
-        <DriverFeeCard statusKey={`${user.fee?.status}|${user.fee?.paidUntil ?? ''}`} />
+        <CommissionCard />
       ) : null}
 
       <Card style={{ marginTop: 14 }}>

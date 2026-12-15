@@ -9,6 +9,8 @@ const RideSchema = new Schema({
   distanceKm: Number,
   durationMin: Number,
   fare: Number,
+  commission: { type: Number, default: null },        // PKR owed to SkarduRide, stamped when the ride completes
+  commissionRatePct: Number,
   status: { type: String, enum: ['searching', 'accepted', 'arriving', 'ontrip', 'completed', 'cancelled'], default: 'searching', index: true },
   cancelledBy: String,
   cancelReason: String,

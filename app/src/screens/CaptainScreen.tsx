@@ -14,7 +14,7 @@ import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/fo
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
 import DriverKycScreen from './DriverKycScreen';
-import { FeeBanner, useDriverFee } from '../components/DriverFee';
+import { CommissionBanner, useCommission } from '../components/Commission';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -32,11 +32,10 @@ function CaptainDashboard() {
   const [requests, setRequests] = useState<RideRequest[]>([]);
   const [current, setCurrent] = useState<Ride | null>(null);
   const [earnings, setEarnings] = useState<Earnings | null>(null);
+  const { data: commissionInfo } = useCommission(String(earnings?.all.trips ?? ''));
   const [route, setRoute] = useState<[number, number][] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const lastLocSent = useRef(0);
-  const feeKey = `${user?.fee?.status}|${user?.fee?.paidUntil ?? ''}`;
-  const { data: feeInfo } = useDriverFee(feeKey);
 
   const loadEarnings = useCallback(() => api.earnings().then(setEarnings).catch(() => {}), []);
   useEffect(() => { loadEarnings(); locate(); refresh().catch(() => {}); }, [loadEarnings, locate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -160,7 +159,7 @@ function CaptainDashboard() {
           </Card>
         ) : (
           <>
-            <FeeBanner fee={feeInfo?.fee ?? user?.fee} amount={feeInfo?.monthlyFeePkr} />
+            <CommissionBanner data={commissionInfo} />
             {earnings ? (
               <Row style={{ gap: 10, marginBottom: 14 }}>
                 <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />
