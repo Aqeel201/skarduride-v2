@@ -1,20 +1,22 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { colors } from '../theme';
+import { makeStyles, useTheme } from '../theme';
 import type { MapHandle, MapState } from './MapView';
 import type { LatLng } from '../types';
 import { useT } from '../i18n/LanguageContext';
-import { MAP_HTML } from './mapHtml';
+import { mapHtml } from './mapHtml';
 
 // Web build (used for previews/tests): same MapLibre page inside an iframe.
 const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }>(function MapView({ onTap, ...state }, ref) {
+  const { colors, isDark } = useTheme();
+  const styles = useStyles();
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
   const json = JSON.stringify(state);
   // A blob URL (not srcDoc) keeps the page's origin, which MapLibre's web workers need.
   const { t } = useT();
-  const [src] = useState(() => URL.createObjectURL(new Blob([MAP_HTML.replace('__MAP_ERROR__', t('map.error'))], { type: 'text/html' })));
-  useEffect(() => () => URL.revokeObjectURL(src), [src]);
+  const src = useMemo(() => URL.createObjectURL(new Blob([mapHtml(t('map.error'), isDark)], { type: 'text/html' })), [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setReady(false); return () => URL.revokeObjectURL(src); }, [src]);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
 
@@ -52,8 +54,8 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }
   );
 });
 
-const styles = StyleSheet.create({
-  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e8ece9' },
-});
+const useStyles = makeStyles((colors, shadow) => ({
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapBg },
+}));
 
 export default MapView;

@@ -12,6 +12,7 @@ const TABLES: Record<Lang, Record<StringKey, string>> = { en, ur };
 
 // Module-level copy so non-React code (API client) can translate too.
 let current: Lang = 'en';
+export const currentLang = () => current;
 
 export function translate(key: StringKey, params?: Record<string, string | number>, lang: Lang = current) {
   let s = TABLES[lang][key] ?? en[key] ?? key;

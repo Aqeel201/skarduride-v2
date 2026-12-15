@@ -181,6 +181,10 @@ async function commissionAfter(C, fare) {
   const earn = await call('GET', '/captain/earnings', null, C.token);
   ok(earn.today && earn.today.trips >= 1, `earnings today gross ${earn.today && earn.today.gross}`);
   if (process.env.ADMIN_PASSWORD) await commissionAfter(C, ride.ride.fare);
+  // v2.2 Phase 2: rider payments, auto-deduction, payouts, overdue block, owner Earnings (test/phase2.js)
+  if (process.env.ADMIN_PASSWORD) await require('./phase2')({ call, ok, BASE, P, C, pickup, drop });
+  // v2.2 Phase 3: push notifications (test/phase3.js, Expo push API mocked)
+  await require('./phase3')({ call, ok, BASE, P, C, pickup, drop });
   // app version (update check)
   const ver = await call('GET', '/app/version');
   ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);

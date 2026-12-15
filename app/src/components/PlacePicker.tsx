@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '../i18n/LanguageContext';
-import { colors, radius } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
 import type { Place } from '../types';
 import { searchLocal, searchOnline } from '../utils/geo';
 import { useKeyboardHeight } from './KeyboardAware';
@@ -17,6 +17,8 @@ type Props = {
 };
 
 export default function PlacePicker({ visible, title, onClose, onPick, onPickOnMap, onUseMyLocation }: Props) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { t } = useT();
   const [q, setQ] = useState('');
@@ -49,7 +51,7 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
         <TextInput
           style={styles.search}
           placeholder={t('pp.search')}
-          placeholderTextColor="#9BA1A6"
+          placeholderTextColor={colors.subtle}
           value={q}
           onChangeText={setQ}
           autoFocus
@@ -87,8 +89,8 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 16 },
+const useStyles = makeStyles((colors, shadow) => ({
+  wrap: { flex: 1, backgroundColor: colors.card, paddingHorizontal: 16 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 12 },
   close: { fontSize: 22, color: colors.text },
   title: { fontSize: 20, fontWeight: '800', color: colors.text },
@@ -102,4 +104,4 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600', color: colors.text },
   area: { fontSize: 13, color: colors.muted, marginTop: 2 },
   none: { textAlign: 'center', color: colors.muted, marginTop: 24 },
-});
+}));

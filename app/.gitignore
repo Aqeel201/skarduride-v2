@@ -49,3 +49,6 @@ yarn-error.*
 !.env.example
 *.keystore
 !debug.keystore
+
+# Firebase config for push (add locally, see app.config.js)
+google-services*.json

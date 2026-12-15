@@ -1,32 +1,44 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
+import { PushProvider } from './src/notifications/usePush';
 import MainTabs from './src/navigation/MainTabs';
 import AuthScreen from './src/screens/AuthScreen';
+import { ThemeProvider, useTheme } from './src/theme';
 import UpdateBanner from './src/update/UpdateBanner';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Root() {
   const { user, booting } = useAuth();
+  const { colors, isDark } = useTheme();
   useEffect(() => { if (!booting) SplashScreen.hideAsync().catch(() => {}); }, [booting]);
-  if (booting) return null;
-  return user ? <MainTabs /> : <AuthScreen />;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      {/* Status bar icons: light on dark backgrounds (dark theme, login hero), dark otherwise. */}
+      <StatusBar style={isDark || !user ? 'light' : 'dark'} />
+      {booting ? null : user ? <MainTabs /> : <AuthScreen />}
+    </View>
+  );
 }
 
 export default function App() {
   return (
     <SafeAreaProvider>
-      <LanguageProvider>
-        <AuthProvider>
-          <StatusBar style="dark" />
-          <Root />
-          <UpdateBanner />
-        </AuthProvider>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <PushProvider>
+              <Root />
+              <UpdateBanner />
+            </PushProvider>
+          </AuthProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

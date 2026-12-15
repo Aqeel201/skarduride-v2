@@ -3,6 +3,7 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://skarduride-v
 export const OSRM_URL = 'https://router.project-osrm.org';
 export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
 export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+export const MAP_STYLE_URL_DARK = 'https://tiles.openfreemap.org/styles/dark';
 export const SKARDU_CENTER = { lat: 35.2975, lng: 75.6333 };
 export const POLL_MS = 4000;
 // Google Sign-In: Web OAuth client ID (public identifier; it is the ID-token audience the backend checks).

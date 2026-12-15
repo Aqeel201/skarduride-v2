@@ -1,6 +1,6 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -37,8 +37,11 @@ export const api = {
     request<{ token: string; user: User }>('POST', '/auth/verify-otp', { phone, code, name }),
   googleLogin: (idToken: string, profile?: { phone: string; name: string }) =>
     request<{ token?: string; user?: User; needProfile?: boolean; email?: string; name?: string }>('POST', '/auth/google', { idToken, ...profile }),
-  appVersion: () => request<AppVersion>('GET', '/app/version'),
+  appVersion: (app: 'customer' | 'captain' = 'customer') => request<AppVersion>('GET', `/app/version${app === 'captain' ? '?app=captain' : ''}`),
   me: () => request<{ user: User }>('GET', '/me'),
+  registerPush: (b: { token: string; app: 'customer' | 'captain'; platform: string; enabled: boolean; lang?: string }) =>
+    request<{ ok: boolean; enabled: boolean }>('POST', '/push/register', b),
+  unregisterPush: (token: string) => request<{ ok: boolean }>('POST', '/push/unregister', { token }),
   updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),
   kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),
@@ -48,8 +51,19 @@ export const api = {
     request<{ user: User; kyc: KycInfo }>('POST', '/kyc/submit', data),
 
   estimate: (pickup: Place, drop: Place) => request<Estimate>('POST', '/fare/estimate', { pickup, drop }),
-  requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType) =>
-    request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType }),
+  requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType, paymentMethod: PaymentMethod = 'cash') =>
+    request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod }),
+  paymentMethods: () => request<{ methods: PaymentOption[] }>('GET', '/payments/methods'),
+  setRidePayment: (id: string, method: PaymentMethod) => request<{ ride: Ride }>('POST', `/rides/${id}/payment`, { method }),
+  payRideEasypaisa: (id: string, tid: string) => request<{ ride: Ride; payment: RidePaymentAttempt }>('POST', `/rides/${id}/pay/easypaisa`, { tid }),
+  payRideJazzCashCheckout: (id: string) =>
+    request<{ paymentId: string; url: string; returnPrefix: string; txnRef: string; env: string }>('POST', `/rides/${id}/pay/jazzcash`, { mode: 'checkout' }, 30000),
+  payRideJazzCashWallet: (id: string, mobile: string, cnicLast6: string) =>
+    request<{ ride: Ride; payment: RidePaymentAttempt; message?: string }>('POST', `/rides/${id}/pay/jazzcash`, { mode: 'wallet', mobile, cnicLast6 }, 70000),
+  payRideSafepay: (id: string) => request<{ paymentId: string; url: string; returnPrefix: string; env: string }>('POST', `/rides/${id}/pay/safepay`, {}, 30000),
+  checkRidePayment: (id: string, cancelled?: boolean) =>
+    request<{ ride: Ride; payment: RidePaymentAttempt | null }>('POST', `/rides/${id}/pay/check`, { cancelled }, 30000),
+  cashCollected: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/cash-collected`),
   activeRide: () => request<{ ride: Ride | null; expired?: boolean }>('GET', '/rides/active'),
   ride: (id: string) => request<{ ride: Ride }>('GET', `/rides/${id}`),
   cancelRide: (id: string, reason?: string) => request<{ ride: Ride }>('POST', `/rides/${id}/cancel`, { reason }),
@@ -58,7 +72,7 @@ export const api = {
 
   setOnline: (online: boolean, location?: LatLng) => request<{ user: User }>('POST', '/captain/status', { online, location }),
   sendLocation: (location: LatLng) => request<{ ok: boolean }>('POST', '/captain/location', { location }),
-  captainRequests: () => request<{ current: Ride | null; requests: RideRequest[] }>('GET', '/captain/requests'),
+  captainRequests: () => request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests'),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
     request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),

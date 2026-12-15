@@ -4,8 +4,9 @@ import { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
 import type { AppVersion } from '../types';
+import { APP_VARIANT } from '../variant';
 
-export const CURRENT_VERSION = Constants.expoConfig?.version ?? '2.1.1';
+export const CURRENT_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 export const CURRENT_CODE = Number(Constants.expoConfig?.android?.versionCode ?? 0);
 
 /** True when the server's build is newer than this one. Falls back to comparing version names. */
@@ -25,7 +26,7 @@ export function useUpdateCheck() {
   const check = useCallback(async () => {
     setState({ status: 'checking' });
     try {
-      const info = await api.appVersion();
+      const info = await api.appVersion(APP_VARIANT); // each app has its own release line
       const s: UpdateState = isNewer(info) ? { status: 'available', info } : { status: 'latest', info };
       setState(s);
       return s;

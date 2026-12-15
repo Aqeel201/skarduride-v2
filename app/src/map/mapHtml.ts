@@ -1,15 +1,16 @@
-import { MAP_STYLE_URL, SKARDU_CENTER } from '../config';
+import { MAP_STYLE_URL, MAP_STYLE_URL_DARK, SKARDU_CENTER } from '../config';
 
 // Self-contained MapLibre GL page rendered inside a WebView.
 // Free & key-less: OpenFreeMap vector tiles (OpenStreetMap data).
-export const MAP_HTML = `<!DOCTYPE html>
+// dark=true uses OpenFreeMap's dark style and a dark page background (Dark theme).
+export const mapHtml = (errorText: string, dark = false) => `<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet" />
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <style>
-  html,body,#map{margin:0;padding:0;height:100%;width:100%;background:#e8ece9;font-family:sans-serif}
+  html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${dark ? '#1A1F1E' : '#e8ece9'};font-family:sans-serif}
   .pinwrap{width:34px;height:40px;display:flex;justify-content:center}
   .pin{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
   .pin span{transform:rotate(45deg);color:#fff;font-weight:700;font-size:13px}
@@ -19,7 +20,7 @@ export const MAP_HTML = `<!DOCTYPE html>
   .maplibregl-ctrl-attrib{font-size:9px}
   #err{position:absolute;top:40%;left:0;right:0;text-align:center;color:#687076;display:none;padding:20px}
 </style></head>
-<body><div id="map"></div><div id="err">__MAP_ERROR__</div>
+<body><div id="map"></div><div id="err">${errorText}</div>
 <script>
   // Native: react-native-webview bridge. Web build: the map runs in an iframe and talks to its parent.
   var post = function (m) {
@@ -30,7 +31,7 @@ export const MAP_HTML = `<!DOCTYPE html>
   window.onerror = function (msg) { post({ type: 'error', message: String(msg) }); };
   if (!window.maplibregl) { document.getElementById('err').style.display = 'block'; post({ type: 'error', message: 'maplibre not loaded' }); }
   var map = new maplibregl.Map({
-    container: 'map', style: '${MAP_STYLE_URL}',
+    container: 'map', style: '${dark ? MAP_STYLE_URL_DARK : MAP_STYLE_URL}',
     center: [${SKARDU_CENTER.lng}, ${SKARDU_CENTER.lat}], zoom: 12.5, attributionControl: { compact: true },
   });
   var markers = {}; var state = {}; var loaded = false;
@@ -46,7 +47,7 @@ export const MAP_HTML = `<!DOCTYPE html>
     if (src) { src.setData(data); return; }
     map.addSource('route', { type: 'geojson', data: data });
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#095C4C', 'line-width': 9, 'line-opacity': 0.35 } });
-    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0E7C66', 'line-width': 5 } });
+    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '${dark ? '#2BB594' : '#0E7C66'}', 'line-width': 5 } });
   }
   function fit() {
     var pts = [];

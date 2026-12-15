@@ -1,24 +1,44 @@
-import { useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { KeyboardAwareScrollView } from '../components/KeyboardAware';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
-import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
-import { Button, Card, Input, Row } from '../components/ui';
 import { CommissionCard } from '../components/Commission';
+import { KeyboardAwareScrollView } from '../components/KeyboardAware';
+import { Button, Card, Input, Row, SectionTitle, Segmented } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
-import { colors, radius } from '../theme';
+import { unregisterPush } from '../notifications/push';
+import { usePush } from '../notifications/usePush';
+import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../theme';
+import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
+import { APP_NAME, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthYear = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 
 export default function ProfileScreen() {
+  const styles = useStyles();
+  const { colors, mode, setMode } = useTheme();
   const { user, setUser, signOut } = useAuth();
   const insets = useSafeAreaInsets();
   const { t, lang, setLang } = useT();
   const [name, setName] = useState(user?.name ?? '');
   const [saving, setSaving] = useState(false);
   const { state: upd, check } = useUpdateCheck();
+  const push = usePush();
+  const [otherAppUrl, setOtherAppUrl] = useState(RELEASES_URL);
+  const [trips, setTrips] = useState<number | null>(null);
+  // Completed trips on this app's side (rider: rides taken, captain: trips driven).
+  useEffect(() => {
+    api.history(IS_CAPTAIN_APP ? 'captain' : 'passenger').then(r => setTrips(r.rides.filter(x => x.status === 'completed').length)).catch(() => {});
+  }, [user?.id]);
+  useEffect(() => { setName(user?.name ?? ''); }, [user?.name]);
+  // Link to the other app's latest APK (falls back to the releases page).
+  useEffect(() => {
+    api.appVersion(IS_CAPTAIN_APP ? 'customer' : 'captain').then(v => v.apkUrl && setOtherAppUrl(v.apkUrl)).catch(() => {});
+  }, []);
   if (!user) return null;
 
   const save = async () => {
@@ -30,52 +50,96 @@ export default function ProfileScreen() {
 
   const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
-    { text: t('pr.logout'), style: 'destructive', onPress: async () => { await googleSignOut(); await signOut(); } },
+    { text: t('pr.logout'), style: 'destructive', onPress: async () => { await unregisterPush(); await googleSignOut(); await signOut(); } },
   ]);
+
+  const themeLabel: Record<ThemeMode, string> = { system: `📱 ${t('theme.system')}`, light: `☀️ ${t('theme.light')}`, dark: `🌙 ${t('theme.dark')}` };
+  const vehicle = user.isCaptain && user.vehicle ? user.vehicle : null;
 
   return (
     <KeyboardAwareScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 40 }}>
-      <View style={styles.head}>
+      {/* Header */}
+      <View style={styles.hero}>
         <View style={styles.avatar}><Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text></View>
-        <Text style={styles.name}>{user.name}</Text>
-        <Text style={styles.phone}>{user.phone}</Text>
-        {user.email ? <Text style={styles.email}>{user.email}</Text> : null}
-        <Row style={{ gap: 8, marginTop: 8 }}>
-          <Text style={styles.badge}>★ {user.rating.toFixed(1)}</Text>
-          {user.isCaptain ? <Text style={styles.badge}>{VEHICLES[user.vehicle!.type].icon} Captain</Text> : null}
-        </Row>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
+          <Text style={styles.phone}>{user.phone}</Text>
+          {user.email ? <Text style={styles.email} numberOfLines={1}>{user.email}</Text> : null}
+        </View>
       </View>
+      <Row style={styles.statsRow}>
+        <View style={styles.stat}><Text style={styles.statValue}>★ {user.rating.toFixed(1)}</Text><Text style={styles.statLabel}>{t('pr.stats.rating')}</Text></View>
+        <View style={styles.statDivider} />
+        <View style={styles.stat}><Text style={styles.statValue}>{trips == null ? '–' : trips >= 50 ? '50+' : trips}</Text><Text style={styles.statLabel}>{t('pr.stats.rides')}</Text></View>
+        {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}
+      </Row>
 
-      <Card style={{ marginTop: 20 }}>
+      {/* Rider app: invite to drive / tell captains where driving went */}
+      {!IS_CAPTAIN_APP ? (
+        <Card style={[styles.promo, user.isCaptain && styles.promoStrong]}>
+          <Text style={styles.promoTitle}>🧑‍✈️  {user.isCaptain ? t('pr.captainMoved') : t('pr.captainApp')}</Text>
+          <Text style={styles.promoSub}>{user.isCaptain ? t('pr.captainMovedSub') : t('pr.captainAppSub')}</Text>
+          <Button title={t('pr.captainAppBtn')} variant={user.isCaptain ? 'accent' : 'outline'} style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
+        </Card>
+      ) : null}
+
+      <Card style={{ marginTop: 14 }}>
+        <SectionTitle>{t('pr.editProfile')}</SectionTitle>
         <Input label={t('pr.name')} value={name} onChangeText={setName} maxLength={60} />
         <Button title={t('common.save')} onPress={save} loading={saving} disabled={name.trim().length < 2 || name.trim() === user.name} />
       </Card>
 
-      {user.isCaptain && user.vehicle ? (
+      {IS_CAPTAIN_APP && vehicle ? (
         <Card style={{ marginTop: 14 }}>
-          <Text style={styles.section}>{t('pr.myVehicle')}</Text>
-          <Text style={styles.row}>{VEHICLES[user.vehicle.type].label} · {user.vehicle.color} {user.vehicle.model}</Text>
-          <Text style={styles.row}>{t('pr.plate', { plate: user.vehicle.plate })}</Text>
+          <SectionTitle>{t('pr.myVehicle')}</SectionTitle>
+          <Row style={{ gap: 12 }}>
+            <Text style={{ fontSize: 34 }}>{VEHICLES[vehicle.type].icon}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.row}>{VEHICLES[vehicle.type].label} · {vehicle.color} {vehicle.model}</Text>
+              <View style={styles.plate}><Text style={styles.plateText}>{vehicle.plate}</Text></View>
+            </View>
+          </Row>
         </Card>
       ) : null}
 
-      {user.isCaptain && user.kyc?.status === 'approved' ? (
-        <CommissionCard />
-      ) : null}
+      {IS_CAPTAIN_APP && user.isCaptain && user.kyc?.status === 'approved' ? <CommissionCard /> : null}
 
       <Card style={{ marginTop: 14 }}>
-        <Text style={styles.section}>{t('pr.language')}</Text>
-        <Row style={styles.langRow}>
-          {LANGUAGES.map(l => (
-            <Pressable key={l.code} onPress={() => setLang(l.code)} style={[styles.lang, lang === l.code && styles.langActive]} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }}>
-              <Text style={[styles.langText, lang === l.code && styles.langTextActive]}>{l.label}</Text>
-            </Pressable>
-          ))}
-        </Row>
+        <SectionTitle>{t('pr.theme')}</SectionTitle>
+        <Segmented options={THEME_MODES.map(m => ({ value: m, label: themeLabel[m] }))} value={mode} onChange={setMode} />
+        <Text style={styles.hint}>{t('pr.themeHint')}</Text>
+        <SectionTitle style={{ marginTop: 18 }}>{t('pr.language')}</SectionTitle>
+        <Segmented options={LANGUAGES.map(l => ({ value: l.code, label: l.label }))} value={lang} onChange={setLang} />
       </Card>
 
       <Card style={{ marginTop: 14 }}>
-        <Text style={styles.section}>{t('pr.updates')}</Text>
+        <SectionTitle>{t('pr.notifications')}</SectionTitle>
+        <Row style={{ justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowStrong}>{t(IS_CAPTAIN_APP ? 'pr.notifTitleCaptain' : 'pr.notifTitleRider')}</Text>
+            <Text style={styles.hint}>{t(IS_CAPTAIN_APP ? 'pr.notifSubCaptain' : 'pr.notifSubRider')}</Text>
+          </View>
+          <Switch
+            value={push.enabled}
+            onValueChange={v => { push.setEnabled(v); }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={Platform.OS === 'android' ? colors.card : undefined}
+            accessibilityLabel={t('pr.notifications')}
+          />
+        </Row>
+        <Row style={{ marginTop: 10, gap: 8 }}>
+          {push.status === 'checking' ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+          <Text style={[styles.hint, { marginTop: 0, flex: 1 }, push.status === 'registered' && styles.ok, push.status === 'denied' && styles.err]}>
+            {t(`pr.notif.${push.status}` as any)}
+          </Text>
+        </Row>
+        {push.status === 'denied' ? (
+          <Button title={t('pr.notifOpenSettings')} variant="outline" style={{ marginTop: 10, height: 44 }} onPress={() => Linking.openSettings()} />
+        ) : null}
+      </Card>
+
+      <Card style={{ marginTop: 14 }}>
+        <SectionTitle>{t('pr.updates')}</SectionTitle>
         <Text style={styles.row}>{t('pr.currentVersion', { v: CURRENT_VERSION })}</Text>
         {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
         {upd.status === 'error' ? <Text style={[styles.row, styles.err]}>{t('pr.updateFailed')}</Text> : null}
@@ -94,38 +158,51 @@ export default function ProfileScreen() {
         )}
       </Card>
 
+      {IS_CAPTAIN_APP ? (
+        <Card style={{ marginTop: 14 }}>
+          <SectionTitle>{t('pr.riderApp')}</SectionTitle>
+          <Text style={styles.row}>{t('pr.riderAppSub')}</Text>
+          <Button title={t('pr.riderAppBtn')} variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
+        </Card>
+      ) : null}
+
       <Card style={{ marginTop: 14 }}>
-        <Text style={styles.section}>{t('pr.help')}</Text>
+        <SectionTitle>{t('pr.help')}</SectionTitle>
         <Text style={styles.row}>{t('pr.helpText')}</Text>
         <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
       </Card>
 
       <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 20 }} />
-      <Text style={styles.version}>SkarduRide v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
+      <Text style={styles.version}>{APP_NAME} v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
     </KeyboardAwareScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  head: { alignItems: 'center' },
-  avatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontSize: 36, fontWeight: '800' },
-  name: { fontSize: 24, fontWeight: '800', color: colors.text, marginTop: 12 },
+const useStyles = makeStyles((colors, shadow) => ({
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', ...shadow },
+  avatarText: { color: colors.onPrimary, fontSize: 30, fontWeight: '800' },
+  name: { fontSize: 24, fontWeight: '800', color: colors.text },
   phone: { fontSize: 15, color: colors.muted, marginTop: 2 },
-  badge: { backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 99, fontWeight: '700', color: colors.text, overflow: 'hidden' },
-  section: { fontSize: 13, fontWeight: '800', color: colors.muted, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 8 },
+  email: { fontSize: 13, color: colors.muted, marginTop: 1 },
+  statsRow: { marginTop: 16, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 12, borderWidth: 1, borderColor: colors.border },
+  stat: { flex: 1, alignItems: 'center' },
+  statValue: { fontSize: 16, fontWeight: '800', color: colors.text },
+  statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.border },
+  promo: { marginTop: 14, backgroundColor: colors.primarySoft, borderColor: colors.primarySoft },
+  promoStrong: { backgroundColor: colors.accentSoft, borderColor: colors.warningBorder },
+  promoTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
+  promoSub: { fontSize: 14, color: colors.muted, marginTop: 6, lineHeight: 20 },
   row: { fontSize: 15, color: colors.text, marginTop: 4, lineHeight: 21 },
-  langRow: { backgroundColor: '#E9ECEF', borderRadius: radius.md, padding: 4 },
-  lang: { flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  langActive: { backgroundColor: '#fff' },
-  langText: { fontWeight: '700', color: colors.muted },
-  langTextActive: { color: colors.primary },
-  email: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  rowStrong: { fontSize: 15, color: colors.text, fontWeight: '700' },
+  plate: { alignSelf: 'flex-start', marginTop: 6, backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: colors.border },
+  plateText: { fontWeight: '800', letterSpacing: 1, color: colors.text },
   ok: { color: colors.primary, fontWeight: '700' },
   err: { color: colors.danger },
-  updBox: { marginTop: 10, padding: 12, borderRadius: radius.md, backgroundColor: '#EAF6F2' },
+  updBox: { marginTop: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.primarySoft },
   updTitle: { fontSize: 16, fontWeight: '800', color: colors.primary },
   updSub: { fontSize: 12, fontWeight: '800', color: colors.muted, marginTop: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
   hint: { fontSize: 12, color: colors.muted, marginTop: 8, lineHeight: 17 },
   version: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 20 },
-});
+}));

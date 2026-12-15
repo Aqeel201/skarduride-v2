@@ -12,17 +12,24 @@ export type User = {
 };
 export type CommissionPaymentStatus = 'pending' | 'approved' | 'rejected';
 export type CommissionPayment = {
-  id: string; amount: number; method: 'easypaisa' | 'safepay'; status: CommissionPaymentStatus | 'initiated' | 'failed';
+  id: string; amount: number; method: 'easypaisa' | 'safepay' | 'offset'; status: CommissionPaymentStatus | 'initiated' | 'failed';
   tid?: string; reason?: string; createdAt: string; reviewedAt?: string;
 };
 export type UnpaidRide = {
   id: string; fare: number; commission: number; due: number; ratePct?: number; pickup?: string; drop?: string;
   distanceKm?: number; vehicleType?: VehicleType; completedAt: string;
 };
+export type Overdue = {
+  blocked: boolean; warn: boolean; owed: number; limitPkr: number; maxDays: number; oldestDays: number;
+  daysLeft: number | null; leftPkr: number | null; reason: 'amount' | 'days' | null;
+};
+export type CaptainPayout = { id: string; share: number; offset: number; amount: number; method: string; tid?: string; rides: number; paidAt: string };
 export type CommissionSummary = {
   ratePct: number;
-  earnings: { gross: number; trips: number; net: number };
-  commission: { total: number; paid: number; pending: number; owed: number; payable: number; credit: number };
+  earnings: { gross: number; trips: number; net: number; cashTrips?: number; onlineTrips?: number };
+  commission: { total: number; paid: number; pending: number; owed: number; payable: number; credit: number; kept?: number };
+  online?: { trips: number; kept: number; shareDue: number; paidOut: number; payouts: CaptainPayout[] };
+  overdue?: Overdue;
   unpaidRides: UnpaidRide[]; unpaidCount: number;
   payments: CommissionPayment[];
   payTo: { easypaisaName: string; easypaisaNumber: string; androidPackage: string };
@@ -39,9 +46,20 @@ export type AppVersion = {
   notes: string[]; notesUr?: string[]; minSupportedVersionCode?: number;
 };
 export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; location?: LatLng };
+export type PaymentMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'safepay';
+export type RidePaymentInfo = { method: PaymentMethod; status: 'unpaid' | 'pending' | 'paid' | 'failed'; collectedBy?: 'captain' | 'skarduride'; paidAt?: string };
+export type PaymentOption = {
+  id: PaymentMethod; env?: 'sandbox' | 'production'; checkout?: boolean; wallet?: boolean;
+  payTo?: { name: string; number: string; androidPackage: string };
+};
+export type RidePaymentAttempt = {
+  id: string; method: PaymentMethod; mode?: 'checkout' | 'wallet'; amount: number; status: 'initiated' | 'pending' | 'paid' | 'failed' | 'rejected';
+  tid?: string; txnRef?: string; reason?: string; createdAt: string;
+};
 export type Ride = {
   id: string; status: RideStatus; vehicleType: VehicleType; pickup: Place; drop: Place;
   distanceKm: number; durationMin: number; fare: number; rating?: number; cancelledBy?: string;
+  payment?: RidePaymentInfo; commission?: number; captainShare?: number;
   createdAt: string; captain: Captain | null;
   passenger: { id: string; name: string; phone: string; rating: number } | null;
 };

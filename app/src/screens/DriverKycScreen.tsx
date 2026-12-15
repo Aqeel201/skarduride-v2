@@ -11,7 +11,7 @@ import { Button, Card, Input, Row } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
 import type { StringKey } from '../i18n/strings';
-import { colors, radius } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
 import type { KycInfo, KycKind, VehicleType } from '../types';
 import { VEHICLES } from '../utils/format';
 import { usePolling } from '../utils/usePolling';
@@ -59,6 +59,8 @@ export default function DriverKycScreen() {
 }
 
 function KycStatusView({ onResubmit }: { onResubmit: () => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { user, refresh } = useAuth();
   const insets = useSafeAreaInsets();
   const { t } = useT();
@@ -108,6 +110,8 @@ function KycStatusView({ onResubmit }: { onResubmit: () => void }) {
 }
 
 function KycForm({ onCancel }: { onCancel?: () => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { user, setUser } = useAuth();
   const insets = useSafeAreaInsets();
   const { t } = useT();
@@ -275,7 +279,7 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors, shadow) => ({
   title: { fontSize: 26, fontWeight: '800', color: colors.text },
   sub: { fontSize: 15, color: colors.muted, marginTop: 6, lineHeight: 21 },
   back: { color: colors.primary, fontWeight: '700', marginBottom: 14, fontSize: 15 },
@@ -288,16 +292,16 @@ const styles = StyleSheet.create({
   doc: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, borderStyle: 'dashed', marginBottom: 10 },
   docDone: { borderStyle: 'solid', borderColor: colors.primary, backgroundColor: colors.primarySoft },
   docErr: { borderStyle: 'solid', borderColor: colors.danger, backgroundColor: colors.dangerSoft },
-  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: '#E9ECEF' },
+  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.segment },
   thumbEmpty: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   docTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   docState: { fontSize: 12, color: colors.muted, marginTop: 3 },
   plus: { fontSize: 22, color: colors.primary, fontWeight: '800', width: 28, textAlign: 'center' },
   error: { color: colors.danger, marginTop: 14, fontWeight: '600' },
   note: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 12, lineHeight: 17 },
-  statusIcon: { alignSelf: 'center', width: 96, height: 96, borderRadius: 48, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  statusIcon: { alignSelf: 'center', width: 96, height: 96, borderRadius: 48, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   reason: { backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: 14, marginTop: 16 },
   reasonText: { color: colors.danger, fontWeight: '700', fontSize: 15, lineHeight: 21 },
   row: { fontSize: 15, color: colors.text, marginTop: 4, lineHeight: 21 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 8 },
-});
+}));

@@ -1,6 +1,6 @@
 {
   "name": "skarduride-v2-api",
-  "version": "2.1.5",
+  "version": "2.2.0",
   "private": true,
   "main": "api/index.js",
   "engines": {
@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node test/flow.js"
+    "test": "node test/unit.js && node test/flow.js",
+    "test:unit": "node test/unit.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

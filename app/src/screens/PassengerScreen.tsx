@@ -3,20 +3,24 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import PlacePicker from '../components/PlacePicker';
+import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
 import { Button, Card, Chip, Row, Stars } from '../components/ui';
 import { POLL_MS } from '../config';
 import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle } from '../map/MapView';
-import { colors, radius, shadow } from '../theme';
-import type { Estimate, LatLng, Place, Ride, VehicleType } from '../types';
+import { makeStyles, radius, useTheme } from '../theme';
+import type { Estimate, LatLng, PaymentMethod, PaymentOption, Place, Ride, VehicleType } from '../types';
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
+import { usePush } from '../notifications/usePush';
 
 type Field = 'pickup' | 'drop';
 
 export default function PassengerScreen() {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapHandle>(null);
   const { t } = useT();
@@ -35,6 +39,10 @@ export default function PassengerScreen() {
   const [busy, setBusy] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [rideRoute, setRideRoute] = useState<[number, number][] | null>(null);
+  const payMethods = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  // If a method gets switched off on the server, fall back to cash.
+  useEffect(() => { if (!payMethods.some(m => m.id === payMethod)) setPayMethod('cash'); }, [payMethods, payMethod]);
 
   // Restore an active ride when the screen opens (e.g. app restarted mid-trip).
   useEffect(() => {
@@ -81,6 +89,9 @@ export default function PassengerScreen() {
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
   }, [ride, t]);
   usePolling(poll, POLL_MS, !!ride);
+  // Tapped a push alert (e.g. "Captain arriving"): refresh at once instead of waiting for the next poll.
+  const { lastTap } = usePush();
+  useEffect(() => { if (lastTap) (ride ? poll() : api.activeRide().then(r => r.ride && setRide(r.ride))).catch(() => {}); }, [lastTap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
 
@@ -103,7 +114,7 @@ export default function PassengerScreen() {
     if (!pickup || !drop) return;
     setBusy(true);
     try {
-      const { ride } = await api.requestRide(pickup, drop, vehicle);
+      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod);
       setRide(ride);
     } catch (e: any) {
       if (e.data?.ride) setRide(e.data.ride);
@@ -185,9 +196,9 @@ export default function PassengerScreen() {
       {!mapPick && (
         <View style={[styles.sheet, { paddingBottom: 16 }]}>
           {finished ? (
-            <RatingPanel ride={finished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
+            <RatingPanel ride={finished} methods={payMethods} onRide={setFinished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
           ) : ride ? (
-            <ActiveRidePanel ride={ride} onCancel={cancelRide} />
+            <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
           ) : pickup && drop ? (
             <ScrollView showsVerticalScrollIndicator={false}>
               <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
@@ -208,14 +219,15 @@ export default function PassengerScreen() {
                   </Pressable>
                 );
               })}
+              {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
               <Button
                 title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
                 onPress={requestRide}
                 loading={busy}
                 disabled={!estimate}
-                style={{ marginTop: 6 }}
+                style={{ marginTop: 10 }}
               />
-              <Text style={styles.cash}>{t('p.cashNote')}</Text>
+              <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </ScrollView>
           ) : (
             <View>
@@ -251,7 +263,8 @@ export default function PassengerScreen() {
   );
 }
 
-function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void }) {
+function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void }) {
+  const styles = useStyles();
   const { t } = useT();
   const s = statusText(ride.status, t);
   const c = ride.captain;
@@ -285,6 +298,7 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
           <Text style={styles.fare}>{pkr(ride.fare)}</Text>
         </Row>
       </View>
+      {isOnline(ride.payment?.method) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
 
       {['searching', 'accepted', 'arriving'].includes(ride.status) ? (
         <Button title={t('p.cancelRide')} variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />
@@ -293,14 +307,17 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
   );
 }
 
-function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
+function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
+  const styles = useStyles();
   const { t } = useT();
   return (
     <View style={{ alignItems: 'center' }}>
       <Text style={{ fontSize: 40 }}>🎉</Text>
       <Text style={styles.h2}>{t('p.arrived')}</Text>
       <Text style={styles.fareBig}>{pkr(ride.fare)}</Text>
-      <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>
+      {isOnline(ride.payment?.method)
+        ? <View style={{ alignSelf: 'stretch' }}><RidePaymentBox ride={ride} methods={methods} onRide={onRide} /></View>
+        : <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>}
       <Text style={[styles.meta, { marginTop: 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
       <Stars value={stars} onChange={setStars} size={38} />
       <Button title={t('p.submitRating')} onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
@@ -309,19 +326,19 @@ function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; 
   );
 }
 
-const styles = StyleSheet.create({
-  top: { position: 'absolute', left: 14, right: 14, backgroundColor: '#fff', borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 6, ...shadow },
+const useStyles = makeStyles((colors, shadow) => ({
+  top: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 6, ...shadow },
   field: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 48, paddingRight: 36 },
   fieldText: { fontSize: 16, fontWeight: '600', color: colors.text, flex: 1 },
-  placeholder: { color: '#9BA1A6', fontWeight: '500' },
+  placeholder: { color: colors.subtle, fontWeight: '500' },
   dot: { width: 12, height: 12, borderRadius: 6 },
   divider: { height: 1, backgroundColor: colors.border, marginLeft: 24 },
   swap: { position: 'absolute', right: 14, top: 38, width: 34, height: 34, borderRadius: 17, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   banner: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.dark, borderRadius: radius.md, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
   bannerText: { color: '#fff', fontWeight: '700', flex: 1 },
   bannerCancel: { color: colors.accent, fontWeight: '800' },
-  recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...shadow },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: '#fff', borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, ...shadow },
+  recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, ...shadow },
   h2: { fontSize: 20, fontWeight: '800', color: colors.text },
   meta: { fontSize: 14, color: colors.muted, marginTop: 2 },
   opt: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: radius.md, borderWidth: 2, borderColor: 'transparent', marginBottom: 6 },
@@ -336,7 +353,7 @@ const styles = StyleSheet.create({
   pulse: { width: 12, height: 12, borderRadius: 6 },
   captain: { marginTop: 14, padding: 14 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  avatarText: { color: colors.onPrimary, fontSize: 20, fontWeight: '800' },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
   capRating: { color: colors.accent, fontSize: 14 },
   plate: { backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: colors.border },
@@ -345,4 +362,4 @@ const styles = StyleSheet.create({
   tripLine: { fontSize: 15, color: colors.text, fontWeight: '500' },
   fare: { fontSize: 20, fontWeight: '800', color: colors.text },
   fareBig: { fontSize: 34, fontWeight: '800', color: colors.primary, marginTop: 6 },
-});
+}));

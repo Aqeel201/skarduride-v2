@@ -55,14 +55,47 @@
   $('payModal').addEventListener('click', e => { if (e.target.id === 'payModal') closePay(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePay(); });
 
+  // ---- Push notifications (broadcast) ----
+  const AUD = { riders: 'Riders', captains: 'Captains', all: 'Everyone' };
+  const pf = () => $('pushForm');
+  function pushPreview() {
+    const f = pf();
+    $('pushTitleLen').textContent = f.title.value.length; $('pushBodyLen').textContent = f.body.value.length;
+    $('pushPrevTitle').textContent = f.title.value || 'Title'; $('pushPrevBody').textContent = f.body.value || 'Your message';
+    $('pushPrevApp').textContent = (f.audience.value === 'captains' ? 'SkarduRide Captain' : 'SkarduRide') + ' · now';
+  }
+  ['input', 'change'].forEach(ev => pf().addEventListener(ev, pushPreview));
+  $('pushSend').onclick = async () => {
+    const f = pf(), msg = $('pushMsg');
+    msg.className = 'error'; msg.textContent = '';
+    const who = f.audience.options[f.audience.selectedIndex].text;
+    if (!confirm(`Send "${f.title.value}" to ${who}?`)) return;
+    $('pushSend').disabled = true;
+    try {
+      const r = await api('/admin/push/broadcast', { method: 'POST', body: JSON.stringify({ audience: f.audience.value, title: f.title.value, body: f.body.value }) });
+      const b = r.broadcast;
+      msg.className = 'ok-text';
+      msg.textContent = b.tokens ? `Sent to ${b.sent} of ${b.tokens} phone(s)${b.failed ? `, ${b.failed} failed` : ''}.` : 'Saved, but no phone has notifications turned on yet.';
+      f.title.value = ''; f.body.value = ''; pushPreview(); load();
+    } catch (err) { msg.textContent = err.message; }
+    finally { $('pushSend').disabled = false; }
+  };
+  function renderPush(d) {
+    const c = d.counts;
+    $('pushCounts').innerHTML = `<span>Riders: <b>${c.riders.phones}</b> phone(s) on${c.riders.off ? ` · ${c.riders.off} off` : ''}</span> · <span>Captains: <b>${c.captains.phones}</b> phone(s) on${c.captains.off ? ` · ${c.captains.off} off` : ''}</span>${d.enabled ? '' : ' · <b>Sending is switched off (PUSH_ENABLED=false)</b>'}`;
+    $('pushHistory').innerHTML = d.history.length ? `<tr><th>Sent</th><th>To</th><th>Title</th><th>Message</th><th>Phones</th><th>Delivered</th></tr>
+      ${d.history.map(h => `<tr><td>${when(h.createdAt)}</td><td>${esc(AUD[h.audience] || h.audience)}</td><td><b>${esc(h.title)}</b></td><td class="wrap">${esc(h.body)}</td><td>${h.tokens}</td><td>${h.sent}${h.failed ? ` <small>(${h.failed} failed)</small>` : ''}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No announcements sent yet</td></tr>';
+  }
+
   const rideRows = rides => rides.length ? `
-    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Rating</th></tr>
+    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th></tr>
     ${rides.map(r => `<tr>
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
       <td>${esc(r.passenger?.name)}<br><small>${esc(r.passenger?.phone)}</small></td>
       <td>${r.captain ? `${esc(r.captain.name)}<br><small>${esc(r.captain.vehicle?.plate)}</small>` : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
 
   function renderUsers() {
@@ -159,7 +192,7 @@
 
 
   // ---------- commission payments (Easypaisa TID review, Safepay auto) ----------
-  const METHOD_LABEL = { easypaisa: 'Easypaisa', safepay: 'Card (Safepay)' };
+  const METHOD_LABEL = { easypaisa: 'Easypaisa', safepay: 'Card (Safepay)', offset: 'Deducted from payout' };
   let payments = [];
   function setPayCount(n) { const el = $('payCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
   function closePay() { $('payModal').classList.add('hidden'); $('payDetail').innerHTML = ''; }
@@ -168,7 +201,7 @@
   async function openPaySettings() {
     openPayModal('<p>Loading…</p>');
     try {
-      const { settings: s, safepay } = await api('/admin/commission/settings');
+      const [{ settings: s, safepay }, gw] = await Promise.all([api('/admin/commission/settings'), api('/admin/payments/config')]);
       openPayModal(`
         <h3>Commission settings</h3>
         <p class="muted">Captains owe this share of each completed ride's fare. A new rate applies to rides completed after you save it; past rides keep the rate they were completed at. There is no monthly fee.</p>
@@ -176,11 +209,14 @@
           <label>Commission (% of fare)<input name="ratePct" type="number" min="0" max="50" step="0.5" required value="${esc(s.ratePct)}" /></label>
           <label>Easypaisa account name<input name="easypaisaName" maxlength="60" value="${esc(s.easypaisaName)}" /></label>
           <label>Easypaisa number<input name="easypaisaNumber" maxlength="11" placeholder="03XXXXXXXXX" value="${esc(s.easypaisaNumber)}" /></label>
+          <label>Overdue limit (Rs)<input name="overdueMaxPkr" type="number" min="0" step="100" value="${esc(s.overdueMaxPkr)}" /><span class="hint">Captain gets no new rides once unpaid commission reaches this. 0 = off.</span></label>
+          <label>Overdue days<input name="overdueMaxDays" type="number" min="0" max="365" step="1" value="${esc(s.overdueMaxDays)}" /><span class="hint">…or once their oldest unpaid commission is this many days old. 0 = off.</span></label>
         </form>
+        <p class="muted small">Rider payments: JazzCash <b>${gw.jazzcash.enabled ? 'ON (' + esc(gw.jazzcash.env) + ')' : 'OFF'}</b> (JAZZCASH_ENABLED), Easypaisa TID <b>${gw.easypaisa.enabled ? 'ON' : 'OFF'}</b>.</p>
         <p class="muted small">Card payments (Safepay): <b>${safepay.enabled ? 'ON (' + esc(safepay.env) + ')' : 'OFF'}</b>. Controlled by the SAFEPAY_ENABLED env var in Vercel.</p>
         <div class="form-actions"><span id="paySetErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn" id="paySetSave">Save settings</button></div>`);
       $('paySetSave').onclick = async () => {
-        const body = Object.fromEntries(new FormData($('paySettingsForm')).entries()); body.ratePct = Number(body.ratePct);
+        const body = Object.fromEntries(new FormData($('paySettingsForm')).entries()); body.ratePct = Number(body.ratePct); body.overdueMaxPkr = Number(body.overdueMaxPkr); body.overdueMaxDays = Number(body.overdueMaxDays);
         try { await api('/admin/commission/settings', { method: 'PUT', body: JSON.stringify(body) }); closePay(); load(); }
         catch (err) { $('paySetErr').textContent = err.message; }
       };
@@ -211,6 +247,181 @@
     }
   });
 
+
+  // ---------- owner Earnings dashboard (v2.2) ----------
+  let period = 'month', earn = null, payoutRows = [];
+  const PERIOD_LABEL = { today: 'Today', week: 'This week', month: 'This month', all: 'All time' };
+  const METHOD_COLOR = { online_jazzcash: '#e2231a', online_easypaisa: '#1fa34a', online_safepay: '#3e63dd', captain_easypaisa: '#7bd389', captain_safepay: '#8da4ef', captain_offset: '#f5a524' };
+  const PAYOUT_LABEL = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', bank: 'Bank transfer', cash: 'Cash' };
+  const short = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n)));
+  document.querySelectorAll('#periodSeg button').forEach(b => b.addEventListener('click', () => { period = b.dataset.period; load(); }));
+  $('csvRides').onclick = () => downloadCsv('rides');
+  $('csvCaptains').onclick = () => downloadCsv('captains');
+  $('earnSettingsBtn').onclick = () => openPaySettings();
+  $('fareStatus').onchange = () => load();
+
+  async function downloadCsv(type) {
+    try {
+      const res = await fetch(`/api/admin/earnings/export.csv?period=${period}&type=${type}`, { headers: { Authorization: 'Bearer ' + token } });
+      if (res.status === 401) return logout();
+      if (!res.ok) throw new Error('Export failed');
+      const name = (res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || `skarduride-${type}.csv`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: name }); document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (err) { alert(err.message); }
+  }
+
+  // Stacked bars: collected (green) + outstanding (amber) per day / month. Plain SVG, no library.
+  function barChart(points, keyLabel) {
+    const W = 660, H = 210, L = 44, B = 24, T = 10, R = 8;
+    const max = Math.max(10, ...points.map(p => p.earned));
+    const step = Math.pow(10, Math.floor(Math.log10(max))); const top = Math.ceil(max / step) * step;
+    const bw = (W - L - R) / points.length;
+    const y = v => T + (H - T - B) * (1 - v / top);
+    const grid = [0, .25, .5, .75, 1].map(f => `<line x1="${L}" x2="${W - R}" y1="${y(top * f)}" y2="${y(top * f)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${y(top * f) + 3}" text-anchor="end">${short(top * f)}</text>`).join('');
+    const bars = points.map((p, i) => {
+      const x = L + i * bw + bw * 0.15, w = bw * 0.7;
+      const hc = (H - T - B) * (p.collected / top), ho = (H - T - B) * (p.outstanding / top);
+      const lbl = keyLabel(p);
+      const every = points.length > 15 ? 5 : 1;
+      return `<g><title>${esc(lbl.full)}: earned ${pkr(p.earned)}, collected ${pkr(p.collected)}, outstanding ${pkr(p.outstanding)}, ${p.trips} rides</title>
+        <rect x="${x}" y="${y(p.collected)}" width="${w}" height="${Math.max(0, hc)}" rx="2" style="fill:var(--p)"/>
+        <rect x="${x}" y="${y(p.collected + p.outstanding)}" width="${w}" height="${Math.max(0, ho)}" rx="2" style="fill:var(--amber)"/>
+        ${(i % every === 0 || i === points.length - 1) ? `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${esc(lbl.short)}</text>` : ''}</g>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Commission chart">${grid}${bars}</svg>
+      <div class="legend"><span style="--c:var(--p)">Collected</span><span style="--c:var(--amber)">Outstanding</span></div>`;
+  }
+  function donut(methods) {
+    const total = methods.reduce((s, m) => s + m.amount, 0);
+    if (!total) return '<p class="muted" style="padding:30px 0;text-align:center">No commission collected in this period yet</p>';
+    const r = 54, C = 2 * Math.PI * r; let off = 0;
+    const arcs = methods.map(m => { const len = C * m.amount / total; const a = `<circle r="${r}" cx="80" cy="80" fill="none" stroke="${METHOD_COLOR[m.key] || '#999'}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)"><title>${esc(m.label)}: ${pkr(m.amount)}</title></circle>`; off += len; return a; }).join('');
+    return `<div style="display:flex;justify-content:center"><svg viewBox="0 0 160 160" width="170" role="img" aria-label="Collection split">${arcs}
+      <text x="80" y="76" text-anchor="middle" style="font-size:11px">Collected</text><text x="80" y="94" text-anchor="middle" style="font-size:15px;font-weight:800;fill:var(--text)">${esc(pkr(total))}</text></svg></div>
+      <ul class="split">${methods.map(m => `<li><i style="background:${METHOD_COLOR[m.key] || '#999'}"></i><span>${esc(m.label)}</span><b>${pkr(m.amount)}</b> <small class="muted">${Math.round(m.amount * 100 / total)}%</small></li>`).join('')}</ul>`;
+  }
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dayLbl = p => { const [y, m, d] = p.date.split('-').map(Number); return { short: `${d} ${MONTHS[m - 1]}`, full: `${d} ${MONTHS[m - 1]} ${y}` }; };
+  const monLbl = p => { const [y, m] = p.month.split('-').map(Number); return { short: MONTHS[m - 1], full: `${MONTHS[m - 1]} ${y}` }; };
+  const overdueBadge = o => !o ? '' : o.blocked ? `<span class="badge s-blocked" title="${o.reason === 'days' ? 'Unpaid for ' + o.oldestDays + ' days' : 'Over the Rs limit'}">Blocked</span>` : o.warn ? '<span class="badge s-warning">Warning</span>' : '<span class="badge s-ok">OK</span>';
+
+  function renderEarnings(d, payouts, history) {
+    document.querySelectorAll('#periodSeg button').forEach(b => b.classList.toggle('on', b.dataset.period === d.period));
+    $('periodCards').innerHTML = ['today', 'week', 'month', 'all'].map(k => {
+      const p = d.periods[k]; const col = p.earned ? (p.collected * 100 / p.earned) : 0;
+      return `<button class="pcard ${k === d.period ? 'on' : ''}" data-pcard="${k}">
+        <div class="t">${PERIOD_LABEL[k]}</div><div class="v">${pkr(p.earned)}</div>
+        <div class="row"><span>Collected</span><b>${pkr(p.collected)}</b></div>
+        <div class="row"><span>Outstanding</span><b style="color:${p.outstanding ? 'var(--warn)' : 'inherit'}">${pkr(p.outstanding)}</b></div>
+        <div class="bar"><i style="width:${col}%;background:var(--p)"></i><i style="width:${p.earned ? 100 - col : 0}%;background:var(--amber)"></i></div>
+        <div class="row"><span>${p.trips} rides · ${p.onlineTrips} online</span><span>${pkr(p.gross)} fares</span></div></button>`;
+    }).join('');
+    document.querySelectorAll('[data-pcard]').forEach(b => b.onclick = () => { period = b.dataset.pcard; load(); });
+    const n = d.now;
+    $('nowStrip').innerHTML = `
+      <div class="chip warn">Captains owe you now<b>${pkr(n.owed)}</b></div>
+      <div class="chip">Under review<b>${pkr(n.pending)}</b></div>
+      <div class="chip good">You owe captains (payouts)<b>${pkr(n.shareDue)}</b></div>
+      <div class="chip ${n.blocked ? 'bad' : ''}">Blocked captains<b>${n.blocked}</b></div>
+      <div class="chip">Warnings<b>${n.warned}</b></div>
+      <div class="chip">Rate<b>${d.ratePct}%</b></div>
+      <div class="chip">Overdue limit<b>${d.overdueLimit.maxPkr ? pkr(d.overdueLimit.maxPkr) : 'off'} / ${d.overdueLimit.maxDays ? d.overdueLimit.maxDays + ' days' : 'off'}</b></div>`;
+    const monthly = d.period === 'all';
+    $('seriesTitle').textContent = monthly ? 'Commission per month (last 12 months)' : 'Commission per day (last 30 days)';
+    $('seriesChart').innerHTML = barChart(monthly ? d.series.monthly : d.series.daily, monthly ? monLbl : dayLbl);
+    $('splitSub').textContent = PERIOD_LABEL[d.period];
+    $('splitChart').innerHTML = donut(d.methods);
+    $('capPeriod').textContent = '· ' + PERIOD_LABEL[d.period];
+    $('capTable').innerHTML = d.captains.length ? `
+      <tr><th>Captain</th><th class="num">Rides</th><th class="num">Cash / online</th><th class="num">Fares</th><th class="num">Commission</th><th class="num">Collected</th><th class="num">Outstanding</th><th class="num">Owes now</th><th class="num">Payout due</th><th>Status</th></tr>
+      ${d.captains.map(c => `<tr>
+        <td>${esc(c.name)}<br><small>${esc(c.phone)} ${c.plate ? '· ' + esc(c.plate) : ''}</small></td>
+        <td class="num">${c.trips}</td><td class="num">${c.cashTrips} / ${c.onlineTrips}</td><td class="num">${pkr(c.gross)}</td>
+        <td class="num"><b>${pkr(c.earned)}</b></td><td class="num">${pkr(c.collected)}</td><td class="num">${c.outstanding ? `<b style="color:var(--warn)">${pkr(c.outstanding)}</b>` : '—'}</td>
+        <td class="num">${c.owedNow ? pkr(c.owedNow) : '—'}${c.pending ? `<br><small>${pkr(c.pending)} in review</small>` : ''}</td>
+        <td class="num">${c.shareDue ? `<b style="color:var(--ok)">${pkr(c.shareDue)}</b>` : '—'}</td>
+        <td>${overdueBadge(c.overdue)}${c.overdue && (c.overdue.blocked || c.overdue.warn) ? `<br><small>${c.overdue.oldestDays}d · ${pkr(c.overdue.owed)}</small>` : ''}</td>
+      </tr>`).join('')}` : '<tr><td class="empty">No completed rides in this period</td></tr>';
+    payoutRows = payouts.captains;
+    $('payoutTable').innerHTML = payouts.captains.length ? `
+      <tr><th>Captain</th><th class="num">Online rides</th><th class="num">Fares you hold</th><th class="num">Their share</th><th class="num">They owe you</th><th class="num">Send if you deduct</th><th>Waiting since</th><th></th></tr>
+      ${payouts.captains.map(c => `<tr>
+        <td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.rides}</td><td class="num">${pkr(c.fares)}</td>
+        <td class="num"><b>${pkr(c.share)}</b></td><td class="num">${c.commissionOwed ? pkr(c.commissionOwed) : '—'}</td><td class="num">${pkr(c.netIfOffset)}</td>
+        <td>${when(c.oldest)}</td><td><button class="mini ok" data-payout="${c.id}">Mark paid</button></td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${pkr(payouts.totals.share)}</b></td><td colspan="4"></td></tr>` : '<tr><td class="empty">No payouts due. When riders pay online, each captain\'s share (fare − commission) shows here.</td></tr>';
+    $('payoutHistory').innerHTML = history.length ? `
+      <tr><th>Paid</th><th>Captain</th><th class="num">Rides</th><th class="num">Share</th><th class="num">Deducted</th><th class="num">Sent</th><th>Method</th><th>TID</th><th>Note</th></tr>
+      ${history.slice(0, 50).map(p => `<tr><td>${when(p.paidAt)}</td><td>${esc(p.captain?.name)}</td><td class="num">${p.rides}</td><td class="num">${pkr(p.share)}</td>
+        <td class="num">${p.offset ? pkr(p.offset) : '—'}</td><td class="num"><b>${pkr(p.amount)}</b></td><td>${esc(PAYOUT_LABEL[p.method] || p.method)}</td><td>${esc(p.tid || '—')}</td><td class="wrap">${esc(p.note || '')}</td></tr>`).join('')}` : '<tr><td class="empty">No payouts yet</td></tr>';
+  }
+
+  function openPayout(id) {
+    const c = payoutRows.find(x => String(x.id) === String(id)); if (!c) return;
+    openPayModal(`
+      <h3>Pay ${esc(c.name)}</h3>
+      <p class="muted">Share of ${c.rides} online-paid ride(s): <b>${pkr(c.share)}</b>. Send it from your Easypaisa / JazzCash / bank, then record it here.</p>
+      <form id="payoutForm" class="form">
+        <label>How you paid<select name="method"><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="bank">Bank transfer</option><option value="cash">Cash (in person)</option></select></label>
+        <label>Transaction ID (TID)<input name="tid" maxlength="30" placeholder="e.g. 12345678901" /></label>
+        <label class="full">Note (optional)<input name="note" maxlength="200" placeholder="e.g. weekly payout" /></label>
+        ${c.commissionOwed ? `<label class="check"><input type="checkbox" name="offsetCommission" checked /> Deduct the ${pkr(c.offsetPossible)} commission they owe you (send ${pkr(c.netIfOffset)} instead of ${pkr(c.share)})</label>` : ''}
+      </form>
+      <div class="note" id="payoutSend">You will send <b>${pkr(c.commissionOwed ? c.netIfOffset : c.share)}</b>.</div>
+      <div class="form-actions"><span id="payoutErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn" id="payoutSave">Mark as paid</button></div>`);
+    const f = $('payoutForm');
+    const upd = () => { $('payoutSend').innerHTML = `You will send <b>${pkr(f.offsetCommission && f.offsetCommission.checked ? c.netIfOffset : c.share)}</b>.`; };
+    if (f.offsetCommission) f.offsetCommission.onchange = upd;
+    $('payoutSave').onclick = async () => {
+      const body = { captainId: c.id, method: f.method.value, tid: f.tid.value, note: f.note.value, offsetCommission: !!(f.offsetCommission && f.offsetCommission.checked) };
+      try { const r = await api('/admin/payouts', { method: 'POST', body: JSON.stringify(body) }); closePay(); load(); alert(`Recorded: sent ${pkr(r.payout.amount)} to ${c.name}${r.payout.offset ? ` (${pkr(r.payout.offset)} commission deducted)` : ''}.`); }
+      catch (err) { $('payoutErr').textContent = err.message; }
+    };
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-payout]'); if (b) openPayout(b.dataset.payout); });
+
+  // ---------- rider fare payments (Easypaisa TIDs to review) ----------
+  let fares = [];
+  const FARE_METHOD = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'Card (Safepay)' };
+  function setFareCount(n) { const el = $('fareCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
+  function renderFares(r, cfg) {
+    fares = r.payments; setFareCount(r.counts.pending);
+    $('gatewayInfo').innerHTML = `<span>Easypaisa (TID): <b>${cfg.easypaisa.enabled ? 'ON' : 'OFF'}</b></span> · <span>JazzCash: <b>${cfg.jazzcash.enabled ? 'ON (' + esc(cfg.jazzcash.env) + ')' : 'OFF'}</b></span> · <span>Card (Safepay): <b>${cfg.safepay.enabled ? 'ON (' + esc(cfg.safepay.env) + ')' : 'OFF'}</b></span> · <span><b>${r.counts.pending}</b> to review</span>`;
+    $('fares').innerHTML = fares.length ? `
+      <tr><th>Submitted</th><th>Rider</th><th>Ride</th><th class="num">Amount</th><th>Method</th><th>TID / ref</th><th>Status</th><th></th></tr>
+      ${fares.map(p => `<tr>
+        <td>${when(p.createdAt)}</td><td>${esc(p.passenger?.name)}<br><small>${esc(p.passenger?.phone)}</small></td>
+        <td class="wrap">${esc(p.ride?.pickup)} → ${esc(p.ride?.drop)}<br><small>${esc(p.ride?.status || '')}</small></td>
+        <td class="num"><b>${pkr(p.amount)}</b></td><td>${esc(FARE_METHOD[p.method] || p.method)}${p.mode ? ` <small>(${esc(p.mode)})</small>` : ''}${p.env === 'sandbox' ? ' <small>(sandbox)</small>' : ''}</td>
+        <td><b>${esc(p.tid || p.txnRef || '—')}</b>${p.responseCode ? `<br><small>code ${esc(p.responseCode)}</small>` : ''}</td>
+        <td>${badge(p.status)}${p.reason ? `<br><small class="wrap">${esc(p.reason)}</small>` : ''}${p.reviewedAt ? `<br><small>${when(p.reviewedAt)}${p.reviewedBy && p.reviewedBy !== 'admin' ? ' · ' + esc(p.reviewedBy) : ''}</small>` : ''}</td>
+        <td>${p.status === 'pending' && p.method === 'easypaisa' ? `<button class="mini ok" data-fare-approve="${p.id}">Approve</button><button class="mini danger" data-fare-reject="${p.id}">Reject</button>` : ''}</td>
+      </tr>`).join('')}` : `<tr><td class="empty">${$('fareStatus').value === 'pending' ? 'No rider payments waiting for review' : 'Nothing here yet'}</td></tr>`;
+  }
+  document.addEventListener('click', async e => {
+    const ap = e.target.closest('[data-fare-approve]');
+    if (ap) {
+      const p = fares.find(x => x.id === ap.dataset.fareApprove);
+      if (!p || !confirm(`Approve ${pkr(p.amount)} from ${p.passenger?.name || 'rider'}?\nTID ${p.tid}\n\nOnly approve after you see this payment in your Easypaisa account.`)) return;
+      try { const r = await api(`/admin/ride-payments/${p.id}/approve`, { method: 'POST' }); load(); if (r.duplicate) alert('Approved, but this ride was already paid another way. Refund this amount to the rider.'); }
+      catch (err) { alert(err.message); }
+      return;
+    }
+    const rj = e.target.closest('[data-fare-reject]');
+    if (rj) {
+      const p = fares.find(x => x.id === rj.dataset.fareReject); if (!p) return;
+      openPayModal(`<h3>Reject rider payment</h3><p class="muted">${esc(p.passenger?.name)} · ${pkr(p.amount)} · TID <b>${esc(p.tid)}</b></p>
+        <form id="fareRej" class="form"><label class="full">Reason (the rider sees this)<input name="reason" maxlength="300" placeholder="e.g. TID not found in Easypaisa" /></label></form>
+        <div class="form-actions"><span id="fareRejErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn danger" id="fareRejSave">Reject</button></div>`);
+      $('fareRejSave').onclick = async () => {
+        try { await api(`/admin/ride-payments/${p.id}/reject`, { method: 'POST', body: JSON.stringify({ reason: $('fareRej').reason.value }) }); closePay(); load(); }
+        catch (err) { $('fareRejErr').textContent = err.message; }
+      };
+    }
+  });
+
   async function load() {
     try {
       if (view === 'dashboard') {
@@ -222,11 +433,20 @@
           ['Gross fares', pkr(s.grossPkr), true], [`Commission (${s.commissionRatePct}%)`, pkr(s.commissionPkr), true],
           ['Commission owed', pkr(s.commissionOwedPkr), true], ['Commission paid', pkr(s.commissionPaidPkr), true],
         ];
-        setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0);
+        setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); setFareCount(s.ridePaymentsPending || 0);
+        cards.push(['Payouts due to captains', pkr(s.payoutsDuePkr || 0)], ['Fare payments to review', s.ridePaymentsPending || 0]);
         cards.splice(3, 0, ['Payments to review', s.paymentsPending || 0]);
         cards.splice(2, 0, ['KYC pending review', s.kycPending || 0]);
         $('stats').innerHTML = cards.map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
         $('latest').innerHTML = rideRows(r.rides.slice(0, 10));
+      } else if (view === 'earnings') {
+        const [d, po, hist] = await Promise.all([api('/admin/earnings?period=' + period), api('/admin/payouts'), api('/admin/payouts/history')]);
+        earn = d; renderEarnings(d, po, hist.payouts);
+      } else if (view === 'fares') {
+        const [r, cfg] = await Promise.all([api('/admin/ride-payments?status=' + $('fareStatus').value), api('/admin/payments/config')]);
+        renderFares(r, cfg);
+      } else if (view === 'push') {
+        renderPush(await api('/admin/push'));
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
         $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);
@@ -271,7 +491,7 @@
             <td>${st === 'not_submitted' ? '' : `<button class="mini ${st === 'pending' ? 'ok' : ''}" data-kyc-open="${d.id}">${st === 'pending' ? 'Review' : 'View'}</button>`}</td>
           </tr>`).join('')}` : `<tr><td class="empty">${st === 'pending' ? 'No drivers waiting for review' : 'Nothing here yet'}</td></tr>`;
       } else if (view !== 'dashboard') {
-        api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); }).catch(() => {});
+        api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); setFareCount(s.ridePaymentsPending || 0); }).catch(() => {});
       }
       $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
     } catch (err) { console.error(err); }
