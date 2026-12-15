@@ -1,0 +1,16 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="expo.modules.skardurideutils" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+5-->INJECTED
+5-->INJECTED
+6    <!-- Android 11+ package visibility: lets the app check for and open the Easypaisa app. -->
+7    <queries>
+7-->/workspace/work/skarduride-v22/app/modules/skarduride-utils/android/src/main/AndroidManifest.xml:3:3-5:13
+8        <package android:name="pk.com.telenor.phoenix" />
+8-->/workspace/work/skarduride-v22/app/modules/skarduride-utils/android/src/main/AndroidManifest.xml:4:5-54
+8-->/workspace/work/skarduride-v22/app/modules/skarduride-utils/android/src/main/AndroidManifest.xml:4:14-51
+9    </queries>
+10
+11</manifest>

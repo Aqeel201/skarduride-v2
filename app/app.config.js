@@ -14,6 +14,7 @@ const VARIANTS = {
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
     scheme: 'skarduride',
+    easProjectId: '738601a8-db06-409f-94e4-d2e77375d67d', // EAS project (owner skarduride-team) for Expo push tokens
   },
   captain: {
     name: 'SkarduRide Captain',
@@ -25,12 +26,13 @@ const VARIANTS = {
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
     scheme: 'skarduride-captain',
+    easProjectId: '198b0be9-5800-4d83-ae80-49a8625ee1ff', // EAS project (owner skarduride-team) for Expo push tokens
   },
 };
 
 // Push notifications: Android needs Firebase. Put the google-services.json from the Firebase console
 // (one Firebase project with BOTH packages added) in app/google-services.json, or point GOOGLE_SERVICES_JSON at it.
-// Expo push tokens also need an EAS project id (free): EAS_PROJECT_ID env or extra.eas.projectId in app.json.
+// Expo push tokens also need an EAS project id: set per variant below (easProjectId), EAS_PROJECT_ID env overrides.
 // Without them the build still works; push registration is skipped (graceful no-op).
 const fs = require('fs');
 const path = require('path');
@@ -47,13 +49,14 @@ module.exports = ({ config }) => {
   });
   const gsPath = process.env.GOOGLE_SERVICES_JSON || './google-services.json';
   const hasFirebase = fs.existsSync(path.resolve(__dirname, gsPath));
-  const easProjectId = process.env.EAS_PROJECT_ID || (config.extra && config.extra.eas && config.extra.eas.projectId) || undefined;
+  const easProjectId = process.env.EAS_PROJECT_ID || v.easProjectId || undefined; // per app: rider and Captain are separate EAS projects
   plugins.push(['expo-notifications', { icon: `${a}/android-icon-monochrome.png`, color: v.iconBg === '#0B1F1A' ? '#F5A524' : v.iconBg, defaultChannel: 'rides' }]);
   return {
     ...config,
     name: v.name,
     slug: v.slug,
     scheme: v.scheme,
+    owner: 'skarduride-team',
     version: v.version,
     icon: `${a}/icon.png`,
     userInterfaceStyle: 'automatic', // lets the app follow the phone's Dark/Light setting ("System" theme)

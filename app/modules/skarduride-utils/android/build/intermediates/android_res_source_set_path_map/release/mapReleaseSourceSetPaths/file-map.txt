@@ -1,0 +1,9 @@
+expo.modules.skardurideutils.skarduride-utils-pngs-0 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/generated/res/pngs/release
+expo.modules.skardurideutils.skarduride-utils-updated_navigation_xml-1 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/generated/updated_navigation_xml/release
+expo.modules.skardurideutils.skarduride-utils-mergeReleaseResources-2 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+expo.modules.skardurideutils.skarduride-utils-mergeReleaseResources-3 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+expo.modules.skardurideutils.skarduride-utils-release-4 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/intermediates/merged_res/release/mergeReleaseResources
+expo.modules.skardurideutils.skarduride-utils-release-5 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/build/intermediates/packaged_res/release/packageReleaseResources
+expo.modules.skardurideutils.skarduride-utils-main-6 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/src/main/res
+expo.modules.skardurideutils.skarduride-utils-release-7 /workspace/work/skarduride-v22/app/modules/skarduride-utils/android/src/release/res
+gradleHome-0 /workspace/work/.buildtools/gradle-home
