@@ -24,9 +24,11 @@
       <div class="brand"><img src="/favicon.png" alt="" width="32" height="32" /> SkarduRide <span>Admin</span></div>
       <nav>
         <button data-view="dashboard" class="active">Dashboard</button>
+        <button data-view="earnings">Earnings</button>
         <button data-view="rides">Rides</button>
         <button data-view="users">Users</button>
         <button data-view="payments">Commission Payments <span id="payCount" class="count warn hidden" title="Payments waiting for review"></span></button>
+        <button data-view="fares">Fare Payments <span id="fareCount" class="count warn hidden" title="Rider payments waiting for review"></span></button>
         <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
@@ -37,6 +39,46 @@
         <div id="stats" class="stats"></div>
         <h2>Latest rides</h2>
         <div class="table-wrap"><table id="latest"></table></div>
+      </div>
+      <div id="view-earnings" class="view hidden">
+        <div class="toolbar">
+          <h2>Earnings</h2>
+          <div class="tools">
+            <div class="seg" id="periodSeg" role="tablist">
+              <button data-period="today">Today</button><button data-period="week">This week</button><button data-period="month" class="on">This month</button><button data-period="all">All time</button>
+            </div>
+            <button id="csvRides" class="ghost">⬇ Rides CSV</button>
+            <button id="csvCaptains" class="ghost">⬇ Captains CSV</button>
+            <button id="earnSettingsBtn" class="ghost">Settings</button>
+          </div>
+        </div>
+        <div id="periodCards" class="periods"></div>
+        <div id="nowStrip" class="nowstrip"></div>
+        <div class="charts">
+          <div class="panel"><h3 id="seriesTitle">Commission per day</h3><div class="sub">Green = collected · amber = still with captains</div><div id="seriesChart"></div></div>
+          <div class="panel"><h3>How it was collected</h3><div class="sub" id="splitSub">This month</div><div id="splitChart"></div></div>
+        </div>
+        <h2>By captain <small class="muted" id="capPeriod"></small></h2>
+        <div class="table-wrap"><table id="capTable"></table></div>
+        <h2>Captain payouts <small class="muted">(online-paid rides: you hold the fare, send the captain their share)</small></h2>
+        <div class="table-wrap"><table id="payoutTable"></table></div>
+        <h2>Payout history</h2>
+        <div class="table-wrap"><table id="payoutHistory"></table></div>
+      </div>
+      <div id="view-fares" class="view hidden">
+        <div class="toolbar">
+          <h2>Rider fare payments</h2>
+          <select id="fareStatus">
+            <option value="pending">Waiting for review</option>
+            <option value="paid">Paid</option>
+            <option value="rejected">Rejected</option>
+            <option value="failed">Failed</option>
+            <option value="all">All</option>
+          </select>
+        </div>
+        <p class="muted small">Riders who choose Easypaisa send the fare to your Easypaisa account and type the TID. Check it in your Easypaisa app, then approve (the ride becomes paid, the captain's share goes to Payouts) or reject with a reason. JazzCash and card payments are confirmed automatically by the gateway.</p>
+        <div id="gatewayInfo" class="fee-summary"></div>
+        <div class="table-wrap"><table id="fares"></table></div>
       </div>
       <div id="view-rides" class="view hidden">
         <div class="toolbar">

@@ -8,13 +8,14 @@ import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
 import MapView from '../map/MapView';
 import { makeStyles, radius, useTheme } from '../theme';
-import type { Earnings, Ride, RideRequest } from '../types';
+import type { Earnings, Overdue, Ride, RideRequest } from '../types';
 import { fetchRoute } from '../utils/geo';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
 import DriverKycScreen from './DriverKycScreen';
-import { CommissionBanner, useCommission } from '../components/Commission';
+import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
+import type { StringKey } from '../i18n/strings';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -34,7 +35,8 @@ function CaptainDashboard() {
   const [requests, setRequests] = useState<RideRequest[]>([]);
   const [current, setCurrent] = useState<Ride | null>(null);
   const [earnings, setEarnings] = useState<Earnings | null>(null);
-  const { data: commissionInfo } = useCommission(String(earnings?.all.trips ?? ''));
+  const { data: commissionInfo, setData: setCommission, load: loadCommission } = useCommission(String(earnings?.all.trips ?? ''));
+  const [serverBlock, setServerBlock] = useState<Overdue | null>(null);
   const [route, setRoute] = useState<[number, number][] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const lastLocSent = useRef(0);
@@ -46,6 +48,8 @@ function CaptainDashboard() {
     const r = await api.captainRequests();
     setCurrent(r.current);
     setRequests(r.requests);
+    const nb = r.overdue?.blocked ? r.overdue : null;
+    setServerBlock(prev => { if (!!prev !== !!nb) loadCommission(); return nb; });
     if (online && location && Date.now() - lastLocSent.current > 20000) {
       lastLocSent.current = Date.now();
       api.sendLocation(location).catch(() => {});
@@ -72,6 +76,7 @@ function CaptainDashboard() {
     } catch (e: any) {
       setOnline(!v);
       Alert.alert(t('c.status'), e.message);
+      if (e?.data?.overdue) { setServerBlock(e.data.overdue); loadCommission(); }
       if (e?.data?.kycStatus) refresh().catch(() => {}); // verification changed (e.g. revoked): show the KYC screen
     }
   };
@@ -99,7 +104,14 @@ function CaptainDashboard() {
       if (ride.status === 'completed') {
         setCurrent(null);
         loadEarnings();
-        Alert.alert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
+        const pay = ride.payment;
+        const online = pay && pay.method !== 'cash';
+        if (online && pay.status === 'paid') Alert.alert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
+        else if (online) Alert.alert(t('c.tripComplete'), t('c.notPaidDone', { fare: pkr(ride.fare) }), [
+          { text: t('common.no'), style: 'cancel' },
+          { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => { loadEarnings(); loadCommission(); }).catch((err: any) => Alert.alert(t('c.status'), err.message)); } },
+        ]);
+        else Alert.alert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
       } else setCurrent(ride);
     } catch (e: any) {
       Alert.alert(t('c.status'), e.message);
@@ -119,6 +131,16 @@ function CaptainDashboard() {
   const navigateTo = (lat: number, lng: number) =>
     Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`).catch(() => {});
 
+  const overdue = commissionInfo?.overdue ?? serverBlock;
+  const blocked = !!(overdue?.blocked || serverBlock?.blocked);
+  const payLine = (() => {
+    const p = current?.payment;
+    if (!current || !p || p.method === 'cash') return current ? { text: t('c.payCash', { fare: pkr(current.fare) }), color: colors.text } : null;
+    const m = t(`pay.${p.method}` as StringKey);
+    if (p.status === 'paid') return { text: t('c.payOnline', { method: m }), color: colors.success };
+    if (p.status === 'pending') return { text: t('c.payPending'), color: colors.info };
+    return { text: t('c.payUnpaid', { method: m }), color: colors.warning };
+  })();
   const actionLabel = current?.status === 'accepted' ? t('c.atPickup') : current?.status === 'arriving' ? t('c.startTrip') : t('c.completeTrip');
   const target = current && (current.status === 'ontrip' ? current.drop : current.pickup);
 
@@ -137,7 +159,7 @@ function CaptainDashboard() {
             <Text style={styles.statusTitle}>{online ? t('c.online') : t('c.offline')}</Text>
             <Text style={styles.statusSub}>{VEHICLES[user!.vehicle!.type].icon} {user!.vehicle!.plate} · ★ {user!.rating.toFixed(1)}</Text>
           </View>
-          <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: colors.track }} thumbColor="#fff" disabled={!!current} />
+          <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: colors.track }} thumbColor="#fff" disabled={!!current || (blocked && !online)} />
         </View>
       </View>
 
@@ -151,7 +173,12 @@ function CaptainDashboard() {
             <Text style={styles.passenger}>{current.passenger?.name}  <Text style={{ color: colors.accent }}>★ {current.passenger?.rating.toFixed(1)}</Text></Text>
             <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
             <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
-            <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)} · {t('common.cash')}</Text>
+            <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
+            {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
+            {current.status === 'ontrip' && current.payment && current.payment.method !== 'cash' && current.payment.status !== 'paid' ? (
+              <Button title={t('c.cashCollected')} variant="outline" style={{ marginTop: 8, height: 42 }}
+                onPress={() => api.cashCollected(current.id).then(r => setCurrent(r.ride)).catch((e: any) => Alert.alert(t('c.status'), e.message))} />
+            ) : null}
             <Row style={{ gap: 10, marginTop: 14 }}>
               <Button title={t('common.call')} icon="📞" variant="outline" style={{ flex: 1, height: 46 }} onPress={() => current.passenger && Linking.openURL(`tel:${current.passenger.phone}`)} />
               {target ? <Button title={t('c.navigate')} icon="🧭" variant="outline" style={{ flex: 1, height: 46 }} onPress={() => navigateTo(target.lat, target.lng)} /> : null}
@@ -161,7 +188,8 @@ function CaptainDashboard() {
           </Card>
         ) : (
           <>
-            <CommissionBanner data={commissionInfo} />
+            <OverdueBanner data={commissionInfo} onPaid={setCommission} />
+            {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
             {earnings ? (
               <Row style={{ gap: 10, marginBottom: 14 }}>
                 <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />
@@ -170,7 +198,9 @@ function CaptainDashboard() {
               </Row>
             ) : null}
             <Text style={styles.section}>{online ? t('c.newRequests', { n: requests.length }) : t('c.requests')}</Text>
-            {!online ? (
+            {blocked ? (
+              <Empty icon="⛔" title={t('c.blockedTitle')} sub={t('c.blockedPay')} />
+            ) : !online ? (
               <Empty icon="😴" title={t('c.offlineTitle')} sub={t('c.offlineSub')} />
             ) : requests.length === 0 ? (
               <Empty icon="📡" title={t('c.waiting')} sub={t('c.checking', { s: POLL_MS / 1000 })} />
@@ -209,7 +239,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   const styles = useStyles();
   return (
     <View style={styles.stat}>
-      <Text style={styles.statValue} numberOfLines={1}>{value}</Text>
+      <Text style={[styles.statValue, value.length > 8 && { fontSize: 14 }]} numberOfLines={1}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
@@ -244,6 +274,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   passenger: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 10, marginBottom: 6 },
   line: { fontSize: 15, color: colors.text, marginTop: 6 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 6 },
+  payLine: { fontSize: 14, fontWeight: '800', marginTop: 8 },
   stat: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   statValue: { fontSize: 17, fontWeight: '800', color: colors.text },
   statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },

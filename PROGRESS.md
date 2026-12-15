@@ -1,6 +1,6 @@
 # SkarduRide v2.2 — Progress (live)
 
-_Last update: 2026-12-15 15:55 PKT · branch `v2.2` (main ko abhi haath nahi lagaya)_
+_Last update: 2026-12-15 16:40 PKT · branch `v2.2` (main ko abhi haath nahi lagaya)_
 
 ## ✅ Phase 1 mukammal: do apps + Dark/Light/System theme
 
@@ -45,9 +45,44 @@ function Screen() { const styles = useStyles(); return <View style={styles.card}
 ```
 `makeStyles` har palette ke liye StyleSheet aik dafa banata hai (cache), is liye fast hai.
 
-## ⏭️ Agla (Phase 2+)
-1. Backend: JazzCash (HMAC-SHA256 hash), ride par payment status, cash/Easypaisa/Safepay, callback verify.
-2. Admin "Earnings" dashboard: today/week/month/all, per-captain, charts, CSV, payouts (mark-paid + TID), overdue limit par captain block + warning.
-3. Push notifications (expo-notifications, Expo push tokens backend par).
-4. `docs/COMMISSION_GUIDE.md` (Roman Urdu + English).
-5. Polish baqi screens, backend tests, dono APK build, merge + deploy + release v1.2.0 (v2.1.5 release confirm hone ke baad).
+
+## ✅ Phase 2 mukammal: payments, auto-deduction, overdue limit, owner Earnings
+
+- **Rider payment choice:** booking par Cash / Easypaisa (TID) / JazzCash / Card — sirf wohi jo server par ON hain (`GET /api/payments/methods`). Har ride par `payment { method, status: unpaid|pending|paid|failed, collectedBy }`.
+- **JazzCash** (env flags `JAZZCASH_ENABLED`, `JAZZCASH_ENV`, `JAZZCASH_MERCHANT_ID`, `JAZZCASH_PASSWORD`, `JAZZCASH_INTEGRITY_SALT`): hosted checkout (signed link → auto-POST form, v1.1) + mobile wallet REST v2.0 (number + CNIC last 6) + status inquiry. Callback par **pp_SecureHash verify**, merchant + amount match, idempotent.
+- **Easypaisa (rider):** TID → admin **Fare Payments** tab mein approve/reject. **Safepay** ride checkout bhi (sirf `SAFEPAY_ENABLED` par).
+- **Auto-deduction:** online-paid ride → commission khud SkarduRide ke paas, `captainShare = fare − commission` payable. Admin **Captain payouts**: Mark paid + TID, "deduct commission they owe" (offset).
+- **Overdue limit:** default **Rs 2,000 ya 7 din** (admin Settings, 0 = off). Block = online nahi ho sakta, requests/accept band; warning 75% / 2 din pehle. Captain app mein laal/peela banner + "Pay commission now".
+- **Admin Earnings:** today / this week / this month / all — earned, collected, outstanding; "now" chips; 30-din / 12-mahine chart; collection-method donut; per-captain table; payouts + history; **Rides CSV / Captains CSV**. Admin panel ab **dark mode** bhi (system setting).
+- **docs/COMMISSION_GUIDE.md** (Roman Urdu + English, sources ke sath).
+- **Tests:** unit 28 ✅ + end-to-end 161 ✅ (purane 84 + Phase 2 ke 77; JazzCash local mock ke sath). Typecheck ✅.
+
+**Previews:** `rider-payment`, `captain-blocked`, `captain-warning`, `admin-earnings` (`-light` / `-dark`) + `phase2-overview.png`.
+
+### 📘 Seekho: HMAC signature (JazzCash pp_SecureHash)
+- **Kya bana:** request aur callback dono par signature, taake koi fake "paid" na bhej sake.
+- **File:** `backend/src/jazzcash.js`
+- **Concept:** HMAC = secret key + message se aik "thumbprint". Sirf woh bana sakta hai jis ke paas salt hai. Hum `pp` se shuru hone wale fields ko naam ke hisaab se sort karte hain, values ko `&` se jortay hain, salt aage lagate hain, phir HMAC-SHA256.
+```js
+const keys = Object.keys(f).filter(k => /^pp/i.test(k) && k !== 'pp_SecureHash' && f[k] !== '').sort();
+const msg = [salt, ...keys.map(k => f[k])].join('&');
+crypto.createHmac('sha256', salt).update(msg).digest('hex').toUpperCase();
+```
+Verify karte waqt `crypto.timingSafeEqual` — normal `===` timing se raaz khol sakta hai.
+
+### 📘 Seekho: Ledger aur FIFO allocation
+- **Kya bana:** aik jagah (`backend/src/ledger.js`) jo batati hai kaun kis ka qarzdaar hai.
+- **Concept:** cash ride = captain ne dena hai; online ride = SkarduRide ne captain ko dena hai. Captain ki payments **sab se purani** ride pehle clear karti hain (First In, First Out) — is se "kitne din purana" nikalna asaan.
+```js
+for (const r of ridesOldestFirst) { const take = Math.min(need, payment.left); covered += take; payment.left -= take; }
+```
+Overdue: `owed = payable − shareDue`; `blocked = owed >= maxPkr || oldestDays >= maxDays`.
+
+### 📘 Seekho: SVG charts bina library
+- **File:** `backend/public/admin/admin.js` (`barChart`, `donut`)
+- **Concept:** bar = `<rect>` jiski height = value/max × chart height. Donut = `<circle>` par `stroke-dasharray` (kitna rang, kitna khali) aur `stroke-dashoffset` (kahan se shuru). Colors CSS variables se, is liye dark mode khud chalta hai.
+
+## ⏭️ Agla
+- **Phase 3:** push notifications (expo-notifications, Expo push tokens backend par: ride accepted / arriving / payment received / overdue warning / payout sent) + baqi screens ki polish.
+- **Phase 4:** dono APK build (rider v2.2.0 code 8, Captain v1.0.0 code 1), main mein merge, Vercel deploy, GitHub release — v2.1.5 confirm hone ke baad.
+- **Aqeel ke liye:** FBR NTN (Iris) → bank certificate → JazzCash merchant apply (CNIC + NTN, biometric, agreement, 2%) → live keys Vercel mein.

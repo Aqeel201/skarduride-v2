@@ -16,6 +16,10 @@ const APP_VERSION = require('./appVersion');
 const commission = require('./commission');
 const safepay = require('./safepay');
 const CommissionPayment = require('./models/CommissionPayment');
+const RidePayment = require('./models/RidePayment');
+const ridePayments = require('./ridePayments');
+const paymentRoutes = require('./routes/payments');
+const adminMoneyRoutes = require('./routes/admin');
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -37,7 +41,13 @@ app.use(cors());
 // KYC photo uploads are compressed in the app (~1000px JPEG); each request stays far below Vercel's 4.5 MB body limit.
 const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' });
 const rawWebhook = express.text({ type: '*/*', limit: '100kb' });
-app.use((req, res, next) => (req.path === '/api/pay/safepay/webhook' ? rawWebhook : req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next));
+// JazzCash posts its result as an HTML form (application/x-www-form-urlencoded).
+const formSmall = express.urlencoded({ extended: false, limit: '50kb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/pay/safepay/webhook') return rawWebhook(req, res, next);
+  if (req.path.startsWith('/api/pay/jazzcash/')) return formSmall(req, res, err => (err ? next(err) : jsonSmall(req, res, next)));
+  return (req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next);
+});
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const DEMO_OTP = () => getOtpProvider().demo;
@@ -87,6 +97,8 @@ async function rideView(r) {
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
     distanceKm: r.distanceKm, durationMin: r.durationMin, fare: r.fare, rating: r.rating,
     cancelledBy: r.cancelledBy, createdAt: r.createdAt, times: r.times,
+    payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
+    commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
     captain: captainCard(r.captain),
     passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: Math.round((r.passenger.rating || 5) * 10) / 10 } : null,
   };
@@ -270,6 +282,8 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   const { pickup, drop, vehicleType } = req.body;
   if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
   if (!RATES[vehicleType]) return res.status(400).json({ error: 'Choose a vehicle type' });
+  const paymentMethod = req.body.paymentMethod ? String(req.body.paymentMethod) : 'cash'; // old apps send nothing = cash
+  if (paymentMethod !== 'cash' && !(await ridePayments.isAvailable(paymentMethod))) return res.status(400).json({ error: 'This payment method is not available' });
   if (haversineKm(pickup, drop) < 0.2) return res.status(400).json({ error: 'Pickup and drop are too close together' });
   const existing = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } });
   if (existing) return res.status(409).json({ error: 'You already have an active ride', ride: await rideView(existing) });
@@ -277,6 +291,7 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
     distanceKm: r.km, durationMin: r.min, fare: fareFor(vehicleType, r.km, r.min),
+    payment: { method: paymentMethod, status: 'unpaid' },
   });
   res.status(201).json({ ride: await rideView(ride) });
 }));
@@ -339,7 +354,17 @@ function requireApproved(req, res, next) {
     : 'Please complete driver verification before going online.';
   res.status(403).json({ error, kycStatus: s });
 }
-app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) => (req.body.online ? requireApproved(req, res, next) : next()), wrap(async (req, res) => {
+// Captains whose unpaid commission passed the overdue limit (default Rs 2,000 or 7 days) can't take new rides.
+async function overdueOf(user) { return (await commission.summary(user._id)).overdue; }
+const overdueMsg = o => o.reason === 'days'
+  ? `Your commission of Rs ${o.owed} is unpaid for ${o.oldestDays} days. Pay it to get new rides again.`
+  : `Your unpaid commission is Rs ${o.owed} (limit Rs ${o.limitPkr}). Pay it to get new rides again.`;
+const requireNotOverdue = wrap(async (req, res, next) => {
+  const o = await overdueOf(req.user);
+  if (o.blocked) return res.status(403).json({ error: overdueMsg(o), overdue: o });
+  next();
+});
+app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) => (req.body.online ? requireApproved(req, res, next) : next()), (req, res, next) => (req.body.online ? requireNotOverdue(req, res, next) : next()), wrap(async (req, res) => {
   const u = req.user;
   u.online = !!req.body.online;
   if (validPlace(req.body.location)) u.location = { lat: req.body.location.lat, lng: req.body.location.lng };
@@ -357,6 +382,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (current) return res.json({ current: await rideView(current), requests: [] });
   if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [] });
+  const overdue = await overdueOf(u);
+  if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue) });
   const since = new Date(Date.now() - 15 * 60 * 1000);
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
@@ -367,7 +394,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list });
 }));
-app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, wrap(async (req, res) => {
+app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, requireNotOverdue, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (busy) return res.status(409).json({ error: 'Please complete your current ride first' });
   const ride = await Ride.findOneAndUpdate(
@@ -384,7 +411,11 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   const to = req.body.status;
   if (NEXT[ride.status] !== to && !(ride.status === 'accepted' && to === 'ontrip')) return res.status(400).json({ error: `Cannot change status from ${ride.status} to ${to}` });
   ride.status = to; ride.times[to] = new Date();
-  if (to === 'completed') { const { ratePct } = await commission.getSettings(); ride.commission = commission.commissionFor(ride.fare, ratePct); ride.commissionRatePct = ratePct; }
+  if (to === 'completed') {
+    const { ratePct } = await commission.getSettings();
+    ride.commission = commission.commissionFor(ride.fare, ratePct); ride.commissionRatePct = ratePct;
+    ridePayments.settle(ride); // cash -> captain collected; paid online -> commission kept, captain share recorded
+  }
   await ride.save();
   res.json({ ride: await rideView(ride) });
 }));
@@ -463,7 +494,11 @@ app.post('/api/pay/safepay/webhook', wrap(async (req, res) => {
   if (!safepay.verifyWebhook(req.body, req.get('x-sfpy-signature'))) return res.status(401).json({ error: 'bad signature' });
   let ev; try { ev = JSON.parse(req.body); } catch { return res.status(400).json({ error: 'bad body' }); }
   const tracker = ev && ev.data && ev.data.tracker;
-  if (ev.type === 'payment.succeeded' && tracker) { const p = await CommissionPayment.findOne({ tracker }); await settleSafepay(p).catch(() => null); }
+  if (ev.type === 'payment.succeeded' && tracker) {
+    const p = await CommissionPayment.findOne({ tracker }); if (p) await settleSafepay(p).catch(() => null);
+    const t = await RidePayment.findOne({ tracker, status: 'initiated' });
+    if (t) { const s = await safepay.fetchPayment(tracker).catch(() => null); if (s && s.paid) await ridePayments.markPaid(t, 'safepay').catch(() => null); }
+  }
   res.json({ ok: true });
 }));
 
@@ -503,7 +538,8 @@ app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
   const kycPending = await User.countDocuments({ 'kyc.status': 'pending' });
   const ov = await commission.overview(User);
   const paymentsPending = await CommissionPayment.countDocuments({ status: 'pending' });
-  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: ov.totals.total, commissionOwedPkr: ov.totals.owed, commissionPaidPkr: ov.totals.paid, commissionRatePct: ov.ratePct, paymentsPending, kycPending });
+  const ridePaymentsPending = await RidePayment.countDocuments({ status: 'pending', method: 'easypaisa' });
+  res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: ov.totals.total + ov.totals.kept, commissionKeptPkr: ov.totals.kept, commissionOwedPkr: ov.totals.owed, commissionPaidPkr: ov.totals.paid + ov.totals.kept, payoutsDuePkr: ov.totals.shareDue, commissionRatePct: ov.ratePct, paymentsPending, ridePaymentsPending, kycPending });
 }));
 app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   const q = req.query.captains === '1' ? { isCaptain: true } : {};
@@ -593,6 +629,10 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
   const rides = await Ride.find(q).sort({ createdAt: -1 }).limit(300);
   res.json({ rides: await Promise.all(rides.map(rideView)) });
 }));
+
+// Rider payments (Easypaisa / JazzCash / Safepay), gateway callbacks, owner Earnings + payouts.
+app.use('/api', paymentRoutes({ requireUser, requireCaptain, wrap, limit, rideView, publicBaseUrl: () => (process.env.PUBLIC_BASE_URL || PUBLIC_BASE_URL).replace(/\/$/, '') }));
+app.use('/api', adminMoneyRoutes({ requireAdmin, wrap }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {

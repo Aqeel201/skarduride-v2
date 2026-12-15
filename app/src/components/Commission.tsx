@@ -62,6 +62,46 @@ export function CommissionBanner({ data }: { data: CommissionSummary | null }) {
   );
 }
 
+/**
+ * Captain Drive screen: overdue warning / block. Blocked = unpaid commission reached the admin's limit
+ * (default Rs 2,000) or is older than the day limit (default 7 days); no new rides until it is paid.
+ */
+export function OverdueBanner({ data, onPaid }: { data: CommissionSummary | null; onPaid?: (d: CommissionSummary) => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const o = data?.overdue;
+  if (!data || !o || (!o.blocked && !o.warn)) return null;
+  const blocked = o.blocked;
+  const tone = blocked ? { c: colors.danger, bg: colors.dangerSoft } : { c: colors.warning, bg: colors.accentSoft };
+  const msg = blocked
+    ? (o.reason === 'days' ? t('c.blockedDays', { amount: pkr(o.owed), days: o.oldestDays, max: o.maxDays }) : t('c.blockedAmount', { amount: pkr(o.owed), limit: pkr(o.limitPkr) }))
+    : (o.daysLeft != null && o.daysLeft <= 2 ? t('c.warnDays', { amount: pkr(o.owed), days: o.daysLeft }) : t('c.warnAmount', { amount: pkr(o.owed), limit: pkr(o.limitPkr) }));
+  const canPay = data.commission.payable > 0;
+  return (
+    <View style={[styles.od, { backgroundColor: tone.bg, borderColor: tone.c }]} accessibilityRole="alert">
+      <Row style={{ gap: 10, alignItems: 'flex-start' }}>
+        <Text style={{ fontSize: 22 }}>{blocked ? '⛔' : '⚠️'}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.odTitle, { color: tone.c }]}>{blocked ? t('c.blockedTitle') : t('c.warnTitle')}</Text>
+          <Text style={styles.odText}>{msg}</Text>
+          {blocked && o.limitPkr > 0 ? (
+            <View style={styles.odBar}><View style={[styles.odFill, { backgroundColor: tone.c, width: '100%' }]} /></View>
+          ) : !blocked && o.limitPkr > 0 ? (
+            <View style={styles.odBar}><View style={[styles.odFill, { backgroundColor: tone.c, width: `${Math.min(100, Math.round((o.owed / o.limitPkr) * 100))}%` }]} /></View>
+          ) : null}
+        </View>
+      </Row>
+      {canPay ? <Button title={t(blocked ? 'c.blockedPay' : 'cm.payEasypaisa')} icon="📲" style={{ marginTop: 12, height: 46, backgroundColor: blocked ? colors.danger : EP_GREEN }} onPress={() => setOpen(true)} /> : null}
+      {canPay ? (
+        <EasypaisaModal visible={open} data={data} onClose={() => setOpen(false)}
+          onSubmitted={next => { setOpen(false); onPaid?.(next); Alert.alert(t('ep.sentTitle'), t('ep.sentMsg')); }} />
+      ) : null}
+    </View>
+  );
+}
+
 /** Profile card: earnings summary, commission owed, rides behind it, pay buttons, payment history. */
 export function CommissionCard() {
   const { colors } = useTheme();
@@ -133,10 +173,21 @@ export function CommissionCard() {
 
           <View style={styles.grid}>
             <Stat label={t('cm.totalFares')} value={pkr(data.earnings.gross)} />
-            <Stat label={t('cm.commissionPct', { pct: data.ratePct })} value={pkr(cm.total)} />
+            <Stat label={t('cm.commissionPct', { pct: data.ratePct })} value={pkr(cm.total + (cm.kept || 0))} />
             <Stat label={t('cm.yourNet')} value={pkr(data.earnings.net)} strong />
             <Stat label={t('cm.trips')} value={String(data.earnings.trips)} />
           </View>
+          {data.online && data.online.trips > 0 ? (
+            <View style={styles.onlineBox}>
+              <Text style={styles.sub}>{t('cm.onlineTitle')}</Text>
+              <Text style={styles.muted}>{t('cm.onlineSub', { kept: pkr(data.online.kept), n: data.online.trips })}</Text>
+              <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
+                <Text style={styles.listMain}>{t('cm.shareDue')}</Text>
+                <Text style={[styles.listAmt, { color: data.online.shareDue > 0 ? colors.success : colors.text }]}>{pkr(data.online.shareDue)}</Text>
+              </Row>
+              {data.online.paidOut > 0 ? <Text style={styles.muted}>{t('cm.paidOut')}: <Text style={styles.strong}>{pkr(data.online.paidOut)}</Text></Text> : null}
+            </View>
+          ) : null}
           {cm.paid > 0 ? <Text style={styles.muted}>{t('cm.paidSoFar')}: <Text style={styles.strong}>{pkr(cm.paid)}</Text></Text> : null}
 
           {data.unpaidRides.length ? (
@@ -217,7 +268,7 @@ function PaymentRow({ p }: { p: CommissionPayment }) {
   );
 }
 
-function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
+export function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
   visible: boolean; data: CommissionSummary; onClose: () => void; onSubmitted: (d: CommissionSummary) => void;
 }) {
   const { colors } = useTheme();
@@ -339,6 +390,12 @@ function SafepayModal({ checkout, onDone }: { checkout: { url: string; returnPre
 
 const useStyles = makeStyles((colors, shadow) => ({
   banner: { borderWidth: 1.5, borderRadius: radius.md, padding: 12, marginBottom: 14 },
+  od: { borderWidth: 1.5, borderRadius: radius.lg, padding: 14, marginBottom: 14 },
+  odTitle: { fontSize: 16, fontWeight: '900' },
+  odText: { fontSize: 14, color: colors.text, marginTop: 4, lineHeight: 20 },
+  odBar: { height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: 10, overflow: 'hidden' },
+  odFill: { height: 6, borderRadius: 3 },
+  onlineBox: { marginTop: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.bg },
   bannerTitle: { fontSize: 15, fontWeight: '800' },
   bannerSub: { fontSize: 13, color: colors.text, marginTop: 4, lineHeight: 18 },
   section: { fontSize: 13, fontWeight: '800', color: colors.muted, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 8 },

@@ -3,12 +3,13 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import PlacePicker from '../components/PlacePicker';
+import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
 import { Button, Card, Chip, Row, Stars } from '../components/ui';
 import { POLL_MS } from '../config';
 import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle } from '../map/MapView';
 import { makeStyles, radius, useTheme } from '../theme';
-import type { Estimate, LatLng, Place, Ride, VehicleType } from '../types';
+import type { Estimate, LatLng, PaymentMethod, PaymentOption, Place, Ride, VehicleType } from '../types';
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
@@ -37,6 +38,10 @@ export default function PassengerScreen() {
   const [busy, setBusy] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [rideRoute, setRideRoute] = useState<[number, number][] | null>(null);
+  const payMethods = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  // If a method gets switched off on the server, fall back to cash.
+  useEffect(() => { if (!payMethods.some(m => m.id === payMethod)) setPayMethod('cash'); }, [payMethods, payMethod]);
 
   // Restore an active ride when the screen opens (e.g. app restarted mid-trip).
   useEffect(() => {
@@ -105,7 +110,7 @@ export default function PassengerScreen() {
     if (!pickup || !drop) return;
     setBusy(true);
     try {
-      const { ride } = await api.requestRide(pickup, drop, vehicle);
+      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod);
       setRide(ride);
     } catch (e: any) {
       if (e.data?.ride) setRide(e.data.ride);
@@ -187,9 +192,9 @@ export default function PassengerScreen() {
       {!mapPick && (
         <View style={[styles.sheet, { paddingBottom: 16 }]}>
           {finished ? (
-            <RatingPanel ride={finished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
+            <RatingPanel ride={finished} methods={payMethods} onRide={setFinished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
           ) : ride ? (
-            <ActiveRidePanel ride={ride} onCancel={cancelRide} />
+            <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
           ) : pickup && drop ? (
             <ScrollView showsVerticalScrollIndicator={false}>
               <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
@@ -210,14 +215,15 @@ export default function PassengerScreen() {
                   </Pressable>
                 );
               })}
+              {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
               <Button
                 title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
                 onPress={requestRide}
                 loading={busy}
                 disabled={!estimate}
-                style={{ marginTop: 6 }}
+                style={{ marginTop: 10 }}
               />
-              <Text style={styles.cash}>{t('p.cashNote')}</Text>
+              <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </ScrollView>
           ) : (
             <View>
@@ -253,7 +259,7 @@ export default function PassengerScreen() {
   );
 }
 
-function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void }) {
+function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void }) {
   const styles = useStyles();
   const { t } = useT();
   const s = statusText(ride.status, t);
@@ -288,6 +294,7 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
           <Text style={styles.fare}>{pkr(ride.fare)}</Text>
         </Row>
       </View>
+      {isOnline(ride.payment?.method) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
 
       {['searching', 'accepted', 'arriving'].includes(ride.status) ? (
         <Button title={t('p.cancelRide')} variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />
@@ -296,7 +303,7 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
   );
 }
 
-function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
+function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
   const styles = useStyles();
   const { t } = useT();
   return (
@@ -304,7 +311,9 @@ function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; 
       <Text style={{ fontSize: 40 }}>🎉</Text>
       <Text style={styles.h2}>{t('p.arrived')}</Text>
       <Text style={styles.fareBig}>{pkr(ride.fare)}</Text>
-      <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>
+      {isOnline(ride.payment?.method)
+        ? <View style={{ alignSelf: 'stretch' }}><RidePaymentBox ride={ride} methods={methods} onRide={onRide} /></View>
+        : <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>}
       <Text style={[styles.meta, { marginTop: 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
       <Stars value={stars} onChange={setStars} size={38} />
       <Button title={t('p.submitRating')} onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
