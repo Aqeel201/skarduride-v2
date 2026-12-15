@@ -30,6 +30,7 @@
         <button data-view="payments">Commission Payments <span id="payCount" class="count warn hidden" title="Payments waiting for review"></span></button>
         <button data-view="fares">Fare Payments <span id="fareCount" class="count warn hidden" title="Rider payments waiting for review"></span></button>
         <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
+        <button data-view="push">Notifications</button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
     </header>
@@ -125,6 +126,28 @@
           </select>
         </div>
         <div class="table-wrap"><table id="kyc"></table></div>
+      </div>
+      <div id="view-push" class="view hidden">
+        <div class="toolbar"><h2>Push notifications</h2></div>
+        <p class="muted small">Send an announcement to phones that turned on notifications. Riders get it in the SkarduRide app, captains in SkarduRide Captain. Ride, payment, commission and payout alerts are sent automatically. Phones only receive pushes once the app builds include Firebase (google-services.json).</p>
+        <div id="pushCounts" class="fee-summary"></div>
+        <div class="panel push-panel">
+          <form id="pushForm" class="form">
+            <label class="full">Send to
+              <select name="audience">
+                <option value="riders">All riders (SkarduRide app)</option>
+                <option value="captains">All captains (SkarduRide Captain app)</option>
+                <option value="all">Everyone (both apps)</option>
+              </select>
+            </label>
+            <label class="full">Title <span class="hint"><span id="pushTitleLen">0</span>/65</span><input name="title" maxlength="65" placeholder="e.g. Eid Mubarak from SkarduRide" required /></label>
+            <label class="full">Message <span class="hint"><span id="pushBodyLen">0</span>/240</span><textarea name="body" maxlength="240" placeholder="e.g. Rides to Shangrila are 10% off this weekend." required></textarea></label>
+          </form>
+          <div class="push-preview" aria-label="Preview"><div class="pp-app" id="pushPrevApp">SkarduRide · now</div><div class="pp-title" id="pushPrevTitle">Title</div><div class="pp-body" id="pushPrevBody">Your message</div></div>
+          <div class="form-actions"><span id="pushMsg" class="error"></span><button class="btn" id="pushSend" type="button">Send notification</button></div>
+        </div>
+        <h2 style="margin-top:26px">Sent announcements</h2>
+        <div class="table-wrap"><table id="pushHistory"></table></div>
       </div>
     </main>
   </section>

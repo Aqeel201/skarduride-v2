@@ -5,6 +5,7 @@ const earnings = require('../earnings');
 const rp = require('../ridePayments');
 const jazzcash = require('../jazzcash');
 const safepay = require('../safepay');
+const push = require('../push');
 
 module.exports = function adminMoneyRoutes({ requireAdmin, wrap }) {
   const r = express.Router();
@@ -33,6 +34,7 @@ module.exports = function adminMoneyRoutes({ requireAdmin, wrap }) {
     try {
       const b = req.body || {};
       const p = await earnings.markPayout({ captainId: String(b.captainId || ''), method: b.method, tid: b.tid, note: b.note, offsetCommission: !!b.offsetCommission });
+      await push.notify(p.captain, 'captain', 'payoutSent', { amount: p.amount, offset: p.offset, method: push.METHOD[p.method] || p.method, tid: p.tid || '' }, { payoutId: String(p._id) });
       res.status(201).json({ ok: true, payout: { id: p._id, share: p.share, offset: p.offset, amount: p.amount, method: p.method, tid: p.tid || undefined, rides: p.rides.length } });
     } catch (e) { if (e.name === 'CastError') return res.status(400).json({ error: 'Unknown captain' }); fail(res, e); }
   }));

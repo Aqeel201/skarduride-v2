@@ -8,6 +8,7 @@ const commission = require('./commission');
 const jazzcash = require('./jazzcash');
 const safepay = require('./safepay');
 const { ONLINE_METHODS, isOnlinePaid } = require('./ledger');
+const push = require('./push');
 
 const easypaisaOn = () => process.env.RIDER_EASYPAISA_ENABLED !== 'false';
 
@@ -49,6 +50,12 @@ async function markPaid(txn, by, extra = {}) {
     amount: txn.amount, reference: txn.txnRef || txn.tid || txn.tracker, paidAt: new Date(), txn: txn._id };
   settle(ride);
   await Promise.all([txn.save(), ride.save()]);
+  // Rider: "approved" for an Easypaisa TID an admin checked, "received" for JazzCash/Safepay. Captain: don't take cash.
+  const method = push.METHOD[txn.method] || txn.method, data = { rideId: String(ride._id) };
+  await push.safe(Promise.all([
+    push.toUsers([ride.passenger], 'customer', by === 'admin' ? 'paymentApproved' : 'paymentReceived', { amount: txn.amount, method, tid: txn.tid || '' }, data),
+    ride.captain ? push.toUsers([ride.captain], 'captain', 'riderPaidOnline', { amount: txn.amount, method }, data) : null,
+  ]));
   return { ride, duplicate: false };
 }
 
@@ -59,6 +66,7 @@ async function markFailed(txn, reason, by, extra = {}) {
   if (ride && ride.payment && String(ride.payment.txn || '') === String(txn._id) && ride.payment.status !== 'paid') {
     ride.payment.status = 'failed'; await ride.save();
   }
+  if (by === 'admin') await push.notify(txn.passenger, 'customer', 'paymentRejected', { amount: txn.amount, reason: txn.reason }, { rideId: String(txn.ride) });
   return ride;
 }
 

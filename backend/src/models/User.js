@@ -26,6 +26,8 @@ const UserSchema = new Schema({
     submittedAt: Date,
     reviewedAt: Date,
   },
+  // Last overdue level we sent a push about ('ok' | 'warn' | 'blocked'), so warnings are sent once per step.
+  pushState: { overdueLevel: { type: String, default: 'ok' } },
   // Driver monthly fee, marked paid manually by an admin (no payment gateway). Not enforced: drivers can still go online.
   subscription: {
     paidUntil: { type: Date, index: true },

@@ -55,6 +55,39 @@
   $('payModal').addEventListener('click', e => { if (e.target.id === 'payModal') closePay(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePay(); });
 
+  // ---- Push notifications (broadcast) ----
+  const AUD = { riders: 'Riders', captains: 'Captains', all: 'Everyone' };
+  const pf = () => $('pushForm');
+  function pushPreview() {
+    const f = pf();
+    $('pushTitleLen').textContent = f.title.value.length; $('pushBodyLen').textContent = f.body.value.length;
+    $('pushPrevTitle').textContent = f.title.value || 'Title'; $('pushPrevBody').textContent = f.body.value || 'Your message';
+    $('pushPrevApp').textContent = (f.audience.value === 'captains' ? 'SkarduRide Captain' : 'SkarduRide') + ' · now';
+  }
+  ['input', 'change'].forEach(ev => pf().addEventListener(ev, pushPreview));
+  $('pushSend').onclick = async () => {
+    const f = pf(), msg = $('pushMsg');
+    msg.className = 'error'; msg.textContent = '';
+    const who = f.audience.options[f.audience.selectedIndex].text;
+    if (!confirm(`Send "${f.title.value}" to ${who}?`)) return;
+    $('pushSend').disabled = true;
+    try {
+      const r = await api('/admin/push/broadcast', { method: 'POST', body: JSON.stringify({ audience: f.audience.value, title: f.title.value, body: f.body.value }) });
+      const b = r.broadcast;
+      msg.className = 'ok-text';
+      msg.textContent = b.tokens ? `Sent to ${b.sent} of ${b.tokens} phone(s)${b.failed ? `, ${b.failed} failed` : ''}.` : 'Saved, but no phone has notifications turned on yet.';
+      f.title.value = ''; f.body.value = ''; pushPreview(); load();
+    } catch (err) { msg.textContent = err.message; }
+    finally { $('pushSend').disabled = false; }
+  };
+  function renderPush(d) {
+    const c = d.counts;
+    $('pushCounts').innerHTML = `<span>Riders: <b>${c.riders.phones}</b> phone(s) on${c.riders.off ? ` · ${c.riders.off} off` : ''}</span> · <span>Captains: <b>${c.captains.phones}</b> phone(s) on${c.captains.off ? ` · ${c.captains.off} off` : ''}</span>${d.enabled ? '' : ' · <b>Sending is switched off (PUSH_ENABLED=false)</b>'}`;
+    $('pushHistory').innerHTML = d.history.length ? `<tr><th>Sent</th><th>To</th><th>Title</th><th>Message</th><th>Phones</th><th>Delivered</th></tr>
+      ${d.history.map(h => `<tr><td>${when(h.createdAt)}</td><td>${esc(AUD[h.audience] || h.audience)}</td><td><b>${esc(h.title)}</b></td><td class="wrap">${esc(h.body)}</td><td>${h.tokens}</td><td>${h.sent}${h.failed ? ` <small>(${h.failed} failed)</small>` : ''}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No announcements sent yet</td></tr>';
+  }
+
   const rideRows = rides => rides.length ? `
     <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th></tr>
     ${rides.map(r => `<tr>
@@ -412,6 +445,8 @@
       } else if (view === 'fares') {
         const [r, cfg] = await Promise.all([api('/admin/ride-payments?status=' + $('fareStatus').value), api('/admin/payments/config')]);
         renderFares(r, cfg);
+      } else if (view === 'push') {
+        renderPush(await api('/admin/push'));
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
         $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);

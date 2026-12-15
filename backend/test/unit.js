@@ -97,5 +97,54 @@ t('csv: quotes commas/quotes/newlines and guards formulas', () => {
   assert.strictEqual(csv, 'A,B,C,D\r\n"x,y","say ""hi""",\'=HYPERLINK(1),-5\r\n');
 });
 
-console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
-process.exit(fails ? 1 : 0);
+// ---- Push notifications (v2.2 Phase 3) ----
+const push = require('../src/push');
+t('push: only Expo push tokens are accepted', () => {
+  assert.ok(push.isToken('ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]')); assert.ok(push.isToken('ExpoPushToken[abc-DEF_123456]'));
+  assert.ok(!push.isToken('fcm:abc')); assert.ok(!push.isToken('ExponentPushToken[]')); assert.ok(!push.isToken('ExponentPushToken[a b c d e f g h]')); assert.ok(!push.isToken(null));
+});
+t('push: messages use each phone\'s language, channel and high priority', () => {
+  const m = push.buildMessages([{ token: 'T1', lang: 'en' }, { token: 'T2', lang: 'ur' }], 'rideArriving', { captain: 'Ali', plate: 'GLT-1' }, { rideId: 'r1' });
+  assert.strictEqual(m.length, 2); assert.strictEqual(m[0].to, 'T1'); assert.strictEqual(m[0].channelId, 'rides'); assert.strictEqual(m[0].priority, 'high');
+  assert.ok(/arrived/i.test(m[0].title) && /pohanch/i.test(m[1].title)); assert.ok(m[1].body.includes('GLT-1'));
+  assert.deepStrictEqual(m[0].data, { kind: 'rideArriving', rideId: 'r1' });
+});
+t('push: every alert kind has English + Roman Urdu text', () => {
+  const p = { fare: 500, pickup: 'A', drop: 'B', captain: 'C', vehicle: 'White Corolla', plate: 'P', amount: 300, method: 'JazzCash', tid: 'X1', reason: 'wrong TID', owed: 100, daysLeft: 2, offset: 0 };
+  for (const k of Object.keys(push.TEMPLATES)) { const x = push.TEMPLATES[k](p); assert.ok(x.en[0] && x.en[1] && x.ur[0] && x.ur[1] && x.channel, k); assert.ok(!/undefined|NaN/.test(x.en.join(' ') + x.ur.join(' ')), k); }
+});
+t('push: broadcast text is passed through unchanged on the news channel', () => {
+  const [m] = push.buildMessages([{ token: 'T', lang: 'ur' }], 'custom', { title: 'Eid Mubarak', body: 'Hello' });
+  assert.strictEqual(m.title, 'Eid Mubarak'); assert.strictEqual(m.body, 'Hello'); assert.strictEqual(m.channelId, 'news');
+});
+
+(async () => {
+  const at = async (m, fn) => { try { await fn(); ok(true, m); } catch (e) { ok(false, m + ' -> ' + e.message); } };
+  const realFetch = global.fetch;
+  await at('push: deliver() sends 100 per request and collects DeviceNotRegistered tokens', async () => {
+    const calls = [];
+    global.fetch = async (url, o) => { const b = JSON.parse(o.body); calls.push(b.length);
+      return { ok: true, json: async () => ({ data: b.map(x => (x.to === 'dead' ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok', id: 'id' })) }) }; };
+    const msgs = Array.from({ length: 230 }, (_, i) => ({ to: i === 5 ? 'dead' : 'T' + i, title: 't', body: 'b' }));
+    const r = await push.deliver(msgs);
+    assert.deepStrictEqual(calls, [100, 100, 30]); assert.strictEqual(r.sent, 229); assert.strictEqual(r.failed, 1); assert.deepStrictEqual(r.invalid, ['dead']);
+  });
+  await at('push: deliver() never throws when Expo is down', async () => {
+    global.fetch = async () => { throw new Error('ECONNREFUSED'); };
+    const r = await push.deliver([{ to: 'T', title: 't', body: 'b' }]);
+    assert.strictEqual(r.sent, 0); assert.strictEqual(r.failed, 1);
+  });
+  await at('push: safe() waits at most the limit and swallows errors', async () => {
+    const t0 = Date.now(); await push.safe(new Promise(() => {}), 50); assert.ok(Date.now() - t0 < 500);
+    await push.safe(() => { throw new Error('boom'); }); await push.safe(Promise.reject(new Error('x')));
+  });
+  await at('push: PUSH_ENABLED=false sends nothing', async () => {
+    process.env.PUSH_ENABLED = 'false';
+    global.fetch = async () => { throw new Error('should not be called'); };
+    const r = await push.toUsers(['u1'], 'customer', 'rideCompleted', { fare: 1 });
+    assert.strictEqual(r.tokens, 0); delete process.env.PUSH_ENABLED;
+  });
+  global.fetch = realFetch;
+  console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
+  process.exit(fails ? 1 : 0);
+})();
