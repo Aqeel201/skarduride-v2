@@ -11,7 +11,8 @@ export type LiveKind =
   | 'captainCurrent'  // captain: driving a ride right now
   | 'captainOnline'   // captain: online, waiting for requests
   | 'captainOffline'  // captain: offline
-  | 'list';           // history, earnings, commission, profile
+  | 'list'            // history, earnings, commission, profile
+  | 'nearby';         // rider home map: nearby captains (only while the Ride tab is on screen)
 
 export type LiveState = { appActive: boolean; focused: boolean };
 
@@ -21,6 +22,7 @@ export const LIVE_MS = {
   captainCurrent: 2500, captainCurrentHidden: 6000,
   captainOnline: 3000, captainOnlineHidden: 8000,
   list: 30000,
+  nearby: 15000,
 } as const;
 
 /** Poll interval in ms, or null = don't poll (still refetches on focus / foreground / invalidation). */
@@ -32,6 +34,7 @@ export function pollInterval(kind: LiveKind, s: LiveState): number | null {
     case 'captainOnline': return s.focused ? LIVE_MS.captainOnline : LIVE_MS.captainOnlineHidden;
     case 'rideIdle': return s.focused ? LIVE_MS.rideIdle : null;
     case 'list': return s.focused ? LIVE_MS.list : null;
+    case 'nearby': return s.focused ? LIVE_MS.nearby : null;
     case 'captainOffline': return null;
   }
 }

@@ -14,6 +14,8 @@ const UserSchema = new Schema({
   online: { type: Boolean, default: false },
   location: { lat: Number, lng: Number },
   lastSeen: Date,
+  // v2.3 P3: live GPS extras for the moving car on the rider's map (src/tracking.js).
+  live: { heading: Number, speed: Number, accuracy: Number, at: Date },
   rating: { type: Number, default: 5 },
   ratingCount: { type: Number, default: 0 },
   blocked: { type: Boolean, default: false },

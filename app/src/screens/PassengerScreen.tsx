@@ -7,9 +7,11 @@ import PlacePicker from '../components/PlacePicker';
 import { API_URL } from '../config';
 import { mediaUri } from '../media/mediaUtils';
 import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
-import { Button, Card, Chip, Row, Stars } from '../components/ui';
+import { Button, Card, Chip, LocateIcon, Row, Stars } from '../components/ui';
 import { useT } from '../i18n/LanguageContext';
-import MapView, { type MapHandle } from '../map/MapView';
+import MapView, { type MapHandle, type NearbyCar } from '../map/MapView';
+import { useTrackedRoute } from '../map/useTrackedRoute';
+import { SKARDU_CENTER } from '../config';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { Estimate, LatLng, PaymentMethod, PaymentOption, Place, Ride, VehicleType } from '../types';
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
@@ -26,7 +28,7 @@ export default function PassengerScreen() {
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapHandle>(null);
   const { t } = useT();
-  const { location, locate } = useMyLocation();
+  const { location, accuracy, locate } = useMyLocation();
 
   const [pickup, setPickup] = useState<Place | null>(null);
   const [drop, setDrop] = useState<Place | null>(null);
@@ -41,6 +43,7 @@ export default function PassengerScreen() {
   const [busy, setBusy] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [rideRoute, setRideRoute] = useState<[number, number][] | null>(null);
+  const [sheetH, setSheetH] = useState(360); // the map keeps pins, car and route above the bottom sheet
   const payMethods = usePaymentMethods();
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   // If a method gets switched off on the server, fall back to cash.
@@ -98,6 +101,22 @@ export default function PassengerScreen() {
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
   }, [t]);
   useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
+
+  // v2.3 P3: nearby captains on the home map (anonymous, approximate; every 15 s while this tab is on screen).
+  const [nearby, setNearby] = useState<{ cars: NearbyCar[]; nearestEtaMin: number | null } | null>(null);
+  const nearAt = pickup ?? location ?? SKARDU_CENTER;
+  const nearType = pickup && drop ? vehicle : undefined;
+  const loadNearby = useCallback(() => api.nearbyCaptains(nearAt, nearType).then(setNearby).catch(() => {}),
+    [nearAt.lat, nearAt.lng, nearType]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLive(loadNearby, { kind: 'nearby', enabled: !ride && !finished });
+  useEffect(() => { if (ride || finished) setNearby(null); }, [ride, finished]);
+
+  // v2.3 P3: live captain car. Route + ETA follow the car: to the pickup, then (on trip) to the drop-off.
+  const live = ride && (ride.status === 'accepted' || ride.status === 'arriving' || ride.status === 'ontrip') ? ride : null;
+  const carPos = live?.captain?.location ?? null;
+  const legTarget = live ? (live.status === 'ontrip' ? live.drop : live.pickup) : null;
+  const tracked = useTrackedRoute(carPos, legTarget, live && carPos ? `${live.id}:${live.status === 'ontrip' ? 'drop' : 'pickup'}` : null);
+  const trackStale = !!live?.tracking?.stale;
 
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
 
@@ -159,7 +178,11 @@ export default function PassengerScreen() {
   const shown = ride ?? finished;
   const mapPickup = shown ? shown.pickup : pickup;
   const mapDrop = shown ? shown.drop : drop;
-  const mapRoute = shown ? rideRoute : route?.coordinates ?? null;
+  // Searching / finished: the whole trip. Captain on the way: only the road from the car to the pickup (like Careem).
+  const mapRoute = live && carPos ? (tracked.route?.coordinates ?? (live.status === 'ontrip' ? rideRoute : null)) : shown ? rideRoute : route?.coordinates ?? null;
+  const etaLabel = !live || tracked.etaMin == null ? null
+    : live.status === 'arriving' || (live.status === 'accepted' && tracked.etaMin === 0) ? t('trk.here')
+    : `${t('trk.min', { n: tracked.etaMin })}<small>${km(tracked.remainingKm ?? 0)}</small>`;
   const swap = () => { setPickup(drop); setDrop(pickup); };
 
   return (
@@ -167,12 +190,19 @@ export default function PassengerScreen() {
       <MapView
         ref={mapRef}
         pickup={mapPickup}
-        drop={mapDrop}
         route={mapRoute}
         me={location}
-        captain={ride?.captain?.location ?? null}
-        captainIcon={VEHICLES[ride?.vehicleType ?? 'car'].icon}
-        padding={{ top: insets.top + 150, bottom: 380, left: 40, right: 40 }}
+        meAccuracy={accuracy}
+        captain={carPos}
+        captainHeading={live?.captain?.heading ?? null}
+        vehicleType={ride?.vehicleType ?? 'car'}
+        trackRoute={!!(live && carPos)}
+        drop={live && live.status !== 'ontrip' ? null : mapDrop}
+        nearby={!shown ? nearby?.cars ?? null : null}
+        etaLabel={etaLabel}
+        etaTarget={live ? (live.status === 'ontrip' ? 'drop' : 'pickup') : null}
+        attribTop={shown ? insets.top + 8 : insets.top + 128}
+        padding={{ top: insets.top + (shown ? 70 : 150), bottom: Math.min(sheetH + 24, 620), left: 50, right: 50 }}
         onTap={onMapTap}
       />
 
@@ -194,6 +224,16 @@ export default function PassengerScreen() {
         </View>
       )}
 
+      {!shown && !mapPick && nearby ? (
+        <View style={[styles.nearChip, { top: insets.top + 150 }]} pointerEvents="none" testID="nearby-chip">
+          <Text style={styles.nearText}>
+            {nearby.cars.length === 0 ? t('trk.noneNearby')
+              : nearby.cars.length === 1 ? `${VEHICLES[nearType ?? 'car'].icon} ${t('trk.nearbyOne', { min: nearby.nearestEtaMin ?? 1 })}`
+              : `${VEHICLES[nearType ?? 'car'].icon} ${t('trk.nearby', { n: nearby.cars.length, min: nearby.nearestEtaMin ?? 1 })}`}
+          </Text>
+        </View>
+      ) : null}
+
       {mapPick && (
         <View style={[styles.banner, { top: insets.top + 10 }]}>
           <Text style={styles.bannerText}>{t('p.tapMap', { point: mapPick === 'pickup' ? t('p.pickupPoint') : t('p.dropPoint') })}</Text>
@@ -201,13 +241,13 @@ export default function PassengerScreen() {
         </View>
       )}
 
-      <Pressable style={[styles.recenter, { bottom: (shown || (pickup && drop) ? 360 : 150) + insets.bottom }]} onPress={() => mapRef.current?.recenter()}>
-        <Text style={{ fontSize: 20 }}>◎</Text>
+      <Pressable style={[styles.recenter, { bottom: (mapPick ? 30 : sheetH + 12) + insets.bottom }]} onPress={() => mapRef.current?.recenter()} accessibilityLabel={t('map.recenter')} testID="recenter">
+        <LocateIcon color={colors.primary} active />
       </Pressable>
 
       {/* Bottom sheet */}
       {!mapPick && (
-        <View style={[styles.sheet, { paddingBottom: 12 }]}>
+        <View style={[styles.sheet, { paddingBottom: 12 }]} onLayout={e => setSheetH(Math.round(e.nativeEvent.layout.height))}>
           <View style={styles.handle} />
           {finished ? (
             <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="rating-scroll">
@@ -216,7 +256,7 @@ export default function PassengerScreen() {
           ) : ride ? (
             // v2.3: captain details + actions scroll (was fixed and got cut off on small screens / with the payment box).
             <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="active-ride-scroll">
-              <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
+              <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} eta={live ? { min: tracked.etaMin, km: tracked.remainingKm, stale: trackStale } : null} />
             </ScrollView>
           ) : pickup && drop ? (
             <ScrollView showsVerticalScrollIndicator={false}>
@@ -282,11 +322,17 @@ export default function PassengerScreen() {
   );
 }
 
-function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void }) {
+type Eta = { min: number | null; km: number | null; stale: boolean } | null;
+function ActiveRidePanel({ ride, methods, onRide, onCancel, eta }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void; eta?: Eta }) {
   const styles = useStyles();
   const { t } = useT();
   const s = statusText(ride.status, t);
   const c = ride.captain;
+  // Live ETA line (v2.3 P3): updates with every captain position.
+  const etaLine = !eta || eta.min == null || eta.km == null ? null
+    : ride.status === 'arriving' || (ride.status === 'accepted' && eta.min === 0) ? t('trk.atPickup')
+    : ride.status === 'ontrip' ? t('trk.toDrop', { place: ride.drop.name, min: t('trk.min', { n: eta.min }), km: km(eta.km) })
+    : t('trk.toPickup', { min: t('trk.min', { n: eta.min }), km: km(eta.km) });
   return (
     <View>
       <Row style={{ gap: 10, marginBottom: 4 }}>
@@ -294,6 +340,12 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
         <Text style={styles.h2}>{s.title}</Text>
       </Row>
       <Text style={styles.meta}>{s.sub}</Text>
+      {etaLine ? (
+        <View style={styles.etaBox} testID="live-eta">
+          <Text style={styles.etaText} numberOfLines={2}>{etaLine}</Text>
+          {eta?.stale ? <Text style={styles.etaStale}>{t('trk.lastSeen')}</Text> : null}
+        </View>
+      ) : null}
 
       {c ? (
         <Card style={styles.captain}>
@@ -379,6 +431,11 @@ const useStyles = makeStyles((colors, shadow) => ({
   quickText: { fontWeight: '700', color: colors.text },
   pulse: { width: 12, height: 12, borderRadius: 6 },
   captain: { marginTop: 14, padding: 14 },
+  etaBox: { marginTop: 10, backgroundColor: colors.primarySoft, borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 12 },
+  etaText: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+  etaStale: { color: colors.muted, fontSize: 12, marginTop: 2 },
+  nearChip: { position: 'absolute', alignSelf: 'center', backgroundColor: colors.card, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14, ...shadow },
+  nearText: { color: colors.text, fontWeight: '700', fontSize: 13 },
   vehThumb: { width: 64, height: 48, borderRadius: 8, backgroundColor: colors.segment },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
   capRating: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 1 },

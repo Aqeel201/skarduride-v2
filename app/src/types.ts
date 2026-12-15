@@ -50,7 +50,7 @@ export type AppVersion = {
   latestVersion: string; versionCode: number; apkUrl: string; releaseUrl?: string;
   notes: string[]; notesUr?: string[]; minSupportedVersionCode?: number;
 };
-export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; ratingCount?: number; location?: LatLng; avatarUrl?: string; vehiclePhotoUrl?: string };
+export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; ratingCount?: number; location?: LatLng; heading?: number; locationAt?: string; avatarUrl?: string; vehiclePhotoUrl?: string };
 export type PaymentMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'safepay';
 export type RidePaymentInfo = { method: PaymentMethod; status: 'unpaid' | 'pending' | 'paid' | 'failed'; collectedBy?: 'captain' | 'skarduride'; paidAt?: string };
 export type PaymentOption = {
@@ -66,6 +66,8 @@ export type Ride = {
   distanceKm: number; durationMin: number; fare: number; rating?: number; cancelledBy?: string;
   payment?: RidePaymentInfo; commission?: number; captainShare?: number;
   createdAt: string; captain: Captain | null;
+  /** v2.3 P3: live distance / ETA from the server (straight line x road factor); apps refine it with the route. */
+  tracking?: { target: 'pickup' | 'drop'; distanceKm: number; etaMin: number | null; heading?: number; updatedAt?: string; stale: boolean };
   passenger: { id: string; name: string; phone: string; rating: number; avatarUrl?: string } | null;
 };
 export type RideRequest = {

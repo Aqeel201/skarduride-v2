@@ -12,7 +12,7 @@ test('active ride polls every 2.5 s on screen, slower on another tab', () => {
   assert.equal(pollInterval('captainOnline', on), 3000);
 });
 test('nothing polls while the app is in the background', () => {
-  for (const k of ['rideActive', 'rideIdle', 'captainCurrent', 'captainOnline', 'captainOffline', 'list'] as const) assert.equal(pollInterval(k, bg), null, k);
+  for (const k of ['rideActive', 'rideIdle', 'captainCurrent', 'captainOnline', 'captainOffline', 'list', 'nearby'] as const) assert.equal(pollInterval(k, bg), null, k);
 });
 test('idle lists poll lightly and only while visible; offline captain never polls', () => {
   assert.equal(pollInterval('list', on), 30000);
@@ -49,4 +49,10 @@ test('optimistic: shows the change at once and rolls back on error', async () =>
   v = 'accepted';
   await assert.rejects(optimistic(v, 'arriving', x => { v = x; }, async () => { assert.equal(v, 'arriving'); throw new Error('net'); }));
   assert.equal(v, 'accepted');
+});
+
+test('nearby cars on the rider map: every 15 s, only while the Ride tab is on screen', () => {
+  assert.equal(pollInterval('nearby', on), 15000);
+  assert.equal(pollInterval('nearby', hidden), null);
+  assert.equal(pollInterval('nearby', bg), null);
 });

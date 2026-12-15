@@ -25,6 +25,7 @@ const push = require('./push');
 const media = require('./media');
 const mediaRoutes = require('./routes/media');
 const PushToken = require('./models/PushToken');
+const tracking = require('./tracking');
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -101,9 +102,18 @@ function publicUser(u) {
     emergencyContact: ec.phone ? { name: ec.name || '', phone: ec.phone } : undefined,
   };
 }
-function captainCard(u) {
+const LIVE_STATES = ['accepted', 'arriving', 'ontrip'];
+// v2.3 P3: the captain's position is shared with the rider only while the ride is live (it used to be in every
+// history row too). heading / locationAt are new fields; older apps only read `location` on the live ride.
+function captainCard(u, live = true) {
   if (!u) return null;
-  return { id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: rating1(u), ratingCount: u.ratingCount || 0, location: u.location, avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u) };
+  return {
+    id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: rating1(u), ratingCount: u.ratingCount || 0,
+    location: live ? u.location : undefined,
+    heading: live && u.live && u.live.heading != null ? u.live.heading : undefined,
+    locationAt: live && u.live && u.live.at ? u.live.at : undefined,
+    avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
+  };
 }
 async function rideView(r) {
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
@@ -113,7 +123,8 @@ async function rideView(r) {
     cancelledBy: r.cancelledBy, createdAt: r.createdAt, times: r.times,
     payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
-    captain: captainCard(r.captain),
+    captain: captainCard(r.captain, LIVE_STATES.includes(r.status)),
+    tracking: LIVE_STATES.includes(r.status) ? tracking.tracking(r, r.captain) : undefined, // v2.3 P3: live distance / ETA to pickup or drop
     passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
   };
 }
@@ -361,6 +372,20 @@ async function alertCaptains(ride, exclude = []) {
   const near = push.pickCaptains(caps, ride, { radiusKm: SEARCH_RADIUS_KM, distKm: haversineKm, exclude });
   return push.toUsers(near, 'captain', 'rideRequest', { fare: ride.fare, pickup: ride.pickup.name, drop: ride.drop.name }, { rideId: String(ride._id) });
 }
+// v2.3 P3: approximate online captains for the rider's home map. Anonymous (no id / name / plate), snapped to a
+// ~150 m grid, max 10, only captains seen in the last 2 min and not on a ride. Cached 10 s per user.
+app.get('/api/captains/nearby', requireUser, wrap(async (req, res) => {
+  const at = tracking.cleanFix(req.query);
+  if (!at) return res.status(400).json({ error: 'lat and lng required' });
+  const type = ['bike', 'car', 'mini'].includes(req.query.type) ? req.query.type : undefined;
+  const since = new Date(Date.now() - tracking.NEARBY.freshMs);
+  const caps = await User.find({ isCaptain: true, online: true, blocked: { $ne: true }, deletedAt: null, 'kyc.status': 'approved',
+    lastSeen: { $gte: since }, _id: { $ne: req.user._id }, 'location.lat': { $ne: null } }).select('location live vehicle lastSeen').limit(300).lean();
+  const busy = new Set((await Ride.distinct('captain', { status: { $in: LIVE_STATES }, captain: { $in: caps.map(c => c._id) } })).map(String));
+  const out = tracking.nearbyCars(caps.filter(c => !busy.has(String(c._id))), at, { type });
+  res.set('Cache-Control', 'private, max-age=10');
+  res.json(out);
+}));
 const vehicleLine = v => (v ? [v.color, v.model].filter(Boolean).join(' ') + (v.plate ? ` · ${v.plate}` : '') : '');
 app.get('/api/rides/active', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: -1 });
@@ -456,13 +481,20 @@ app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) =>
   u.lastSeen = new Date(); await u.save();
   res.json({ user: publicUser(u) });
 }));
+// Body: { location: { lat, lng, heading?, speed?, accuracy? } } (v2.1.5 / v2.2 apps send only lat / lng).
 app.post('/api/captain/location', requireUser, requireCaptain, wrap(async (req, res) => {
   if (!validPlace(req.body.location)) return res.status(400).json({ error: 'bad location' });
-  req.user.location = { lat: req.body.location.lat, lng: req.body.location.lng }; req.user.lastSeen = new Date();
-  await req.user.save(); res.json({ ok: true });
+  const fix = tracking.cleanFix(req.body.location);
+  if (!fix) return res.status(400).json({ error: 'bad location' });
+  const heading = tracking.applyFix(req.user, fix); req.user.lastSeen = new Date();
+  await req.user.save(); res.json({ ok: true, heading });
 }));
+// v2.3 P3: the Captain app piggybacks its GPS fix on this poll (?lat=&lng=&hd=&sp=&acc=), so live tracking costs
+// no extra request: it already runs every 2.5 s on a ride. Without the query nothing changes for older apps.
 app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, res) => {
   const u = req.user;
+  const fix = req.query.lat != null ? tracking.cleanFix(req.query) : null;
+  if (fix) tracking.applyFix(u, fix);
   u.lastSeen = new Date(); await u.save();
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (current) return res.json({ current: await rideView(current), requests: [] });

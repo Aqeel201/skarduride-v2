@@ -2,8 +2,9 @@ import { NOMINATIM_URL, OSRM_URL } from '../config';
 import { SKARDU_PLACES } from '../data/skarduPlaces';
 import { translate } from '../i18n/LanguageContext';
 import type { LatLng, Place } from '../types';
+import { rankPlaces, SearchCache } from './placeSearch';
 
-const UA = { 'User-Agent': 'SkarduRide/2.0 (Android app)', 'Accept-Language': 'en' };
+const UA = { 'User-Agent': 'SkarduRide/2.3 (Android app; https://skarduride.app)', 'Accept-Language': 'en' };
 
 export type Route = { coordinates: [number, number][]; distanceKm: number; durationMin: number };
 
@@ -28,19 +29,26 @@ export function searchLocal(q: string): Place[] {
   return SKARDU_PLACES.filter(p => norm(`${p.name} ${p.area ?? ''}`).includes(n));
 }
 
-// Nominatim fallback, limited to the Baltistan area.
+// Nominatim fallback, limited to the Baltistan area. v2.3: cached (usage policy), nearest-to-Skardu first,
+// places already in the local list dropped. Failed lookups are not cached.
+const searchCache = new SearchCache<Place[]>(60);
+const reverseCache = new SearchCache<string>(120, 24 * 3600 * 1000);
 export async function searchOnline(q: string): Promise<Place[]> {
   if (q.trim().length < 3) return [];
+  const hit = searchCache.get(q);
+  if (hit) return hit;
   try {
-    const url = `${NOMINATIM_URL}/search?format=json&limit=8&countrycodes=pk&viewbox=75.0,35.7,76.6,34.8&bounded=1&q=${encodeURIComponent(q)}`;
+    const url = `${NOMINATIM_URL}/search?format=json&limit=10&countrycodes=pk&viewbox=75.0,35.7,76.6,34.8&bounded=1&q=${encodeURIComponent(q)}`;
     const res = await fetch(url, { headers: UA });
     const list: any[] = await res.json();
-    return list.map(x => ({
+    const out = rankPlaces(list.map(x => ({
       name: String(x.name || x.display_name.split(',')[0]),
       area: x.display_name.split(',').slice(1, 3).join(',').trim(),
       lat: parseFloat(x.lat),
       lng: parseFloat(x.lon),
-    }));
+    })), searchLocal(q)).slice(0, 8);
+    searchCache.set(q, out);
+    return out;
   } catch {
     return [];
   }
@@ -49,12 +57,17 @@ export async function searchOnline(q: string): Promise<Place[]> {
 export async function reverseGeocode(p: LatLng): Promise<string> {
   const near = nearestKnown(p, 0.25);
   if (near) return near.name;
+  const ck = `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`; // ~11 m: tapping the same spot twice asks once
+  const hit = reverseCache.get(ck);
+  if (hit) return hit;
   try {
     const res = await fetch(`${NOMINATIM_URL}/reverse?format=json&zoom=17&lat=${p.lat}&lon=${p.lng}`, { headers: UA });
     const j = await res.json();
     const a = j?.address || {};
     const parts = [a.road || a.neighbourhood || a.hamlet || a.village || a.suburb, a.town || a.city || a.county].filter(Boolean);
-    return parts.length ? parts.join(', ') : translate('common.pinned');
+    if (!parts.length) return translate('common.pinned');
+    reverseCache.set(ck, parts.join(', '));
+    return parts.join(', ');
   } catch {
     return translate('common.pinned');
   }

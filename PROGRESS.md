@@ -229,3 +229,63 @@ for (const step of compressionSteps('avatar')) {
   if (base64Bytes(out.base64!) <= 150 * 1024) return out;
 }
 ```
+
+## ✅ Phase 3 mukammal: premium free map + live moving captain car
+
+Google Maps ka billing Pakistani card se fail hua tha (Dec 2026), is liye **sirf free, bina key / account** wala map. Koi naya account ya kharcha nahi.
+
+- **Map ka naya look (dono apps):** OpenFreeMap **"Liberty"** vector style (OpenStreetMap data, 3D buildings, POIs, road labels) — load hote waqt app khud rang badalti hai (`app/src/map/palette.ts`): light = Google Maps / Careem jaisa (halki grey zameen, neela pani, hare park, safed galiyan, peeli main roads); **dark = asli night map** (pehle wala OpenFreeMap "dark" flat tha, POIs bhi nahi the — ab dono theme mein wohi labels / POIs / 3D buildings).
+- **Markers:** pickup = hara pin (gol nishan), drop = laal pin (chaukor), dono par safed border + saya; **ETA bubble** pin ke upar ("4 min · 2.6 km", captain pohanch jaye to "Here"). Gaari ka **top-down SVG car** (car = safed, mini = peeli, bike = motorbike), map ke sath ghoomti hai. Meri location = neela dot + pulse + **accuracy circle** (15 m se zyada ho to). Route = gol kinaron wali line + gehri casing. Recenter button ab drawn crosshair (har phone par aik jaisa).
+- **Live captain tracking (rider):** captain ki gaari har update ke darmiyan **smoothly chalti hai** (poll gap jitna, 0.6–4 s), heading ke hisaab se **mudti hai** (350°→10° = 20° ka chhota mod), 3 km se lamba jump ho to seedha jump (shehar ke upar urti nahi). Captain aa raha ho to sirf **gaari → pickup** ka rasta (Careem jaisa), trip par **gaari → drop**; rasta **gaari ke neeche se chhota hota jata hai**. ETA + distance har update par sheet mein ("Captain is 4 min away · 2.6 km", "Reaching Skardu Airport in 13 min · 9.6 km") aur pin ke bubble mein. Location 1 minute se purani = "Live location paused" note.
+- **Re-route:** OSRM rasta aik dafa, phir sirf jab gaari line se 120 m door ho, zyada se zyada har 20 s (free OSRM server par bojh nahi). ETA = baqi road distance ÷ route ki average speed (12–45 km/h ke andar).
+- **Captain app — location bhejna:** ride par GPS har ~2 s / 4 m (`watchPositionAsync`, BestForNavigation), online par har ~10 s / 25 m. Position **requests poll ke sath hi jati hai** (`GET /captain/requests?lat=&lng=&hd=&sp=&acc=`) — ride par poll pehle se 2.5 s hai, is liye **koi extra request nahi** (Vercel free tier). Purana 20 s wala `POST /captain/location` hata diya (endpoint purani apps ke liye baqi). Ride ke dauran **screen on (expo-keep-awake)** taa ke app foreground mein rahe; background location nahi (permission / Play review ka jhanjhat, aur pehle supported nahi tha).
+- **Captain navigation view:** ride par map bara (54%), **heading-up, 3D tilt, gaari neeche ki taraf** aur aage ka rasta; "To pickup · 1 min / 0.4 km · Yadgar Chowk" card + **Google Maps** button (Android par seedha turn-by-turn: `google.navigation:q=…&mode=d`, bike = two-wheeler `mode=l`; na khule to web link). Map ko haath se hilao to follow ruk jata hai, recenter = dobara follow. Card wala "Navigate" button bhi ab yahi karta hai.
+- **Nearby captains (rider home map):** chhoti gaariyan + chip "🚗 6 captains nearby · ~2 min". Har 15 s, **sirf jab Ride tab screen par ho**, ride ke dauran band. Privacy: koi id / naam / plate nahi, position **~150 m grid par round**, heading 45° tak round, sirf 2 min ke andar dekhe gaye, ride par busy captain nahi, max 10, apni gaari khud ko nahi. Response 10 s cache.
+- **Places search:** local Skardu list pehle (waise hi). Nominatim results ab **cache** (30 min, 60 queries; reverse-geocode 24 h, ~11 m grid), **Skardu se qareeb pehle**, local list wale duplicate hata diye; debounce 600 ms waise hi (Nominatim policy: 1 req/s, asli User-Agent). Photon (komoot) is sandbox se reachable nahi tha — test na ho saka, is liye nahi lagaya.
+- **Map credit** ("OpenFreeMap © OpenMapTiles Data from OpenStreetMap") ab hamesha nazar aata hai (top cards ke neeche), link phone ke browser mein khulta hai (map ke andar nahi).
+- **Privacy fix (backend):** captain ki live location pehle **har ride history row** mein jati thi; ab sirf live ride (accepted / arriving / ontrip) par.
+
+**Backend (backward compatible):** naya `src/tracking.js` (pure: `cleanFix`, `applyFix` — phone heading na de to movement se heading, 5 m se kam jitter ignore, khade hon to purani heading; `tracking()` ETA block; `nearbyCars()`), `User.live { heading, speed, accuracy, at }`, ride par naya `tracking { target, distanceKm, etaMin, heading, updatedAt, stale }` + captain card mein `heading`, `locationAt`. Naya `GET /api/captains/nearby`. Purani apps (v2.1.5 / v2.2): `POST /captain/location { location: { lat, lng } }` waise hi, poll bina query ke waise hi.
+
+**Satellite / terrain:** nahi lagaya. Esri imagery ki shart account / attribution wali hai aur production app ke liye saaf free nahi; EOX Sentinel-2 sirf 10 m (shehar ke zoom par dhundla) aur CC-BY-NC; OpenTopoMap heavy app use ke liye nahi. Koi "genuinely free, no key, saaf terms" source nahi mila → toggle nahi.
+
+**Naya dependency:** `expo-keep-awake` (Expo SDK ka hissa, `expo` ke andar pehle se tha, ab app mein seedha) → **native change, P6 mein APK dobara build hoga** (waise bhi hona tha).
+
+**Tests:** backend unit **50** ✅ (+6 tracking) · end-to-end **278** ✅ (+24 `test/v23p3.js`: poll / POST location, heading, ETA, at pickup = 0, trip leg, nearby anonymous / approximate / type filter / busy + own car hidden, bad input, legacy body, history privacy) · app tests **23** ✅ (+10 `test/track.test.ts`: snap-to-route, shrink, map-page JS == app math, ETA clamp, re-route throttle, glide, search rank + cache; +1 nearby poll) · push config ✅ · typecheck ✅.
+
+**Previews (pehli dafa asli map ke sath):** `phase3-rider-home-{light-en,dark-ur}`, `phase3-live-1..3` (aik hi khuli screen, captain API se aage barhta hai, gaari chalti / rasta chhota / ETA 4→2→1 min), `phase3-rider-approach-dark-ur`, `phase3-rider-ontrip-light`, `phase3-captain-nav-{light,dark}`, `phase3-captain-nav-drop-light-ur`, `phase3-search-light`, `phase3-map-style-{light,dark}` (bazaar, 3D tilt) + **`phase3-overview.png`**. (v2.2 ka purana Phase 3 overview ab `v22-phase3-overview.png`.) Pehle map is liye nahi dikhta tha: preview Chromium sandbox ke proxy se tiles nahi le pata tha (407) — ab tool (`/workspace/work/v23p3/netproxy.py`) har bahar ki request Python se la kar page ko deta hai.
+
+### 📘 Seekho: Map style ko khud rangna
+- **File:** `app/src/map/mapHtml.ts` (`themeStyle`), `app/src/map/palette.ts`
+- **Concept:** vector map = data (sarkein, pani) + style JSON (har layer ka rang). Style JSON fetch karo, layers par chalo, rang badlo, phir map ko do. Aik hi data se light aur dark dono.
+```js
+fetch(STYLE_URL).then(r => r.json()).then(s => {
+  s.layers.forEach(l => { if (l.id === 'water') l.paint['fill-color'] = PAL.water; });
+  new maplibregl.Map({ container: 'map', style: s });
+});
+```
+
+### 📘 Seekho: Gaari ko smoothly chalana (interpolation)
+- **File:** `mapHtml.ts` (`setCar`, `frame`)
+- **Concept:** server se position har 2.5 s aati hai. Seedha rakh do to gaari "koodti" hai. Is liye purani se nayi position tak har frame (`requestAnimationFrame`) thora thora: `pos = from + (to - from) * t`, `t` 0 se 1 poll gap mein. Mor ke liye chhota zaviya: `((b - a) % 360 + 540) % 360 - 180`.
+```js
+var t = Math.min(1, (performance.now() - car.t0) / car.dur);
+car.pos = { lat: lerp(from.lat, to.lat, t), lng: lerp(from.lng, to.lng, t) };
+marker.setLngLat([car.pos.lng, car.pos.lat]); marker.setRotation(car.hd);
+```
+
+### 📘 Seekho: Route par "snap" karna aur chhota karna
+- **File:** `app/src/map/track.ts` (`progressOnRoute`, `trimRoute`)
+- **Concept:** gaari ki position ko route ke har tukre (segment) par project karo, sab se qareeb wala chuno. Wahan se aage ka hissa = baqi rasta (line chhoti hoti hai), us ki lambai = baqi km → ETA. Wohi math map page ke andar plain JS (`TRACK_JS`) mein bhi hai; test dono ka jawab milata hai.
+```ts
+const t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1); // segment par kahan
+const ahead = [snappedPoint, ...route.slice(index + 1)];
+```
+
+### 📘 Seekho: Location "piggyback" (free tier bachana)
+- **File:** `backend/src/app.js` (`/api/captain/requests`), `app/src/api/client.ts` (`fixQuery`)
+- **Concept:** captain app ride par pehle hi har 2.5 s poll karti hai. Alag location request bhejne ke bajaye position usi poll ke URL mein: `?lat=35.29&lng=75.63&hd=60`. Server user ko waise bhi save karta tha (lastSeen) — location usi save mein. Requests double nahi hotin.
+
+### 📘 Seekho: Privacy-safe nearby gaariyan
+- **File:** `backend/src/tracking.js` (`fuzz`, `nearbyCars`)
+- **Concept:** asli position grid par round: `Math.round(lat / 0.0015) * 0.0015` (~150 m). Id / naam nahi, aik cell mein do gaariyan = aik. Rider ko "qareeb gaariyan hain" ka ehsaas, captain ka ghar / asli jagah nahi.

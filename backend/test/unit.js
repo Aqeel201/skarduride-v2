@@ -221,6 +221,63 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(Math.ceil(media.KINDS.chatDoc.max / media.CHUNK_SIZE) === 4);
     });
   }
+  // ---- v2.3 Phase 3: live tracking (src/tracking.js) ----
+  {
+    const tr = require('../src/tracking');
+    const Y = { lat: 35.2975, lng: 75.6335 }, A = { lat: 35.3355, lng: 75.5361 };
+    t('tracking: bearing north/east/south/west', () => {
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat + 0.01, lng: Y.lng }) - 0) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat, lng: Y.lng + 0.01 }) - 90) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat - 0.01, lng: Y.lng }) - 180) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat, lng: Y.lng - 0.01 }) - 270) < 0.5);
+    });
+    t('tracking: cleanFix accepts POST body and poll query, drops junk extras', () => {
+      assert.deepStrictEqual(tr.cleanFix({ lat: 35.3, lng: 75.6 }), { lat: 35.3, lng: 75.6 });
+      assert.deepStrictEqual(tr.cleanFix({ lat: '35.30001234', lng: '75.6', hd: '370', sp: '8.26', acc: '12.4' }), { lat: 35.300012, lng: 75.6, heading: 10, speed: 8.3, accuracy: 12 });
+      assert.deepStrictEqual(tr.cleanFix({ lat: 35.3, lng: 75.6, heading: -1, speed: -1, accuracy: 'x' }), { lat: 35.3, lng: 75.6 });
+      for (const bad of [null, {}, { lat: 'a', lng: 1 }, { lat: 91, lng: 1 }, { lat: 1, lng: 181 }, { lat: 0, lng: 0 }, { lat: '', lng: '' }]) assert.strictEqual(tr.cleanFix(bad), null);
+    });
+    t('tracking: applyFix derives heading from movement, ignores GPS jitter, keeps last heading when still', () => {
+      const u = { location: { ...Y } };
+      assert.strictEqual(tr.applyFix(u, { lat: Y.lat + 0.001, lng: Y.lng }), 0);           // ~111 m north
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng + 0.00002 }), 0); // 2 m: jitter, keep 0
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng + 0.001 }), 90);
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng, heading: 200 }), 200); // phone heading wins
+      assert.ok(u.live.at instanceof Date && u.location.lng > Y.lng);
+      const fresh = {}; assert.strictEqual(tr.applyFix(fresh, { lat: 35.3, lng: 75.6 }), undefined);
+    });
+    t('tracking: ETA from road distance (min 1 min), 0 when already at pickup', () => {
+      assert.strictEqual(tr.etaMin(0), 1); assert.strictEqual(tr.etaMin(11), 30); assert.strictEqual(tr.etaMin(null), null);
+      const ride = { status: 'accepted', pickup: Y, drop: A };
+      const cap = { location: { lat: Y.lat + 0.01, lng: Y.lng }, live: { heading: 180, at: new Date() } };
+      const x = tr.tracking(ride, cap);
+      assert.strictEqual(x.target, 'pickup'); assert.ok(x.distanceKm > 1.4 && x.distanceKm < 1.6, x.distanceKm); // 1.11 km x 1.35
+      assert.strictEqual(x.etaMin, 4); assert.strictEqual(x.heading, 180); assert.strictEqual(x.stale, false);
+      assert.strictEqual(tr.tracking({ ...ride, status: 'arriving' }, { location: { lat: Y.lat + 0.0005, lng: Y.lng } }).etaMin, 0);
+      const trip = tr.tracking({ ...ride, status: 'ontrip' }, { location: Y, live: { at: new Date(Date.now() - 120000) } });
+      assert.strictEqual(trip.target, 'drop'); assert.strictEqual(trip.stale, true); assert.ok(trip.etaMin > 20);
+      assert.strictEqual(tr.tracking({ ...ride, status: 'completed' }, cap), undefined);
+      assert.strictEqual(tr.tracking(ride, { location: {} }), undefined);
+    });
+    t('tracking: road factor is in line with the OSRM route Yadgar Chowk -> Airport (~12-14 km)', () => {
+      const km = tr.roadKm(Y, A); assert.ok(km > 11 && km < 15, km);
+    });
+    t('tracking: nearby cars are anonymous, snapped to a grid, fresh, in radius, right type, capped, deduped', () => {
+      const now = Date.now(), seen = new Date(now - 5000);
+      const mk = (dLat, extra = {}) => ({ _id: 'x', name: 'Ali', phone: '0300', location: { lat: Y.lat + dLat, lng: Y.lng + 0.00031 }, live: { heading: 100 }, vehicle: { type: 'car', plate: 'GLT-1' }, lastSeen: seen, ...extra });
+      const caps = [mk(0.004), mk(0.002), mk(0.0021), mk(0.01, { vehicle: { type: 'bike' } }), mk(0.02, { lastSeen: new Date(now - 10 * 60000) }), mk(0.2), mk(0.003, { location: null })];
+      const r = tr.nearbyCars(caps, Y, { now });
+      assert.strictEqual(r.cars.length, 3); // stale, far (22 km), no-location dropped; 0.002 & 0.0021 share a cell
+      assert.deepStrictEqual(Object.keys(r.cars[0]).sort(), ['heading', 'lat', 'lng', 'type']);
+      assert.strictEqual(r.cars[0].heading, 90); // rounded to 45 degrees
+      for (const c of r.cars) { const k = c.lat / tr.NEARBY.cell; assert.ok(Math.abs(k - Math.round(k)) < 1e-6); }
+      assert.ok(r.cars[0].lat < r.cars[1].lat); // nearest first
+      assert.strictEqual(tr.nearbyCars(caps, Y, { now, type: 'bike' }).cars.length, 1);
+      assert.strictEqual(tr.nearbyCars(caps, Y, { now, max: 1 }).cars.length, 1);
+      assert.ok(r.nearestEtaMin >= 1);
+      assert.deepStrictEqual(tr.nearbyCars([], Y, { now }), { cars: [], nearestEtaMin: null });
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

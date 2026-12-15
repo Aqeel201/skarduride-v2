@@ -55,6 +55,16 @@ async function uploadMedia(f: { kind: MediaKind; base64: string; contentType: st
   onProgress?.(1); return r.media;
 }
 
+/** ?lat=&lng=&hd=&sp=&acc= for the captain poll (rounded: ~1 m is plenty, keeps URLs short). */
+export function fixQuery(f?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null): string {
+  if (!f || !Number.isFinite(f.lat) || !Number.isFinite(f.lng)) return '';
+  let q = `?lat=${f.lat.toFixed(6)}&lng=${f.lng.toFixed(6)}`;
+  if (f.heading != null && f.heading >= 0) q += `&hd=${Math.round(f.heading)}`;
+  if (f.speed != null && f.speed >= 0) q += `&sp=${f.speed.toFixed(1)}`;
+  if (f.accuracy != null && f.accuracy >= 0) q += `&acc=${Math.round(f.accuracy)}`;
+  return q;
+}
+
 export const api = {
   requestOtp: (phone: string) =>
     request<{ ok: boolean; phone: string; isNewUser: boolean; demo: boolean; demoCode?: string }>('POST', '/auth/request-otp', { phone }),
@@ -105,7 +115,11 @@ export const api = {
 
   setOnline: (online: boolean, location?: LatLng) => request<{ user: User }>('POST', '/captain/status', { online, location }),
   sendLocation: (location: LatLng) => request<{ ok: boolean }>('POST', '/captain/location', { location }),
-  captainRequests: () => request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests'),
+  // v2.3 P3: the GPS fix rides along on the poll (no extra request); older servers ignore the query.
+  captainRequests: (fix?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null) =>
+    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests' + fixQuery(fix)),
+  nearbyCaptains: (p: LatLng, type?: VehicleType) =>
+    request<{ cars: { lat: number; lng: number; heading: number; type: VehicleType }[]; nearestEtaMin: number | null }>('GET', `/captains/nearby?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}${type ? `&type=${type}` : ''}`),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
     request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),
