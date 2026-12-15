@@ -308,6 +308,19 @@ export const en = {
   'sp.successMsg': 'Thank you! Your commission payment is confirmed.',
   'sp.pendingMsg': 'We are confirming your payment. It will show here shortly.',
   'sp.cancelled': 'Payment cancelled. No money was taken.',
+  // v2.2 Phase 3: push notifications
+  'pr.notifications': "Notifications",
+  'pr.notifTitleRider': "Ride and payment alerts",
+  'pr.notifSubRider': "Captain accepted, arriving, trip completed, payment received.",
+  'pr.notifTitleCaptain': "Ride requests and commission alerts",
+  'pr.notifSubCaptain': "New ride requests, rider payments, commission approved, overdue warnings, payouts.",
+  'pr.notif.registered': "✓ On. Alerts arrive even when the app is closed.",
+  'pr.notif.off': "Off. You won't get alerts on this phone.",
+  'pr.notif.denied': "Notifications are blocked for this app in your phone settings.",
+  'pr.notif.unavailable': "On. Push alerts start working after the next update (server setup pending).",
+  'pr.notif.error': "Couldn't connect for alerts right now. We'll try again next time you open the app.",
+  'pr.notif.checking': "Checking…",
+  'pr.notifOpenSettings': "Open phone settings",
   // v2.2: two apps, theme, profile
   'tab.drive': "Drive",
   'tab.earnings': "Earnings",
@@ -396,6 +409,19 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
+  // v2.2 Phase 3: push notifications
+  'pr.notifications': "Notifications / Ittila'at",
+  'pr.notifTitleRider': "Ride aur payment alerts",
+  'pr.notifSubRider': "Captain ne accept kiya, pohanch raha hai, safar mukammal, payment mil gayi.",
+  'pr.notifTitleCaptain': "Ride requests aur commission alerts",
+  'pr.notifSubCaptain': "Nayi ride requests, rider payments, commission approve, overdue warning, payouts.",
+  'pr.notif.registered': "✓ On. App band ho tab bhi alerts aayenge.",
+  'pr.notif.off': "Off. Is phone par alerts nahi aayenge.",
+  'pr.notif.denied': "Phone settings mein is app ki notifications band hain.",
+  'pr.notif.unavailable': "On. Push alerts agli update ke baad chalenge (server setup baqi hai).",
+  'pr.notif.error': "Abhi alerts ke liye connect nahi ho saka. Agli dafa app kholne par dobara koshish hogi.",
+  'pr.notif.checking': "Check ho raha hai…",
+  'pr.notifOpenSettings': "Phone settings kholein",
   // v2.2: two apps, theme, profile
   'tab.drive': "Drive",
   'tab.earnings': "Kamai",

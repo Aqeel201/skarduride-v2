@@ -39,6 +39,9 @@ export const api = {
     request<{ token?: string; user?: User; needProfile?: boolean; email?: string; name?: string }>('POST', '/auth/google', { idToken, ...profile }),
   appVersion: (app: 'customer' | 'captain' = 'customer') => request<AppVersion>('GET', `/app/version${app === 'captain' ? '?app=captain' : ''}`),
   me: () => request<{ user: User }>('GET', '/me'),
+  registerPush: (b: { token: string; app: 'customer' | 'captain'; platform: string; enabled: boolean }) =>
+    request<{ ok: boolean; enabled: boolean }>('POST', '/push/register', b),
+  unregisterPush: (token: string) => request<{ ok: boolean }>('POST', '/push/unregister', { token }),
   updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),
   kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),

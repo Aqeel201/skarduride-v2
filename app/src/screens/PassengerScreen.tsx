@@ -14,6 +14,7 @@ import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
+import { usePush } from '../notifications/usePush';
 
 type Field = 'pickup' | 'drop';
 
@@ -88,6 +89,9 @@ export default function PassengerScreen() {
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
   }, [ride, t]);
   usePolling(poll, POLL_MS, !!ride);
+  // Tapped a push alert (e.g. "Captain arriving"): refresh at once instead of waiting for the next poll.
+  const { lastTap } = usePush();
+  useEffect(() => { if (lastTap) (ride ? poll() : api.activeRide().then(r => r.ride && setRide(r.ride))).catch(() => {}); }, [lastTap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
 

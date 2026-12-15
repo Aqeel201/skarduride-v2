@@ -28,6 +28,13 @@ const VARIANTS = {
   },
 };
 
+// Push notifications: Android needs Firebase. Put the google-services.json from the Firebase console
+// (one Firebase project with BOTH packages added) in app/google-services.json, or point GOOGLE_SERVICES_JSON at it.
+// Expo push tokens also need an EAS project id (free): EAS_PROJECT_ID env or extra.eas.projectId in app.json.
+// Without them the build still works; push registration is skipped (graceful no-op).
+const fs = require('fs');
+const path = require('path');
+
 module.exports = ({ config }) => {
   const key = process.env.APP_VARIANT === 'captain' ? 'captain' : 'customer';
   const v = VARIANTS[key];
@@ -38,6 +45,10 @@ module.exports = ({ config }) => {
     }
     return p;
   });
+  const gsPath = process.env.GOOGLE_SERVICES_JSON || './google-services.json';
+  const hasFirebase = fs.existsSync(path.resolve(__dirname, gsPath));
+  const easProjectId = process.env.EAS_PROJECT_ID || (config.extra && config.extra.eas && config.extra.eas.projectId) || undefined;
+  plugins.push(['expo-notifications', { icon: `${a}/android-icon-monochrome.png`, color: v.iconBg === '#0B1F1A' ? '#F5A524' : v.iconBg, defaultChannel: 'rides' }]);
   return {
     ...config,
     name: v.name,
@@ -51,6 +62,7 @@ module.exports = ({ config }) => {
       ...config.android,
       package: v.package,
       versionCode: v.versionCode,
+      ...(hasFirebase ? { googleServicesFile: gsPath } : {}),
       adaptiveIcon: {
         backgroundColor: v.iconBg,
         foregroundImage: `${a}/android-icon-foreground.png`,
@@ -60,6 +72,6 @@ module.exports = ({ config }) => {
     },
     web: { ...config.web, favicon: `${a}/favicon.png`, name: v.name },
     plugins,
-    extra: { ...config.extra, variant: key },
+    extra: { ...config.extra, variant: key, pushReady: hasFirebase && !!easProjectId, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },
   };
 };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
@@ -8,6 +8,8 @@ import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { Button, Card, Input, Row, SectionTitle, Segmented } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
+import { unregisterPush } from '../notifications/push';
+import { usePush } from '../notifications/usePush';
 import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../theme';
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
@@ -25,6 +27,7 @@ export default function ProfileScreen() {
   const [name, setName] = useState(user?.name ?? '');
   const [saving, setSaving] = useState(false);
   const { state: upd, check } = useUpdateCheck();
+  const push = usePush();
   const [otherAppUrl, setOtherAppUrl] = useState(RELEASES_URL);
   const [trips, setTrips] = useState<number | null>(null);
   // Completed trips on this app's side (rider: rides taken, captain: trips driven).
@@ -47,7 +50,7 @@ export default function ProfileScreen() {
 
   const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
-    { text: t('pr.logout'), style: 'destructive', onPress: async () => { await googleSignOut(); await signOut(); } },
+    { text: t('pr.logout'), style: 'destructive', onPress: async () => { await unregisterPush(); await googleSignOut(); await signOut(); } },
   ]);
 
   const themeLabel: Record<ThemeMode, string> = { system: `📱 ${t('theme.system')}`, light: `☀️ ${t('theme.light')}`, dark: `🌙 ${t('theme.dark')}` };
@@ -110,6 +113,32 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={{ marginTop: 14 }}>
+        <SectionTitle>{t('pr.notifications')}</SectionTitle>
+        <Row style={{ justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowStrong}>{t(IS_CAPTAIN_APP ? 'pr.notifTitleCaptain' : 'pr.notifTitleRider')}</Text>
+            <Text style={styles.hint}>{t(IS_CAPTAIN_APP ? 'pr.notifSubCaptain' : 'pr.notifSubRider')}</Text>
+          </View>
+          <Switch
+            value={push.enabled}
+            onValueChange={v => { push.setEnabled(v); }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={Platform.OS === 'android' ? colors.card : undefined}
+            accessibilityLabel={t('pr.notifications')}
+          />
+        </Row>
+        <Row style={{ marginTop: 10, gap: 8 }}>
+          {push.status === 'checking' ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+          <Text style={[styles.hint, { marginTop: 0, flex: 1 }, push.status === 'registered' && styles.ok, push.status === 'denied' && styles.err]}>
+            {t(`pr.notif.${push.status}` as any)}
+          </Text>
+        </Row>
+        {push.status === 'denied' ? (
+          <Button title={t('pr.notifOpenSettings')} variant="outline" style={{ marginTop: 10, height: 44 }} onPress={() => Linking.openSettings()} />
+        ) : null}
+      </Card>
+
+      <Card style={{ marginTop: 14 }}>
         <SectionTitle>{t('pr.updates')}</SectionTitle>
         <Text style={styles.row}>{t('pr.currentVersion', { v: CURRENT_VERSION })}</Text>
         {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
@@ -166,6 +195,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   promoTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
   promoSub: { fontSize: 14, color: colors.muted, marginTop: 6, lineHeight: 20 },
   row: { fontSize: 15, color: colors.text, marginTop: 4, lineHeight: 21 },
+  rowStrong: { fontSize: 15, color: colors.text, fontWeight: '700' },
   plate: { alignSelf: 'flex-start', marginTop: 6, backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: colors.border },
   plateText: { fontWeight: '800', letterSpacing: 1, color: colors.text },
   ok: { color: colors.primary, fontWeight: '700' },

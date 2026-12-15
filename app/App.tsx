@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
+import { PushProvider } from './src/notifications/usePush';
 import MainTabs from './src/navigation/MainTabs';
 import AuthScreen from './src/screens/AuthScreen';
 import { ThemeProvider, useTheme } from './src/theme';
@@ -31,8 +32,10 @@ export default function App() {
       <ThemeProvider>
         <LanguageProvider>
           <AuthProvider>
-            <Root />
-            <UpdateBanner />
+            <PushProvider>
+              <Root />
+              <UpdateBanner />
+            </PushProvider>
           </AuthProvider>
         </LanguageProvider>
       </ThemeProvider>

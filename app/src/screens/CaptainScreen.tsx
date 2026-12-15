@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { Button, Card, Chip, Empty, Row } from '../components/ui';
@@ -13,6 +13,7 @@ import { fetchRoute } from '../utils/geo';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { usePolling } from '../utils/usePolling';
+import { usePush } from '../notifications/usePush';
 import DriverKycScreen from './DriverKycScreen';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
 import type { StringKey } from '../i18n/strings';
@@ -57,6 +58,15 @@ function CaptainDashboard() {
   }, [online, location]);
   usePolling(poll, POLL_MS, online || !!current);
   useEffect(() => { poll().catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Push alert tapped (new request, payment, commission approved…): reload right away.
+  const { lastTap } = usePush();
+  useEffect(() => { if (lastTap) { poll().catch(() => {}); loadEarnings(); loadCommission(); } }, [lastTap]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Pull down to refresh requests, earnings and commission.
+  const [pulling, setPulling] = useState(false);
+  const pullRefresh = useCallback(async () => {
+    setPulling(true);
+    try { await Promise.all([poll().catch(() => {}), loadEarnings(), Promise.resolve(loadCommission()).catch(() => {})]); } finally { setPulling(false); }
+  }, [poll, loadEarnings, loadCommission]);
 
   useEffect(() => {
     setRoute(null);
@@ -163,7 +173,8 @@ function CaptainDashboard() {
         </View>
       </View>
 
-      <ScrollView style={styles.panel} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      <ScrollView style={styles.panel} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullRefresh} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />}>
         {current ? (
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>
