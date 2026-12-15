@@ -7,7 +7,7 @@ import { POLL_MS } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
 import MapView from '../map/MapView';
-import { colors, radius, shadow } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
 import type { Earnings, Ride, RideRequest } from '../types';
 import { fetchRoute } from '../utils/geo';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
@@ -24,6 +24,8 @@ export default function CaptainScreen() {
 }
 
 function CaptainDashboard() {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { user, setUser, refresh } = useAuth();
   const insets = useSafeAreaInsets();
   const { t } = useT();
@@ -135,7 +137,7 @@ function CaptainDashboard() {
             <Text style={styles.statusTitle}>{online ? t('c.online') : t('c.offline')}</Text>
             <Text style={styles.statusSub}>{VEHICLES[user!.vehicle!.type].icon} {user!.vehicle!.plate} · ★ {user!.rating.toFixed(1)}</Text>
           </View>
-          <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: '#C1C8CD' }} thumbColor="#fff" disabled={!!current} />
+          <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: colors.track }} thumbColor="#fff" disabled={!!current} />
         </View>
       </View>
 
@@ -204,6 +206,7 @@ function CaptainDashboard() {
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue} numberOfLines={1}>{value}</Text>
@@ -213,6 +216,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function EarnRow({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <Row style={{ justifyContent: 'space-between', paddingVertical: 7 }}>
       <Text style={[styles.earnLabel, bold && { fontWeight: '800', color: colors.text }]}>{label}</Text>
@@ -221,7 +226,7 @@ function EarnRow({ label, value, bold }: { label: string; value: string; bold?: 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors, shadow) => ({
   title: { fontSize: 28, fontWeight: '800', color: colors.text },
   sub: { fontSize: 15, color: colors.muted, marginTop: 6, lineHeight: 21 },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 8 },
@@ -230,7 +235,7 @@ const styles = StyleSheet.create({
   typeText: { fontWeight: '700', marginTop: 4, color: colors.text },
   note: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 16 },
   mapBox: { height: '40%' },
-  statusBar: { position: 'absolute', left: 14, right: 14, backgroundColor: '#fff', borderRadius: radius.lg, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
+  statusBar: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
   statusTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
   statusSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
   panel: { flex: 1, marginTop: -18, backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
@@ -239,9 +244,9 @@ const styles = StyleSheet.create({
   passenger: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 10, marginBottom: 6 },
   line: { fontSize: 15, color: colors.text, marginTop: 6 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 6 },
-  stat: { flex: 1, backgroundColor: '#fff', borderRadius: radius.md, padding: 12, ...shadow },
+  stat: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   statValue: { fontSize: 17, fontWeight: '800', color: colors.text },
   statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },
   earnLabel: { fontSize: 14, color: colors.muted },
   earnValue: { fontSize: 15, fontWeight: '700', color: colors.text },
-});
+}));

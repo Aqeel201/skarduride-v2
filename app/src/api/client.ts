@@ -37,7 +37,7 @@ export const api = {
     request<{ token: string; user: User }>('POST', '/auth/verify-otp', { phone, code, name }),
   googleLogin: (idToken: string, profile?: { phone: string; name: string }) =>
     request<{ token?: string; user?: User; needProfile?: boolean; email?: string; name?: string }>('POST', '/auth/google', { idToken, ...profile }),
-  appVersion: () => request<AppVersion>('GET', '/app/version'),
+  appVersion: (app: 'customer' | 'captain' = 'customer') => request<AppVersion>('GET', `/app/version${app === 'captain' ? '?app=captain' : ''}`),
   me: () => request<{ user: User }>('GET', '/me'),
   updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),

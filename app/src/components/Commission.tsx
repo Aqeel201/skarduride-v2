@@ -8,7 +8,7 @@ import { copyText, launchApp } from '../../modules/skarduride-utils';
 import { api } from '../api/client';
 import { useT } from '../i18n/LanguageContext';
 import type { StringKey } from '../i18n/strings';
-import { colors, radius } from '../theme';
+import { makeStyles, radius, useTheme, type Palette } from '../theme';
 import type { CommissionPayment, CommissionSummary } from '../types';
 import { pkr } from '../utils/format';
 import { KeyboardAwareScrollView } from './KeyboardAware';
@@ -17,7 +17,7 @@ import { Button, Card, Input, Row } from './ui';
 // react-native-webview's prop types collapse to `never` under RN 0.88 typings; runtime is fine.
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown>>;
 
-const EP_GREEN = '#1FA34A';
+const EP_GREEN = '#1FA34A'; // Easypaisa brand green (same in light and dark)
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Date in Pakistan time, e.g. "13 Jan 2027". */
 function pkDate(iso?: string | null) {
@@ -25,11 +25,11 @@ function pkDate(iso?: string | null) {
   const d = new Date(new Date(iso).getTime() + 5 * 3600e3);
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
-const PAY_STATUS: Record<string, { key: StringKey; color: string; bg: string }> = {
-  pending: { key: 'cm.st.pending', color: '#9A6200', bg: '#FFF4DD' },
-  approved: { key: 'cm.st.approved', color: '#18794E', bg: '#E9F9EE' },
+const payStatus = (colors: Palette): Record<string, { key: StringKey; color: string; bg: string }> => ({
+  pending: { key: 'cm.st.pending', color: colors.warning, bg: colors.accentSoft },
+  approved: { key: 'cm.st.approved', color: colors.success, bg: colors.successSoft },
   rejected: { key: 'cm.st.rejected', color: colors.danger, bg: colors.dangerSoft },
-};
+});
 
 /** Loads the captain's commission summary; reloads when `key` changes. */
 export function useCommission(key = '') {
@@ -46,10 +46,12 @@ export function useCommission(key = '') {
 
 /** Captain screen banner: only when commission is actually owed (or a payment is under review). */
 export function CommissionBanner({ data }: { data: CommissionSummary | null }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { t } = useT();
   if (!data || data.commission.owed <= 0) return null;
   const review = data.commission.payable <= 0;
-  const c = review ? { color: '#3451B2', bg: '#EEF2FE' } : { color: '#9A6200', bg: '#FFF4DD' };
+  const c = review ? { color: colors.info, bg: colors.primarySoft } : { color: colors.warning, bg: colors.accentSoft };
   return (
     <View style={[styles.banner, { backgroundColor: c.bg, borderColor: c.color }]}>
       <Text style={[styles.bannerTitle, { color: c.color }]}>
@@ -62,6 +64,8 @@ export function CommissionBanner({ data }: { data: CommissionSummary | null }) {
 
 /** Profile card: earnings summary, commission owed, rides behind it, pay buttons, payment history. */
 export function CommissionCard() {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { t } = useT();
   const { data, setData, error, loading, load } = useCommission();
   const [showAll, setShowAll] = useState(false);
@@ -88,9 +92,9 @@ export function CommissionCard() {
 
   const cm = data?.commission;
   const state = !cm ? null : cm.owed <= 0 ? 'clear' : cm.payable <= 0 ? 'review' : 'due';
-  const pill = state === 'clear' ? { text: t('cm.pillClear'), color: '#18794E', bg: '#E9F9EE' }
-    : state === 'review' ? { text: t('cm.pillReview'), color: '#3451B2', bg: '#EEF2FE' }
-    : state === 'due' ? { text: t('cm.pillDue', { amount: pkr(cm!.payable) }), color: '#9A6200', bg: '#FFF4DD' } : null;
+  const pill = state === 'clear' ? { text: t('cm.pillClear'), color: colors.success, bg: colors.successSoft }
+    : state === 'review' ? { text: t('cm.pillReview'), color: colors.info, bg: colors.primarySoft }
+    : state === 'due' ? { text: t('cm.pillDue', { amount: pkr(cm!.payable) }), color: colors.warning, bg: colors.accentSoft } : null;
   const rides = data ? (showAll ? data.unpaidRides : data.unpaidRides.slice(0, 3)) : [];
 
   return (
@@ -108,14 +112,14 @@ export function CommissionCard() {
             <View style={[styles.hero, styles.heroClear]}>
               <View style={styles.check}><Text style={styles.checkText}>✓</Text></View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.heroTitle, { color: '#18794E' }]}>{t('cm.nothingDue')}</Text>
+                <Text style={[styles.heroTitle, { color: colors.success }]}>{t('cm.nothingDue')}</Text>
                 <Text style={styles.heroSub}>{data.earnings.trips ? t('cm.nothingDueSub', { pct: data.ratePct }) : t('cm.noRidesSub', { pct: data.ratePct })}</Text>
               </View>
             </View>
           ) : state === 'review' ? (
             <View style={[styles.hero, styles.heroReview]}>
               <Text style={styles.heroLabel}>{t('cm.underReview', { amount: '' }).trim()}</Text>
-              <Text style={[styles.heroAmount, { color: '#3451B2' }]}>{pkr(cm.pending)}</Text>
+              <Text style={[styles.heroAmount, { color: colors.info }]}>{pkr(cm.pending)}</Text>
               <Text style={styles.heroSub}>{t('cm.underReviewSub')}</Text>
             </View>
           ) : (
@@ -181,6 +185,8 @@ export function CommissionCard() {
 }
 
 function Stat({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
       <Text style={[styles.statValue, strong && { color: colors.primary }]}>{value}</Text>
@@ -190,8 +196,10 @@ function Stat({ label, value, strong }: { label: string; value: string; strong?:
 }
 
 function PaymentRow({ p }: { p: CommissionPayment }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { t } = useT();
-  const s = PAY_STATUS[p.status];
+  const s = payStatus(colors)[p.status];
   return (
     <View style={styles.listRow}>
       <Row style={{ justifyContent: 'space-between' }}>
@@ -212,6 +220,8 @@ function PaymentRow({ p }: { p: CommissionPayment }) {
 function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
   visible: boolean; data: CommissionSummary; onClose: () => void; onSubmitted: (d: CommissionSummary) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const due = data.commission.payable;
@@ -294,6 +304,8 @@ function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
 
 /** Safepay hosted checkout in a WebView; closes when Safepay sends the captain back to our return/cancel page. */
 function SafepayModal({ checkout, onDone }: { checkout: { url: string; returnPrefix: string } | null; onDone: (cancelled: boolean) => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const done = useRef(false);
@@ -306,7 +318,7 @@ function SafepayModal({ checkout, onDone }: { checkout: { url: string; returnPre
   };
   return (
     <Modal visible={!!checkout} animationType="slide" onRequestClose={() => { if (!done.current) { done.current = true; onDone(true); } }}>
-      <View style={{ flex: 1, backgroundColor: '#fff' }}>
+      <View style={{ flex: 1, backgroundColor: colors.card }}>
         <View style={[styles.mHeader, { paddingTop: insets.top + 10 }]}>
           <Pressable onPress={() => { if (!done.current) { done.current = true; onDone(true); } }} hitSlop={12}><Text style={styles.mClose}>✕</Text></Pressable>
           <Text style={styles.mTitle}>{t('sp.title')}</Text>
@@ -325,7 +337,7 @@ function SafepayModal({ checkout, onDone }: { checkout: { url: string; returnPre
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors, shadow) => ({
   banner: { borderWidth: 1.5, borderRadius: radius.md, padding: 12, marginBottom: 14 },
   bannerTitle: { fontSize: 15, fontWeight: '800' },
   bannerSub: { fontSize: 13, color: colors.text, marginTop: 4, lineHeight: 18 },
@@ -333,14 +345,14 @@ const styles = StyleSheet.create({
   pill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 99, fontWeight: '800', fontSize: 12, overflow: 'hidden', marginBottom: 8 },
   smallPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 99, fontWeight: '800', fontSize: 11, overflow: 'hidden', marginTop: 4 },
   hero: { borderRadius: radius.lg, padding: 16, marginTop: 4 },
-  heroClear: { backgroundColor: '#E9F9EE', flexDirection: 'row', alignItems: 'center', gap: 14 },
-  heroDue: { backgroundColor: '#FFF7E8', borderWidth: 1, borderColor: '#F5D28C' },
-  heroReview: { backgroundColor: '#EEF2FE', borderWidth: 1, borderColor: '#C6D2FB' },
-  check: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#30A46C', alignItems: 'center', justifyContent: 'center' },
+  heroClear: { backgroundColor: colors.successSoft, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  heroDue: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.warningBorder },
+  heroReview: { backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.border },
+  check: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
   checkText: { color: '#fff', fontSize: 26, fontWeight: '900' },
   heroTitle: { fontSize: 20, fontWeight: '800' },
   heroLabel: { fontSize: 13, fontWeight: '700', color: colors.muted },
-  heroAmount: { fontSize: 34, fontWeight: '900', color: '#9A6200', marginTop: 2 },
+  heroAmount: { fontSize: 34, fontWeight: '900', color: colors.warning, marginTop: 2 },
   heroSub: { fontSize: 13, color: colors.text, marginTop: 4, lineHeight: 19 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   stat: { flexBasis: '47%', flexGrow: 1, backgroundColor: colors.bg, borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 12 },
@@ -356,11 +368,11 @@ const styles = StyleSheet.create({
   link: { color: colors.primary, fontWeight: '700', fontSize: 14, marginTop: 10 },
   reason: { fontSize: 13, color: colors.danger, marginTop: 6 },
   hint: { fontSize: 12, color: colors.muted, marginTop: 8, lineHeight: 17 },
-  mHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: colors.border },
+  mHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
   mClose: { fontSize: 22, color: colors.text },
   mTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
   epHero: { backgroundColor: EP_GREEN, borderRadius: radius.lg, padding: 20, alignItems: 'center' },
-  epHeroLabel: { color: '#E6F7EC', fontSize: 14, fontWeight: '700' },
+  epHeroLabel: { color: colors.successSoft, fontSize: 14, fontWeight: '700' },
   epHeroAmount: { color: '#fff', fontSize: 38, fontWeight: '900', marginTop: 4 },
   stepNo: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.primarySoft, color: colors.primary, textAlign: 'center', lineHeight: 26, fontWeight: '900', overflow: 'hidden' },
   stepTitle: { flex: 1, fontSize: 15, fontWeight: '800', color: colors.text },
@@ -370,4 +382,4 @@ const styles = StyleSheet.create({
   acctNumber: { fontSize: 22, fontWeight: '900', color: colors.text, letterSpacing: 1, marginTop: 2 },
   copyBtn: { borderWidth: 1.5, borderColor: EP_GREEN, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 6 },
   copyText: { color: EP_GREEN, fontWeight: '800', fontSize: 13 },
-});
+}));

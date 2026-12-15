@@ -7,7 +7,7 @@ import { Button, Card, Chip, Row, Stars } from '../components/ui';
 import { POLL_MS } from '../config';
 import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle } from '../map/MapView';
-import { colors, radius, shadow } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
 import type { Estimate, LatLng, Place, Ride, VehicleType } from '../types';
 import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
@@ -17,6 +17,8 @@ import { usePolling } from '../utils/usePolling';
 type Field = 'pickup' | 'drop';
 
 export default function PassengerScreen() {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapHandle>(null);
   const { t } = useT();
@@ -252,6 +254,7 @@ export default function PassengerScreen() {
 }
 
 function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void }) {
+  const styles = useStyles();
   const { t } = useT();
   const s = statusText(ride.status, t);
   const c = ride.captain;
@@ -294,6 +297,7 @@ function ActiveRidePanel({ ride, onCancel }: { ride: Ride; onCancel: () => void 
 }
 
 function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; stars: number; setStars: (n: number) => void; onSubmit: () => void; onSkip: () => void }) {
+  const styles = useStyles();
   const { t } = useT();
   return (
     <View style={{ alignItems: 'center' }}>
@@ -309,19 +313,19 @@ function RatingPanel({ ride, stars, setStars, onSubmit, onSkip }: { ride: Ride; 
   );
 }
 
-const styles = StyleSheet.create({
-  top: { position: 'absolute', left: 14, right: 14, backgroundColor: '#fff', borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 6, ...shadow },
+const useStyles = makeStyles((colors, shadow) => ({
+  top: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.card, borderRadius: radius.lg, paddingHorizontal: 16, paddingVertical: 6, ...shadow },
   field: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 48, paddingRight: 36 },
   fieldText: { fontSize: 16, fontWeight: '600', color: colors.text, flex: 1 },
-  placeholder: { color: '#9BA1A6', fontWeight: '500' },
+  placeholder: { color: colors.subtle, fontWeight: '500' },
   dot: { width: 12, height: 12, borderRadius: 6 },
   divider: { height: 1, backgroundColor: colors.border, marginLeft: 24 },
   swap: { position: 'absolute', right: 14, top: 38, width: 34, height: 34, borderRadius: 17, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   banner: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.dark, borderRadius: radius.md, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
   bannerText: { color: '#fff', fontWeight: '700', flex: 1 },
   bannerCancel: { color: colors.accent, fontWeight: '800' },
-  recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...shadow },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: '#fff', borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, ...shadow },
+  recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, ...shadow },
   h2: { fontSize: 20, fontWeight: '800', color: colors.text },
   meta: { fontSize: 14, color: colors.muted, marginTop: 2 },
   opt: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: radius.md, borderWidth: 2, borderColor: 'transparent', marginBottom: 6 },
@@ -336,7 +340,7 @@ const styles = StyleSheet.create({
   pulse: { width: 12, height: 12, borderRadius: 6 },
   captain: { marginTop: 14, padding: 14 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  avatarText: { color: colors.onPrimary, fontSize: 20, fontWeight: '800' },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
   capRating: { color: colors.accent, fontSize: 14 },
   plate: { backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: colors.border },
@@ -345,4 +349,4 @@ const styles = StyleSheet.create({
   tripLine: { fontSize: 15, color: colors.text, fontWeight: '500' },
   fare: { fontSize: 20, fontWeight: '800', color: colors.text },
   fareBig: { fontSize: 34, fontWeight: '800', color: colors.primary, marginTop: 6 },
-});
+}));

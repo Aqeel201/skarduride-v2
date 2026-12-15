@@ -2,7 +2,7 @@
   "expo": {
     "name": "SkarduRide",
     "slug": "skarduride",
-    "version": "2.1.5",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "ios": {
@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.skarduride.app",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#0E7C66",
         "foregroundImage": "./assets/android-icon-foreground.png",

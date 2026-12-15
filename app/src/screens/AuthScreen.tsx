@@ -7,11 +7,14 @@ import { googleAvailable, googleSignIn } from '../auth/google';
 import { Button, Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
-import { colors, radius } from '../theme';
+import { makeStyles, radius, useTheme } from '../theme';
+import { IS_CAPTAIN_APP } from '../variant';
 
 type Step = 'phone' | 'otp' | 'google';
 
 export default function AuthScreen() {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { signIn } = useAuth();
   const insets = useSafeAreaInsets();
   const { t } = useT();
@@ -97,11 +100,12 @@ export default function AuthScreen() {
   };
 
   return (
-    <KeyboardAwareScrollView style={{ backgroundColor: colors.dark }} contentContainerStyle={{ flexGrow: 1 }} spacerStyle={{ backgroundColor: '#fff' }}>
+    <KeyboardAwareScrollView style={{ backgroundColor: colors.dark }} contentContainerStyle={{ flexGrow: 1 }} spacerStyle={{ backgroundColor: colors.card }}>
         <View style={[styles.hero, { paddingTop: insets.top + 36 }]}>
           <Text style={styles.mountains}>🏔️</Text>
           <Text style={styles.brand}>Skardu<Text style={{ color: colors.accent }}>Ride</Text></Text>
-          <Text style={styles.tagline}>{t('auth.tagline')}</Text>
+          {IS_CAPTAIN_APP ? <View style={styles.capPill}><Text style={styles.capPillText}>CAPTAIN</Text></View> : null}
+          <Text style={styles.tagline}>{t(IS_CAPTAIN_APP ? 'auth.taglineCaptain' : 'auth.tagline')}</Text>
         </View>
 
         <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
@@ -183,25 +187,27 @@ export default function AuthScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors, shadow) => ({
   hero: { alignItems: 'center', paddingBottom: 36, paddingHorizontal: 24 },
   mountains: { fontSize: 56 },
   brand: { fontSize: 40, fontWeight: '800', color: '#fff', marginTop: 8, letterSpacing: -0.5 },
+  capPill: { marginTop: 8, backgroundColor: colors.accent, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 3 },
+  capPillText: { color: '#1B1300', fontWeight: '900', letterSpacing: 2, fontSize: 12 },
   tagline: { color: '#A7C4BC', fontSize: 15, marginTop: 6, textAlign: 'center' },
-  sheet: { flex: 1, backgroundColor: '#fff', borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 24 },
+  sheet: { flex: 1, backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 24 },
   h1: { fontSize: 24, fontWeight: '800', color: colors.text, marginBottom: 6 },
   sub: { fontSize: 15, color: colors.muted, marginBottom: 22, lineHeight: 21 },
   error: { color: colors.danger, marginBottom: 12, fontWeight: '600' },
   back: { color: colors.primary, fontWeight: '700', marginBottom: 16, fontSize: 15 },
-  demo: { backgroundColor: '#FFF7E6', borderColor: '#F5C46B', borderWidth: 1, borderRadius: radius.md, padding: 12, marginBottom: 18 },
-  demoTitle: { fontSize: 11, fontWeight: '800', color: '#9A6200', letterSpacing: 1 },
-  demoText: { color: '#5C3D00', marginTop: 4, fontSize: 14 },
+  demo: { backgroundColor: colors.warningSoft, borderColor: colors.warningBorder, borderWidth: 1, borderRadius: radius.md, padding: 12, marginBottom: 18 },
+  demoTitle: { fontSize: 11, fontWeight: '800', color: colors.warning, letterSpacing: 1 },
+  demoText: { color: colors.text, marginTop: 4, fontSize: 14 },
   demoCode: { fontWeight: '800', fontSize: 16, letterSpacing: 2 },
   orRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 18, gap: 10 },
   orLine: { flex: 1, height: 1, backgroundColor: colors.border },
   orText: { color: colors.muted, fontWeight: '600' },
-  gBtn: { height: 52, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  gBtn: { height: 52, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   gLogo: { fontSize: 20, fontWeight: '900' },
   gText: { fontSize: 16, fontWeight: '700', color: colors.text },
   codeInput: { fontSize: 24, letterSpacing: 10, textAlign: 'center', fontWeight: '700' },
-});
+}));

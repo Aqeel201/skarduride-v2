@@ -1,10 +1,10 @@
-import { forwardRef, type ComponentType, type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, type ComponentType, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView as RNWebView, type WebViewMessageEvent } from 'react-native-webview';
-import { colors } from '../theme';
+import { makeStyles, useTheme } from '../theme';
 import type { LatLng } from '../types';
 import { useT } from '../i18n/LanguageContext';
-import { MAP_HTML } from './mapHtml';
+import { mapHtml } from './mapHtml';
 
 export type MapState = {
   pickup?: LatLng | null;
@@ -23,10 +23,14 @@ type Props = MapState & { onTap?: (p: LatLng) => void };
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown> & { ref?: Ref<RNWebView> }>;
 
 const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, ...state }, ref) {
+  const { colors, isDark } = useTheme();
+  const styles = useStyles();
   const web = useRef<RNWebView>(null);
   const [ready, setReady] = useState(false);
   const { t } = useT();
-  const [html] = useState(() => MAP_HTML.replace('__MAP_ERROR__', t('map.error')));
+  // The map page is rebuilt (and the WebView remounted) when the theme flips between light and dark.
+  const html = useMemo(() => mapHtml(t('map.error'), isDark), [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setReady(false); }, [isDark]);
   const json = JSON.stringify(state);
 
   useEffect(() => {
@@ -46,6 +50,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, ...state 
   return (
     <View style={StyleSheet.absoluteFill}>
       <WebView
+        key={isDark ? 'dark' : 'light'}
         ref={web}
         source={{ html, baseUrl: 'https://skarduride.app/' }}
         originWhitelist={['*']}
@@ -65,9 +70,9 @@ const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, ...state 
   );
 });
 
-const styles = StyleSheet.create({
-  web: { flex: 1, backgroundColor: '#e8ece9' },
-  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e8ece9' },
-});
+const useStyles = makeStyles((colors, shadow) => ({
+  web: { flex: 1, backgroundColor: colors.mapBg },
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapBg },
+}));
 
 export default MapView;
