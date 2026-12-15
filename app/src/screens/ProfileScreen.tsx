@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
 import { CommissionCard } from '../components/Commission';
 import { KeyboardAwareScrollView } from '../components/KeyboardAware';
-import { Button, Card, Input, Row, SectionTitle, Segmented } from '../components/ui';
+import { Avatar } from '../components/Avatar';
+import { Button, Card, Chip, Input, Row, SectionTitle, Segmented } from '../components/ui';
+import { API_URL } from '../config';
+import { mediaUri } from '../media/mediaUtils';
+import { usePhotoEditor } from '../media/usePhotoEditor';
+import type { ProfileStats } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useLive } from '../live/useLive';
 import { LANGUAGES, useT } from '../i18n/LanguageContext';
@@ -30,13 +35,19 @@ export default function ProfileScreen() {
   const { state: upd, check } = useUpdateCheck();
   const push = usePush();
   const [otherAppUrl, setOtherAppUrl] = useState(RELEASES_URL);
-  const [trips, setTrips] = useState<number | null>(null);
-  // Completed trips on this app's side (rider: rides taken, captain: trips driven).
-  // Live: trip count + account (KYC status, rating, name) refresh when Profile comes into view or after a ride.
+  const [stats, setStats] = useState<ProfileStats | null>(null);
+  const [ecName, setEcName] = useState(user?.emergencyContact?.name ?? '');
+  const [ecPhone, setEcPhone] = useState(user?.emergencyContact?.phone ?? '');
+  const [ecSaving, setEcSaving] = useState(false);
+  const avatar = usePhotoEditor('avatar');
+  const vehiclePhoto = usePhotoEditor('vehicle');
+  // Live: stats (completed rides on this app's side, km, rating) + account (KYC status, photo, name)
+  // refresh when Profile comes into view or after a ride.
   const { refresh } = useAuth();
-  useLive(() => api.history(IS_CAPTAIN_APP ? 'captain' : 'passenger').then(r => setTrips(r.rides.filter(x => x.status === 'completed').length)), { kind: 'list', keys: ['history'] });
+  useLive(() => api.meStats().then(setStats), { kind: 'list', keys: ['history', 'me'] });
   useLive(() => refresh(), { kind: 'list', keys: ['me'], initial: false });
   useEffect(() => { setName(user?.name ?? ''); }, [user?.name]);
+  useEffect(() => { setEcName(user?.emergencyContact?.name ?? ''); setEcPhone(user?.emergencyContact?.phone ?? ''); }, [user?.emergencyContact?.name, user?.emergencyContact?.phone]);
   // Link to the other app's latest APK (falls back to the releases page).
   useEffect(() => {
     api.appVersion(IS_CAPTAIN_APP ? 'customer' : 'captain').then(v => v.apkUrl && setOtherAppUrl(v.apkUrl)).catch(() => {});
@@ -50,6 +61,27 @@ export default function ProfileScreen() {
     finally { setSaving(false); }
   };
 
+  const saveEmergency = async (clear = false) => {
+    setEcSaving(true);
+    try {
+      const r = await api.updateMe({ emergencyContact: clear ? null : { name: ecName.trim(), phone: ecPhone.trim() } });
+      setUser(r.user); if (clear) { setEcName(''); setEcPhone(''); }
+      Alert.alert(t('pr.saved'), t('pr.savedMsg'));
+    } catch (e: any) { Alert.alert(t('pr.emergency'), e.message); }
+    finally { setEcSaving(false); }
+  };
+
+  const deleteAccount = () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteMsg'), [
+    { text: t('common.cancel'), style: 'cancel' },
+    { text: t('pr.deleteConfirm'), style: 'destructive', onPress: () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteSure'), [
+      { text: t('common.no'), style: 'cancel' },
+      { text: t('pr.deleteConfirm'), style: 'destructive', onPress: async () => {
+        try { await api.deleteAccount(); await unregisterPush(); await googleSignOut(); await signOut(); Alert.alert(t('pr.deleteAccount'), t('pr.deleted')); }
+        catch (e: any) { Alert.alert(t('pr.deleteAccount'), e.message); }
+      } },
+    ]) },
+  ]);
+
   const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
     { text: t('pr.logout'), style: 'destructive', onPress: async () => { await unregisterPush(); await googleSignOut(); await signOut(); } },
@@ -60,21 +92,31 @@ export default function ProfileScreen() {
 
   return (
     <KeyboardAwareScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 40 }}>
-      {/* Header */}
+      {/* Header: photo (tap to change), name, number */}
       <View style={styles.hero}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text></View>
+        <Avatar name={user.name} uri={avatar.uri} size={92} onPress={avatar.open} busy={avatar.busy} badge="camera" testID="profile-avatar" />
         <View style={{ flex: 1 }}>
-          <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
+          <Text style={styles.name} numberOfLines={2}>{user.name}</Text>
           <Text style={styles.phone}>{user.phone}</Text>
           {user.email ? <Text style={styles.email} numberOfLines={1}>{user.email}</Text> : null}
+          {IS_CAPTAIN_APP && user.kyc?.status === 'approved' ? <View style={{ marginTop: 6 }}><Chip text={t('pr.verified')} /></View> : null}
         </View>
       </View>
+      {!avatar.hasPhoto ? (
+        <Pressable onPress={avatar.open} style={styles.photoNudge} accessibilityRole="button">
+          <Text style={styles.photoNudgeText}>📸  {t(IS_CAPTAIN_APP ? 'ph.hintCaptain' : 'ph.hintRider')}</Text>
+          <Text style={styles.photoNudgeCta}>{t('ph.add')} ›</Text>
+        </Pressable>
+      ) : null}
       <Row style={styles.statsRow}>
-        <View style={styles.stat}><Text style={styles.statValue}>★ {user.rating.toFixed(1)}</Text><Text style={styles.statLabel}>{t('pr.stats.rating')}</Text></View>
+        <View style={styles.stat}><Text style={styles.statValue}>★ {(stats?.rating ?? user.rating).toFixed(1)}</Text><Text style={styles.statLabel}>{(stats?.ratingCount ?? user.ratingCount) ? t('pr.ratings', { n: stats?.ratingCount ?? user.ratingCount }) : t('pr.stats.rating')}</Text></View>
         <View style={styles.statDivider} />
-        <View style={styles.stat}><Text style={styles.statValue}>{trips == null ? '–' : trips >= 50 ? '50+' : trips}</Text><Text style={styles.statLabel}>{t('pr.stats.rides')}</Text></View>
+        <View style={styles.stat}><Text style={styles.statValue}>{stats == null ? '–' : IS_CAPTAIN_APP ? stats.tripsDriven : stats.ridesTaken}</Text><Text style={styles.statLabel}>{t(IS_CAPTAIN_APP ? 'pr.stats.trips' : 'pr.stats.rides')}</Text></View>
         {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}
       </Row>
+      {stats && (IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden) > 0 ? (
+        <Text style={styles.kmLine}>🏔️  {t('pr.kmTravelled', { km: Math.round(IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden).toLocaleString() })}</Text>
+      ) : null}
 
       {/* Rider app: invite to drive / tell captains where driving went */}
       {!IS_CAPTAIN_APP ? (
@@ -87,20 +129,55 @@ export default function ProfileScreen() {
 
       <Card style={{ marginTop: 14 }}>
         <SectionTitle>{t('pr.editProfile')}</SectionTitle>
-        <Input label={t('pr.name')} value={name} onChangeText={setName} maxLength={60} />
+        <Input label={t('pr.name')} value={name} onChangeText={setName} maxLength={60} autoCapitalize="words" />
+        <Text style={styles.label}>{t('pr.phone')}</Text>
+        <View style={styles.readonly}><Text style={styles.readonlyText}>🔒  {user.phone}</Text></View>
+        <Text style={[styles.hint, { marginTop: 6, marginBottom: 14 }]}>{t('pr.phoneLocked')}</Text>
         <Button title={t('common.save')} onPress={save} loading={saving} disabled={name.trim().length < 2 || name.trim() === user.name} />
+      </Card>
+
+      <Card style={{ marginTop: 14 }}>
+        <SectionTitle>🛟  {t('pr.emergency')}</SectionTitle>
+        <Text style={[styles.hint, { marginTop: 0, marginBottom: 12 }]}>{t('pr.emergencyHint')}</Text>
+        <Input label={t('pr.emergencyName')} value={ecName} onChangeText={setEcName} maxLength={40} autoCapitalize="words" />
+        <Input label={t('pr.emergencyPhone')} value={ecPhone} onChangeText={setEcPhone} keyboardType="phone-pad" maxLength={16} placeholder="03XX XXXXXXX" />
+        <Row style={{ gap: 10 }}>
+          <Button title={t('common.save')} onPress={() => saveEmergency()} loading={ecSaving} style={{ flex: 1 }}
+            disabled={ecPhone.replace(/\D/g, '').length < 10 || (ecPhone.trim() === (user.emergencyContact?.phone ?? '') && ecName.trim() === (user.emergencyContact?.name ?? ''))} />
+          {user.emergencyContact ? <Button title={t('pr.emergencyRemove')} variant="outline" onPress={() => saveEmergency(true)} style={{ flex: 1 }} /> : null}
+        </Row>
+        <Row style={styles.sos}>
+          <Text style={styles.sosText}>{t('pr.emergencyHelp')}</Text>
+          <Pressable onPress={() => Linking.openURL('tel:1122')} style={styles.sosBtn} accessibilityRole="button"><Text style={styles.sosBtnText}>📞 {t('pr.call1122')}</Text></Pressable>
+        </Row>
       </Card>
 
       {IS_CAPTAIN_APP && vehicle ? (
         <Card style={{ marginTop: 14 }}>
           <SectionTitle>{t('pr.myVehicle')}</SectionTitle>
-          <Row style={{ gap: 12 }}>
-            <Text style={{ fontSize: 34 }}>{VEHICLES[vehicle.type].icon}</Text>
+          <Pressable onPress={vehiclePhoto.open} accessibilityRole="button" accessibilityLabel={t('pr.vehiclePhoto')} testID="vehicle-photo">
+            {vehiclePhoto.uri ? (
+              <View>
+                <Image source={{ uri: mediaUri(vehiclePhoto.uri, API_URL) }} style={styles.vehImg} resizeMode="cover" />
+                <View style={styles.vehBadge}><Text style={styles.vehBadgeText}>{vehiclePhoto.busy ? '…' : `📷  ${t('ph.change')}`}</Text></View>
+              </View>
+            ) : (
+              <View style={styles.vehEmpty}>
+                <Text style={{ fontSize: 40 }}>{VEHICLES[vehicle.type].icon}</Text>
+                <Text style={styles.vehEmptyTitle}>{vehiclePhoto.busy ? '…' : `📷  ${t('pr.addVehiclePhoto')}`}</Text>
+                <Text style={[styles.hint, { textAlign: 'center' }]}>{t('pr.vehiclePhotoHint')}</Text>
+              </View>
+            )}
+          </Pressable>
+          <Row style={{ gap: 12, marginTop: 14 }}>
+            <Text style={{ fontSize: 30 }}>{VEHICLES[vehicle.type].icon}</Text>
             <View style={{ flex: 1 }}>
-              <Text style={styles.row}>{VEHICLES[vehicle.type].label} · {vehicle.color} {vehicle.model}</Text>
-              <View style={styles.plate}><Text style={styles.plateText}>{vehicle.plate}</Text></View>
+              <Text style={styles.rowStrong}>{[vehicle.color, vehicle.model].filter(Boolean).join(' ') || VEHICLES[vehicle.type].label}</Text>
+              <Text style={styles.hint}>{VEHICLES[vehicle.type].label}</Text>
             </View>
+            <View style={styles.plate}><Text style={styles.plateText}>{vehicle.plate}</Text></View>
           </Row>
+          {user.kyc?.status === 'approved' || user.kyc?.status === 'pending' ? <Text style={styles.hint}>🔒  {t('pr.vehicleLocked')}</Text> : null}
         </Card>
       ) : null}
 
@@ -175,15 +252,34 @@ export default function ProfileScreen() {
       </Card>
 
       <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 20 }} />
+      <Pressable onPress={deleteAccount} accessibilityRole="button" style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.6 }]} testID="delete-account">
+        <Text style={styles.deleteText}>{t('pr.deleteAccount')}</Text>
+      </Pressable>
       <Text style={styles.version}>{APP_NAME} v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
     </KeyboardAwareScrollView>
   );
 }
 
 const useStyles = makeStyles((colors, shadow) => ({
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', ...shadow },
-  avatarText: { color: colors.onPrimary, fontSize: 30, fontWeight: '800' },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  photoNudge: { marginTop: 14, padding: 12, borderRadius: radius.md, backgroundColor: colors.primarySoft, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  photoNudgeText: { flex: 1, fontSize: 13, color: colors.text, lineHeight: 18 },
+  photoNudgeCta: { fontSize: 13, fontWeight: '800', color: colors.primary },
+  kmLine: { fontSize: 13, color: colors.muted, textAlign: 'center', marginTop: 10, fontWeight: '600' },
+  label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 6 },
+  readonly: { height: 52, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: colors.segment },
+  readonlyText: { fontSize: 16, color: colors.muted, fontWeight: '600' },
+  sos: { marginTop: 14, padding: 10, borderRadius: radius.md, backgroundColor: colors.dangerSoft, gap: 10 },
+  sosText: { flex: 1, fontSize: 12, fontWeight: '700', color: colors.danger, lineHeight: 17 },
+  deleteBtn: { alignSelf: 'center', marginTop: 14, paddingVertical: 10, paddingHorizontal: 16 },
+  deleteText: { color: colors.danger, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline', opacity: 0.85 },
+  sosBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 99, backgroundColor: colors.danger },
+  sosBtnText: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  vehImg: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md, backgroundColor: colors.segment },
+  vehBadge: { position: 'absolute', right: 10, bottom: 10, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  vehBadgeText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  vehEmpty: { aspectRatio: 16 / 9, borderRadius: radius.md, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border, alignItems: 'center', justifyContent: 'center', padding: 16, backgroundColor: colors.bg },
+  vehEmptyTitle: { fontSize: 15, fontWeight: '800', color: colors.primary, marginTop: 6 },
   name: { fontSize: 24, fontWeight: '800', color: colors.text },
   phone: { fontSize: 15, color: colors.muted, marginTop: 2 },
   email: { fontSize: 13, color: colors.muted, marginTop: 1 },

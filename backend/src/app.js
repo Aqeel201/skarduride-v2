@@ -22,6 +22,9 @@ const paymentRoutes = require('./routes/payments');
 const adminMoneyRoutes = require('./routes/admin');
 const pushRoutes = require('./routes/push');
 const push = require('./push');
+const media = require('./media');
+const mediaRoutes = require('./routes/media');
+const PushToken = require('./models/PushToken');
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -41,14 +44,16 @@ const app = express();
 app.disable('x-powered-by');
 app.use(cors());
 // KYC photo uploads are compressed in the app (~1000px JPEG); each request stays far below Vercel's 4.5 MB body limit.
-const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' });
+// v2.3 media uploads: one request carries at most 2.5 MB of file (≈3.4 MB base64); bigger files are chunked (src/media.js).
+const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' }), jsonMedia = express.json({ limit: '3600kb' });
+const isMediaUpload = p => p === '/api/media' || p.startsWith('/api/media/uploads') || p === '/api/me/avatar' || p === '/api/me/vehicle-photo';
 const rawWebhook = express.text({ type: '*/*', limit: '100kb' });
 // JazzCash posts its result as an HTML form (application/x-www-form-urlencoded).
 const formSmall = express.urlencoded({ extended: false, limit: '50kb' });
 app.use((req, res, next) => {
   if (req.path === '/api/pay/safepay/webhook') return rawWebhook(req, res, next);
   if (req.path.startsWith('/api/pay/jazzcash/')) return formSmall(req, res, err => (err ? next(err) : jsonSmall(req, res, next)));
-  return (req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next);
+  return (req.path === '/api/kyc/image' ? jsonUpload : isMediaUpload(req.path) ? jsonMedia : jsonSmall)(req, res, next);
 });
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -81,17 +86,24 @@ const validPlace = p => p && typeof p.lat === 'number' && typeof p.lng === 'numb
 const cleanPlace = p => ({ name: String(p.name || 'Pinned location').slice(0, 120), lat: +p.lat, lng: +p.lng });
 
 const kycStatus = u => (u && u.kyc && u.kyc.status) || 'not_submitted';
+// v2.3: photo URLs are signed (see src/media.js); fields are new, so v2.1.5 / v2.2 apps simply ignore them.
+const avatarUrl = u => (u && u.photo && u.photo.avatar ? media.signedPath(u.photo.avatar) : undefined);
+const vehiclePhotoUrl = u => (u && u.isCaptain && u.photo && u.photo.vehicle ? media.signedPath(u.photo.vehicle) : undefined);
+const rating1 = u => Math.round(((u && u.rating) || 5) * 10) / 10;
 function publicUser(u) {
   if (!u) return null;
+  const ec = u.emergencyContact || {};
   return {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
-    online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
+    online: u.online, rating: rating1(u), ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
     kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
+    avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
+    emergencyContact: ec.phone ? { name: ec.name || '', phone: ec.phone } : undefined,
   };
 }
 function captainCard(u) {
   if (!u) return null;
-  return { id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: Math.round((u.rating || 5) * 10) / 10, location: u.location };
+  return { id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: rating1(u), ratingCount: u.ratingCount || 0, location: u.location, avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u) };
 }
 async function rideView(r) {
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
@@ -102,7 +114,7 @@ async function rideView(r) {
     payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
     captain: captainCard(r.captain),
-    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: Math.round((r.passenger.rating || 5) * 10) / 10 } : null,
+    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
   };
 }
 
@@ -193,7 +205,21 @@ app.post('/api/auth/google', limit(20, 10 * 60 * 1000), wrap(async (req, res) =>
 app.get('/api/me', requireUser, wrap(async (req, res) => res.json({ user: publicUser(req.user) })));
 app.patch('/api/me', requireUser, wrap(async (req, res) => {
   const u = req.user;
-  if (req.body.name) u.name = String(req.body.name).trim().slice(0, 60);
+  if (req.body.name !== undefined) {
+    const name = String(req.body.name || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2) return res.status(400).json({ error: 'Please enter your name' });
+    u.name = name.slice(0, 60);
+  }
+  if (req.body.emergencyContact !== undefined) { // v2.3: { name, phone } or null to remove
+    const ec = req.body.emergencyContact || {};
+    if (!ec.phone) u.emergencyContact = { name: '', phone: '' };
+    else {
+      const phone = normPhone(ec.phone);
+      if (!phone) return res.status(400).json({ error: 'Enter a valid mobile number for your emergency contact' });
+      if (phone === u.phone) return res.status(400).json({ error: 'Emergency contact must be someone else\'s number' });
+      u.emergencyContact = { name: String(ec.name || '').trim().slice(0, 40), phone };
+    }
+  }
   if (req.body.vehicle && !kycLocked(u)) { // vehicle is part of driver verification; locked while pending/approved
     const v = req.body.vehicle;
     if (v.type && RATES[v.type]) u.vehicle.type = v.type;
@@ -201,6 +227,36 @@ app.patch('/api/me', requireUser, wrap(async (req, res) => {
   }
   await u.save();
   res.json({ user: publicUser(u) });
+}));
+// v2.3 profile summary: completed rides on each side, km, member since.
+app.get('/api/me/stats', requireUser, wrap(async (req, res) => {
+  const u = req.user;
+  const agg = side => Ride.aggregate([{ $match: { [side]: u._id, status: 'completed' } }, { $group: { _id: null, n: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
+  const [p, c] = await Promise.all([agg('passenger'), u.isCaptain ? agg('captain') : []]);
+  res.json({
+    ridesTaken: (p[0] && p[0].n) || 0, kmRidden: Math.round(((p[0] && p[0].km) || 0) * 10) / 10,
+    tripsDriven: (c[0] && c[0].n) || 0, kmDriven: Math.round(((c[0] && c[0].km) || 0) * 10) / 10,
+    rating: rating1(u), ratingCount: u.ratingCount || 0, memberSince: u.createdAt,
+  });
+}));
+// v2.3 account deletion (Google Play requires it). Rides stay for the captain's / rider's records and money
+// ledgers, but the account is anonymised: name, phone, email, photos, emergency contact, KYC photos, push tokens.
+app.post('/api/me/delete', requireUser, limit(5, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = req.user;
+  if (req.body.confirm !== 'DELETE') return res.status(400).json({ error: 'Please confirm account deletion' });
+  const active = await Ride.exists({ $or: [{ passenger: u._id }, { captain: u._id }], status: { $in: ACTIVE } });
+  if (active) return res.status(409).json({ error: 'Finish or cancel your current ride before deleting your account' });
+  if (u.isCaptain) {
+    const s = await commission.summary(u._id);
+    if (s.commission.owed > 0) return res.status(409).json({ error: 'Please pay your pending commission before deleting your account', owed: s.commission.owed });
+  }
+  await media.removeOwned(u._id);
+  await Promise.all([KycImage.deleteMany({ user: u._id }), PushToken.deleteMany({ user: u._id })]);
+  u.name = 'Deleted user'; u.phone = `deleted-${u._id}`; u.email = undefined; u.googleId = undefined;
+  u.photo = {}; u.emergencyContact = { name: '', phone: '' }; u.online = false; u.blocked = true; u.deletedAt = new Date();
+  if (u.kyc) { u.kyc.cnic = ''; u.kyc.fullName = ''; }
+  await u.save();
+  res.json({ ok: true });
 }));
 app.post('/api/me/captain', requireUser, wrap(async (req, res) => {
   const v = req.body.vehicle || {};
@@ -419,7 +475,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const here = u.location && u.location.lat != null ? u.location : null;
   const list = rides.map(r => ({
     id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
-    passenger: r.passenger ? { name: r.passenger.name, rating: Math.round((r.passenger.rating || 5) * 10) / 10 } : null,
+    passenger: r.passenger ? { name: r.passenger.name, rating: rating1(r.passenger), ratingCount: r.passenger.ratingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list });
@@ -593,6 +649,15 @@ app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   res.json({ users: users.map(u => ({ ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen })) });
 }));
 
+// v2.3: one user's profile for the admin panel (photos, stats, emergency contact).
+app.get('/api/admin/users/:id', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  const count = q => Ride.countDocuments(q);
+  const [ridesTaken, tripsDriven, cancelled] = await Promise.all([count({ passenger: u._id, status: 'completed' }), count({ captain: u._id, status: 'completed' }), count({ passenger: u._id, status: 'cancelled', cancelledBy: 'passenger' })]);
+  res.json({ user: { ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen, deletedAt: u.deletedAt, kycStatus: kycStatus(u), emergencyContact: u.emergencyContact && u.emergencyContact.phone ? u.emergencyContact : undefined }, stats: { ridesTaken, tripsDriven, cancelledByRider: cancelled } });
+}));
+
 // ---------- admin: commission payments ----------
 app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
 app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {
@@ -681,10 +746,11 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
 app.use('/api', paymentRoutes({ requireUser, requireCaptain, wrap, limit, rideView, publicBaseUrl: () => (process.env.PUBLIC_BASE_URL || PUBLIC_BASE_URL).replace(/\/$/, '') }));
 app.use('/api', adminMoneyRoutes({ requireAdmin, wrap }));
 app.use('/api', pushRoutes({ requireUser, requireAdmin, wrap, limit }));
+app.use('/api', mediaRoutes({ requireUser, requireAdmin, wrap, limit, publicUser }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {
-  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: req.path === '/api/kyc/image' ? 'Photo is too large' : 'Request is too large' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: req.path === '/api/kyc/image' || /^\/api\/me\/(avatar|vehicle-photo)$/.test(req.path) ? 'Photo is too large' : isMediaUpload(req.path) ? 'File is too large' : 'Request is too large' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request' });
   console.error(err);
   res.status(500).json({ error: err.message && err.message.includes('configured') ? err.message : 'Server error, please try again' });

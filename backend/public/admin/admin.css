@@ -152,3 +152,19 @@ svg text { fill: var(--muted); font-size: 10px; font-family: inherit; }
 .push-preview .pp-title { font-weight: 700; margin-top: 4px; color: var(--text); word-break: break-word; }
 .push-preview .pp-body { font-size: 14px; color: var(--text); margin-top: 2px; word-break: break-word; }
 .ok-text { color: var(--p); }
+
+/* v2.3 profile photos + storage */
+.av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; object-fit: cover; flex: none; background: var(--hover); vertical-align: middle; }
+.av.ini { color: #fff; font-weight: 800; letter-spacing: .3px; }
+.who { display: flex; align-items: center; gap: 10px; }
+a.userlink { color: inherit; text-decoration: none; }
+a.userlink:hover .who > div { color: var(--p); text-decoration: underline; }
+.user-head { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; }
+.user-head .av.ini { font-size: 32px !important; }
+.muted { color: var(--muted); }
+.storage { margin: 16px 0 4px; background: var(--card); border-radius: 16px; padding: 16px 18px; box-shadow: 0 2px 10px var(--shadow); }
+.storage-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+.storage-head span { color: var(--muted); }
+.storage .bar { height: 10px; border-radius: 99px; background: var(--hover); margin: 10px 0 8px; overflow: hidden; }
+.storage .bar > div { height: 100%; border-radius: 99px; min-width: 4px; }
+.storage-foot { font-size: 12px; color: var(--muted); line-height: 1.5; }

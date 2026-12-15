@@ -3,6 +3,7 @@ import { useLive } from '../live/useLive';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
+import { Avatar } from '../components/Avatar';
 import { Card, Chip, Empty, ErrorState, Row, SkeletonCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useT } from '../i18n/LanguageContext';
@@ -45,7 +46,8 @@ export default function HistoryScreen() {
           : <Empty icon={IS_CAPTAIN_APP ? '🛣️' : '🧾'} title={tr('h.empty')} sub={tr('h.emptySub')} />}
         renderItem={({ item }) => {
           const s = statusText(item.status, tr);
-          const other = as === 'passenger' ? item.captain?.name : item.passenger?.name;
+          const otherP = as === 'passenger' ? item.captain : item.passenger;
+          const other = otherP?.name;
           return (
             <Card style={{ marginBottom: 12 }}>
               <Row style={{ justifyContent: 'space-between' }}>
@@ -54,8 +56,9 @@ export default function HistoryScreen() {
               </Row>
               <Text style={styles.line} numberOfLines={1}>🟢  {item.pickup.name}</Text>
               <Text style={styles.line} numberOfLines={1}>🔴  {item.drop.name}</Text>
-              <Row style={{ justifyContent: 'space-between', marginTop: 10 }}>
-                <Text style={styles.meta}>{VEHICLES[item.vehicleType].icon} {km(item.distanceKm)}{other ? ` · ${other}` : ''}{item.rating ? ` · ★${item.rating}` : ''}</Text>
+              <Row style={{ justifyContent: 'space-between', marginTop: 10, gap: 8 }}>
+                {otherP ? <Avatar name={otherP.name} uri={otherP.avatarUrl} size={28} /> : null}
+                <Text style={styles.meta} numberOfLines={1}>{VEHICLES[item.vehicleType].icon} {km(item.distanceKm)}{other ? ` · ${other}` : ''}{item.rating ? ` · ★${item.rating}` : ''}</Text>
                 <Text style={styles.fare}>{pkr(item.fare)}</Text>
               </Row>
             </Card>

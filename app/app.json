@@ -51,8 +51,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "SkarduRide needs your photos to upload driver verification documents.",
-          "cameraPermission": "SkarduRide uses the camera to take photos of your driver verification documents.",
+          "photosPermission": "SkarduRide uses your photos for your profile photo, vehicle photo and driver verification documents.",
+          "cameraPermission": "SkarduRide uses the camera for your profile photo, vehicle photo and driver verification documents.",
           "microphonePermission": false
         }
       ],

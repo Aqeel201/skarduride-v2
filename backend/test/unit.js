@@ -171,6 +171,56 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
     const r = await push.toUsers(['u1'], 'customer', 'rideCompleted', { fare: 1 });
     assert.strictEqual(r.tokens, 0); delete process.env.PUSH_ENABLED;
   });
+
+  // ---- v2.3 media storage (src/media.js): sniffing, size limits, signed URLs ----
+  {
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-secret';
+    const media = require('../src/media');
+    const jpg = n => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 1)]);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(10)]);
+    const pdf = Buffer.from('%PDF-1.7 hello');
+    t('media: sniffs jpeg / png / webp / pdf, refuses unknown bytes', () => {
+      assert.strictEqual(media.sniff(jpg(10)), 'image/jpeg'); assert.strictEqual(media.sniff(png), 'image/png');
+      assert.strictEqual(media.sniff(webp), 'image/webp'); assert.strictEqual(media.sniff(pdf), 'application/pdf');
+      assert.strictEqual(media.sniff(Buffer.from('<html>')), null);
+      assert.strictEqual(media.sniff(Buffer.from('<html>'), 'image/jpeg'), null); // declared type alone is not trusted
+    });
+    t('media: avatar must be an image <= 1 MB', () => {
+      assert.strictEqual(media.validate('avatar', jpg(100 * 1024)).contentType, 'image/jpeg');
+      assert.strictEqual(media.validate('avatar', jpg(1024 * 1024 + 1)).status, 413);
+      assert.strictEqual(media.validate('avatar', pdf).status, 400);
+      assert.strictEqual(media.validate('avatar', Buffer.alloc(0)).status, 400);
+      assert.strictEqual(media.validate('selfie', jpg(10)).status, 400);
+    });
+    t('media: chat documents allow pdf / docx / text up to 5 MB, not html or exe', () => {
+      assert.strictEqual(media.validate('chatDoc', pdf).contentType, 'application/pdf');
+      const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      assert.strictEqual(media.validate('chatDoc', Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.alloc(10)]), docx).contentType, docx);
+      assert.strictEqual(media.validate('chatDoc', Buffer.from('plain words'), 'text/plain').contentType, 'text/plain');
+      assert.strictEqual(media.validate('chatDoc', Buffer.from('MZ\0\0'), 'text/plain').status, 400);
+      assert.strictEqual(media.validate('chatDoc', Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(5 * 1024 * 1024)])).status, 413);
+      assert.strictEqual(media.validate('chatPhoto', pdf).status, 400);
+    });
+    t('media: signed URL verifies, is stable within a week, rejects tampering and expiry', () => {
+      const id = '65a000000000000000000001', now = 1_800_000_000;
+      const u = new URL('http://x' + media.signedPath(id, now));
+      const e = u.searchParams.get('e'), s = u.searchParams.get('s');
+      assert.ok(media.verifySig(id, e, s, now));
+      assert.strictEqual(media.signedPath(id, now + 3600), media.signedPath(id, now)); // same URL an hour later -> cache hits
+      assert.ok(Number(e) - now >= 7 * 86400 && Number(e) - now <= 14 * 86400);
+      assert.ok(!media.verifySig('65a000000000000000000002', e, s, now));             // other file
+      assert.ok(!media.verifySig(id, String(Number(e) + 1), s, now));                 // changed expiry
+      assert.ok(!media.verifySig(id, e, s, Number(e) + 1));                           // expired
+      assert.ok(!media.verifySig(id, e, '', now));
+    });
+    t('media: one request stays under Vercel 4.5 MB (single 2.5 MB, chunk 1.5 MB as base64 + JSON)', () => {
+      const b64 = n => Math.ceil(n / 3) * 4;
+      assert.ok(b64(media.SINGLE_MAX) + 200 < 3600 * 1024 && 3600 * 1024 < 4.5 * 1000 * 1000);
+      assert.ok(b64(media.CHUNK_SIZE) + 200 < 3600 * 1024);
+      assert.ok(Math.ceil(media.KINDS.chatDoc.max / media.CHUNK_SIZE) === 4);
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

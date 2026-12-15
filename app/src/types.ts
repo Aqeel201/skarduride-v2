@@ -9,7 +9,12 @@ export type User = {
   online: boolean; rating: number; ratingCount: number; createdAt: string;
   email?: string; google?: boolean;
   kyc?: { status: KycStatus; reason?: string };
+  avatarUrl?: string; vehiclePhotoUrl?: string; emergencyContact?: EmergencyContact; // v2.3
 };
+export type EmergencyContact = { name: string; phone: string };
+export type ProfileStats = { ridesTaken: number; kmRidden: number; tripsDriven: number; kmDriven: number; rating: number; ratingCount: number; memberSince: string };
+export type MediaKind = 'avatar' | 'vehicle' | 'chatPhoto' | 'chatDoc';
+export type MediaFile = { id: string; kind: MediaKind; size: number; contentType: string; url: string };
 export type CommissionPaymentStatus = 'pending' | 'approved' | 'rejected';
 export type CommissionPayment = {
   id: string; amount: number; method: 'easypaisa' | 'safepay' | 'offset'; status: CommissionPaymentStatus | 'initiated' | 'failed';
@@ -45,7 +50,7 @@ export type AppVersion = {
   latestVersion: string; versionCode: number; apkUrl: string; releaseUrl?: string;
   notes: string[]; notesUr?: string[]; minSupportedVersionCode?: number;
 };
-export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; location?: LatLng };
+export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; ratingCount?: number; location?: LatLng; avatarUrl?: string; vehiclePhotoUrl?: string };
 export type PaymentMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'safepay';
 export type RidePaymentInfo = { method: PaymentMethod; status: 'unpaid' | 'pending' | 'paid' | 'failed'; collectedBy?: 'captain' | 'skarduride'; paidAt?: string };
 export type PaymentOption = {
@@ -61,12 +66,12 @@ export type Ride = {
   distanceKm: number; durationMin: number; fare: number; rating?: number; cancelledBy?: string;
   payment?: RidePaymentInfo; commission?: number; captainShare?: number;
   createdAt: string; captain: Captain | null;
-  passenger: { id: string; name: string; phone: string; rating: number } | null;
+  passenger: { id: string; name: string; phone: string; rating: number; avatarUrl?: string } | null;
 };
 export type RideRequest = {
   id: string; pickup: Place; drop: Place; fare: number; distanceKm: number; durationMin: number;
   vehicleType: VehicleType; createdAt: string; awayKm: number | null;
-  passenger: { name: string; rating: number } | null;
+  passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
 export type FareOption = { type: VehicleType; label: string; seats: number; fare: number };
 export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[] };

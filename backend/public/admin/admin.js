@@ -88,12 +88,55 @@
       : '<tr><td class="empty">No announcements sent yet</td></tr>';
   }
 
+  // v2.3 profile photos: signed media URLs from the API (same origin), initials when there is no photo.
+  const AV_COLORS = ['#0E7C66', '#3E63DD', '#8E4EC6', '#D6409F', '#E5484D', '#C2410C', '#0D74CE', '#2F7D4F', '#6E56CF', '#AD5700'];
+  const avColor = n => { let h = 0; for (const ch of String(n || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+  const initials = n => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
+  const av = (u, size = 34) => u && u.avatarUrl
+    ? `<img class="av" src="${esc(u.avatarUrl)}" alt="" loading="lazy" style="width:${size}px;height:${size}px" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av ini',textContent:'${esc(initials(u && u.name))}',style:'width:${size}px;height:${size}px;background:${avColor(u && u.name)}'}))" />`
+    : `<span class="av ini" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px;background:${avColor(u && u.name)}">${esc(initials(u && u.name))}</span>`;
+  const person = (u, sub) => `<div class="who">${av(u)}<div>${esc(u && u.name)}${sub ? `<br><small>${sub}</small>` : ''}</div></div>`;
+  const mb = b => (b / 1048576).toFixed(b >= 10 * 1048576 ? 0 : 1) + ' MB';
+  function storageCard(st) {
+    if (!st) return '';
+    const pct = st.usedPct == null ? null : Math.min(100, st.usedPct);
+    const k = st.kinds || {};
+    const n = x => (k[x] ? k[x].count : 0);
+    return `<div class="storage">
+      <div class="storage-head"><b>Database storage</b><span>${st.dbBytes == null ? 'usage unknown' : `${mb(st.dbBytes)} of ${mb(st.limitBytes)} (${st.usedPct}%)`}</span></div>
+      <div class="bar"><div style="width:${pct || 0}%;background:${pct >= st.quotaPct ? 'var(--danger)' : pct >= 70 ? 'var(--amber)' : 'var(--p)'}"></div></div>
+      <div class="storage-foot">Photos & files ${mb(st.mediaBytes)} · ${n('avatar')} profile · ${n('vehicle')} vehicle · ${n('chatPhoto') + n('chatDoc')} chat · KYC photos ${mb(st.kycBytes)} (${st.kycCount})${pct != null && pct >= st.quotaPct ? ' · <b>uploads paused: storage almost full</b>' : ` · uploads stop at ${st.quotaPct}%`}</div>
+    </div>`;
+  }
+  async function openUser(id) {
+    openPayModal('<p>Loading…</p>');
+    try {
+      const { user: u, stats } = await api('/admin/users/' + id);
+      const v = u.vehicle || {};
+      openPayModal(`
+        <div class="user-head">${av(u, 84)}<div><h3>${esc(u.name)}</h3><div class="muted">${esc(u.phone)}${u.email ? ' · ' + esc(u.email) : ''}</div>
+          <div style="margin-top:6px">${u.isCaptain ? badge(u.kycStatus) : ''} ${u.blocked && !u.deletedAt ? badge('blocked') : ''} ${u.deletedAt ? '<span class="badge s-cancelled">deleted</span>' : ''}</div></div></div>
+        <div class="kv">
+          <div>Rating</div><div>★ ${u.rating} (${u.ratingCount} ratings)</div>
+          <div>Rides taken</div><div>${stats.ridesTaken}${stats.cancelledByRider ? ` · ${stats.cancelledByRider} cancelled by them` : ''}</div>
+          ${u.isCaptain ? `<div>Trips driven</div><div>${stats.tripsDriven}</div>
+          <div>Vehicle</div><div>${esc(v.type)} · ${esc(v.color)} ${esc(v.model)} · <b>${esc(v.plate) || '—'}</b></div>` : ''}
+          <div>Emergency contact</div><div>${u.emergencyContact ? `${esc(u.emergencyContact.name || '—')} · ${esc(u.emergencyContact.phone)}` : '—'}</div>
+          <div>Joined</div><div>${when(u.createdAt)}</div>
+          <div>Last seen</div><div>${when(u.lastSeen)}</div>
+          ${u.deletedAt ? `<div>Deleted</div><div>${when(u.deletedAt)}</div>` : ''}
+        </div>
+        ${u.isCaptain ? `<div class="docs"><div class="doc"><div class="t">Vehicle photo</div>${u.vehiclePhotoUrl ? `<img src="${esc(u.vehiclePhotoUrl)}" alt="Vehicle" onclick="window.open(this.src,'_blank')" />` : '<div class="missing">Not added</div>'}</div>
+          <div class="doc"><div class="t">Profile photo</div>${u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="Profile" onclick="window.open(this.src,'_blank')" />` : '<div class="missing">Not added</div>'}</div></div>` : ''}`);
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
+  }
+
   const rideRows = rides => rides.length ? `
     <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th></tr>
     ${rides.map(r => `<tr>
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
-      <td>${esc(r.passenger?.name)}<br><small>${esc(r.passenger?.phone)}</small></td>
-      <td>${r.captain ? `${esc(r.captain.name)}<br><small>${esc(r.captain.vehicle?.plate)}</small>` : '—'}</td>
+      <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
+      <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
@@ -104,8 +147,8 @@
     $('users').innerHTML = list.length ? `
       <tr><th>Name</th><th>Phone</th><th>Role</th><th>Rating</th><th>Joined</th><th></th></tr>
       ${list.map(u => `<tr>
-        <td>${esc(u.name)}</td><td>${esc(u.phone)}</td>
-        <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.blocked ? badge('blocked') : ''}</td>
+        <td><a href="#" class="userlink" data-user-open="${u.id}">${person(u)}</a></td><td>${esc(u.phone.startsWith('deleted-') ? '—' : u.phone)}</td>
+        <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.phone.startsWith('deleted-') ? '<span class="badge s-cancelled">deleted</span>' : u.blocked ? badge('blocked') : ''}</td>
         <td>★ ${u.rating} (${u.ratingCount})</td><td>${when(u.createdAt)}</td>
         <td><button class="mini ${u.blocked ? '' : 'danger'}" data-block="${u.id}" data-to="${!u.blocked}">${u.blocked ? 'Unblock' : 'Block'}</button></td>
       </tr>`).join('')}` : '<tr><td class="empty">No users found</td></tr>';
@@ -165,6 +208,8 @@
   }
 
   document.addEventListener('click', async e => {
+    const uo = e.target.closest('[data-user-open]');
+    if (uo) { e.preventDefault(); return openUser(uo.dataset.userOpen); }
     const open = e.target.closest('[data-kyc-open]');
     if (open) return openKyc(open.dataset.kycOpen);
     const ap = e.target.closest('[data-kyc-approve]');
@@ -436,7 +481,7 @@
   async function loadView(isCurrent) {
     try {
       if (view === 'dashboard') {
-        const [s, r] = await Promise.all([api('/admin/stats'), api('/admin/rides')]);
+        const [s, r, st] = await Promise.all([api('/admin/stats'), api('/admin/rides'), api('/admin/storage').catch(() => null)]);
         const cards = [
           ['Total users', s.users], ['Captains', s.captains], ['Online captains', s.onlineCaptains],
           ['Active rides', s.active], ['Rides (24h)', s.rides24h], ['Total rides', s.rides],
@@ -449,6 +494,7 @@
         cards.splice(3, 0, ['Payments to review', s.paymentsPending || 0]);
         cards.splice(2, 0, ['KYC pending review', s.kycPending || 0]);
         $('stats').innerHTML = cards.map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+        $('storage').innerHTML = storageCard(st && st.storage);
         $('latest').innerHTML = rideRows(r.rides.slice(0, 10));
       } else if (view === 'earnings') {
         const [d, po, hist] = await Promise.all([api('/admin/earnings?period=' + period), api('/admin/payouts'), api('/admin/payouts/history')]);
@@ -494,7 +540,7 @@
         $('kyc').innerHTML = r.drivers.length ? `
           <tr><th>Driver</th><th>CNIC</th><th>Phone</th><th>Vehicle</th><th>Plate</th><th>Status</th><th>${st === 'pending' ? 'Submitted' : 'Reviewed'}</th><th></th></tr>
           ${r.drivers.map(d => `<tr>
-            <td>${esc(d.fullName || d.name)}${d.fullName && d.fullName !== d.name ? `<br><small>${esc(d.name)}</small>` : ''}</td>
+            <td>${person({ name: d.fullName || d.name, avatarUrl: d.avatarUrl }, d.fullName && d.fullName !== d.name ? esc(d.name) : '')}</td>
             <td>${esc(d.cnic) || '—'}</td><td>${esc(d.phone)}</td>
             <td>${esc(d.vehicle?.type)} · ${esc(d.vehicle?.model)}</td><td>${esc(d.vehicle?.plate)}</td>
             <td>${badge(d.kycStatus)}${d.kycStatus === 'rejected' && d.reason ? `<br><small class="wrap">${esc(d.reason)}</small>` : ''}</td>

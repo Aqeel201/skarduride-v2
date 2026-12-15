@@ -1,6 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
+import type { EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -30,6 +31,30 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   }
 }
 
+/**
+ * Generic file upload (v2.3, used by Phase 4 chat): files up to 2.5 MB go in one request,
+ * bigger ones (documents up to 5 MB) in 1.5 MB chunks so no request passes Vercel's 4.5 MB limit.
+ */
+async function uploadMedia(f: { kind: MediaKind; base64: string; contentType: string; filename?: string; rideId?: string }, onProgress?: (done: number) => void): Promise<MediaFile> {
+  const size = base64Bytes(f.base64);
+  if (size <= SINGLE_MAX_BYTES) {
+    const r = await request<{ media: MediaFile }>('POST', '/media', { kind: f.kind, data: f.base64, contentType: f.contentType, filename: f.filename, rideId: f.rideId }, 90000);
+    onProgress?.(1); return r.media;
+  }
+  const start = await request<{ uploadId: string; chunks: number }>('POST', '/media/uploads', { kind: f.kind, size, contentType: f.contentType, filename: f.filename, rideId: f.rideId });
+  const parts = base64Chunks(f.base64);
+  for (let i = 0; i < parts.length; i++) {
+    let tries = 0;
+    for (;;) { // one retry per chunk on a flaky connection
+      try { await request('POST', `/media/uploads/${start.uploadId}/chunks/${i}`, { data: parts[i] }, 90000); break; }
+      catch (e) { if (++tries > 1 || (e instanceof ApiError && e.status >= 400 && e.status < 500)) throw e; }
+    }
+    onProgress?.((i + 1) / (parts.length + 1));
+  }
+  const r = await request<{ media: MediaFile }>('POST', `/media/uploads/${start.uploadId}/complete`, {}, 60000);
+  onProgress?.(1); return r.media;
+}
+
 export const api = {
   requestOtp: (phone: string) =>
     request<{ ok: boolean; phone: string; isNewUser: boolean; demo: boolean; demoCode?: string }>('POST', '/auth/request-otp', { phone }),
@@ -42,7 +67,15 @@ export const api = {
   registerPush: (b: { token: string; app: 'customer' | 'captain'; platform: string; enabled: boolean; lang?: string }) =>
     request<{ ok: boolean; enabled: boolean }>('POST', '/push/register', b),
   unregisterPush: (token: string) => request<{ ok: boolean }>('POST', '/push/unregister', { token }),
-  updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
+  updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle>; emergencyContact?: EmergencyContact | null }) => request<{ user: User }>('PATCH', '/me', patch),
+  // v2.3 profile: photos (base64 JPEG from src/media/photo.ts), stats, account deletion
+  setAvatar: (base64: string) => request<{ user: User }>('PUT', '/me/avatar', { data: base64, contentType: 'image/jpeg' }, 60000),
+  removeAvatar: () => request<{ user: User }>('DELETE', '/me/avatar'),
+  setVehiclePhoto: (base64: string) => request<{ user: User }>('PUT', '/me/vehicle-photo', { data: base64, contentType: 'image/jpeg' }, 60000),
+  removeVehiclePhoto: () => request<{ user: User }>('DELETE', '/me/vehicle-photo'),
+  meStats: () => request<ProfileStats>('GET', '/me/stats'),
+  deleteAccount: () => request<{ ok: boolean }>('POST', '/me/delete', { confirm: 'DELETE' }),
+  uploadMedia,
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),
   kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),
   uploadKycImage: (kind: KycKind, base64: string) =>

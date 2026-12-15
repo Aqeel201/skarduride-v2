@@ -185,6 +185,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./phase2')({ call, ok, BASE, P, C, pickup, drop });
   // v2.2 Phase 3: push notifications (test/phase3.js, Expo push API mocked)
   await require('./phase3')({ call, ok, BASE, P, C, pickup, drop });
+  // v2.3 Phase 2: profile photos, media storage, emergency contact, stats, account deletion (test/v23p2.js)
+  await require('./v23p2')({ call, ok, BASE, P, C });
   // app version (update check)
   const ver = await call('GET', '/app/version');
   ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);

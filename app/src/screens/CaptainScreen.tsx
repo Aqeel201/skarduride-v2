@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
+import { Avatar } from '../components/Avatar';
 import { Button, Card, Chip, Empty, Row } from '../components/ui';
 import { POLL_MS } from '../config';
 import { useAuth } from '../context/AuthContext';
@@ -185,7 +186,8 @@ function CaptainDashboard() {
           padding={{ top: insets.top + 100, bottom: 50, left: 50, right: 50 }}
         />
         <View style={[styles.statusBar, { top: insets.top + 10 }]}>
-          <View>
+          <Avatar name={user!.name} uri={user!.avatarUrl} size={40} style={{ marginRight: 10 }} />
+          <View style={{ flex: 1 }}>
             <Text style={styles.statusTitle}>{online ? t('c.online') : t('c.offline')}</Text>
             <Text style={styles.statusSub}>{VEHICLES[user!.vehicle!.type].icon} {user!.vehicle!.plate} · ★ {user!.rating.toFixed(1)}</Text>
           </View>
@@ -201,7 +203,13 @@ function CaptainDashboard() {
               <Chip text={captainStatusText(current.status, t)} />
               <Text style={styles.fare}>{pkr(current.fare)}</Text>
             </Row>
-            <Text style={styles.passenger}>{current.passenger?.name}  <Text style={{ color: colors.accent }}>★ {current.passenger?.rating.toFixed(1)}</Text></Text>
+            <Row style={{ gap: 12, marginTop: 10, marginBottom: 6 }}>
+              <Avatar name={current.passenger?.name} uri={current.passenger?.avatarUrl} size={52} testID="rider-avatar" />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.passenger, { marginTop: 0, marginBottom: 0 }]} numberOfLines={1}>{current.passenger?.name}</Text>
+                <Text style={{ color: colors.accent, fontWeight: '700', marginTop: 2 }}>★ {current.passenger?.rating.toFixed(1)}</Text>
+              </View>
+            </Row>
             <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
             <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
             <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
@@ -244,7 +252,13 @@ function CaptainDashboard() {
                   </Row>
                   <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
                   <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
-                  <Text style={styles.meta}>{t('c.trip', { km: km(r.distanceKm) })} · {r.passenger?.name} ★ {r.passenger?.rating.toFixed(1)}</Text>
+                  <Row style={{ gap: 10, marginTop: 10 }}>
+                    <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reqName} numberOfLines={1}>{r.passenger?.name}  <Text style={{ color: colors.accent }}>★ {r.passenger?.rating.toFixed(1)}</Text></Text>
+                      <Text style={[styles.meta, { marginTop: 0 }]}>{t('c.trip', { km: km(r.distanceKm) })}</Text>
+                    </View>
+                  </Row>
                   <Button title={t('c.accept')} onPress={() => accept(r.id)} loading={busyId === r.id} style={{ marginTop: 12, height: 48 }} />
                 </Card>
               ))
@@ -302,6 +316,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   panel: { flex: 1, marginTop: -18, backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
   section: { fontSize: 13, fontWeight: '800', color: colors.muted, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 10 },
   fare: { fontSize: 22, fontWeight: '800', color: colors.text },
+  reqName: { fontSize: 15, fontWeight: '700', color: colors.text },
   passenger: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 10, marginBottom: 6 },
   line: { fontSize: 15, color: colors.text, marginTop: 6 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 6 },

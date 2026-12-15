@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
+import { Avatar } from '../components/Avatar';
 import PlacePicker from '../components/PlacePicker';
+import { API_URL } from '../config';
+import { mediaUri } from '../media/mediaUtils';
 import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
 import { Button, Card, Chip, Row, Stars } from '../components/ui';
 import { useT } from '../i18n/LanguageContext';
@@ -295,12 +298,16 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
       {c ? (
         <Card style={styles.captain}>
           <Row style={{ gap: 12 }}>
-            <View style={styles.avatar}><Text style={styles.avatarText}>{c.name.charAt(0).toUpperCase()}</Text></View>
+            <Avatar name={c.name} uri={c.avatarUrl} size={56} testID="captain-avatar" />
             <View style={{ flex: 1 }}>
-              <Text style={styles.capName}>{c.name}  <Text style={styles.capRating}>★ {c.rating.toFixed(1)}</Text></Text>
-              <Text style={styles.meta}>{c.vehicle.color} {c.vehicle.model}</Text>
+              <Text style={styles.capName} numberOfLines={1}>{c.name}</Text>
+              <Text style={styles.capRating}>★ {c.rating.toFixed(1)}{c.ratingCount ? <Text style={styles.meta}>  ({c.ratingCount})</Text> : null}</Text>
+              <Text style={styles.meta} numberOfLines={1}>{c.vehicle.color} {c.vehicle.model}</Text>
             </View>
-            <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
+            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+              {c.vehiclePhotoUrl ? <Image source={{ uri: mediaUri(c.vehiclePhotoUrl, API_URL) }} style={styles.vehThumb} resizeMode="cover" /> : null}
+              <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
+            </View>
           </Row>
           <Button title={t('p.callCaptain')} icon="📞" variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(`tel:${c.phone}`)} />
         </Card>
@@ -334,7 +341,8 @@ function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip 
       {isOnline(ride.payment?.method)
         ? <View style={{ alignSelf: 'stretch' }}><RidePaymentBox ride={ride} methods={methods} onRide={onRide} /></View>
         : <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>}
-      <Text style={[styles.meta, { marginTop: 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
+      {ride.captain ? <Avatar name={ride.captain.name} uri={ride.captain.avatarUrl} size={64} style={{ marginTop: 16 }} /> : null}
+      <Text style={[styles.meta, { marginTop: ride.captain ? 8 : 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
       <Stars value={stars} onChange={setStars} size={38} />
       <Button title={t('p.submitRating')} onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
       <Button title={t('common.skip')} variant="ghost" onPress={onSkip} style={{ alignSelf: 'stretch', height: 44 }} />
@@ -371,10 +379,9 @@ const useStyles = makeStyles((colors, shadow) => ({
   quickText: { fontWeight: '700', color: colors.text },
   pulse: { width: 12, height: 12, borderRadius: 6 },
   captain: { marginTop: 14, padding: 14 },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: colors.onPrimary, fontSize: 20, fontWeight: '800' },
+  vehThumb: { width: 64, height: 48, borderRadius: 8, backgroundColor: colors.segment },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
-  capRating: { color: colors.accent, fontSize: 14 },
+  capRating: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 1 },
   plate: { backgroundColor: colors.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: colors.border },
   plateText: { fontWeight: '800', letterSpacing: 1, color: colors.text },
   tripBox: { marginTop: 14, backgroundColor: colors.bg, borderRadius: radius.md, padding: 14, gap: 6 },

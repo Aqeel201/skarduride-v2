@@ -173,3 +173,59 @@ liveBus.invalidate('history');   // History tab foran reload
 set(next);
 try { return await commit(); } catch (e) { set(prev); throw e; }
 ```
+
+## ✅ Phase 2 mukammal: profile photos + zaroori profile features
+
+- **Profile photo (dono apps):** Profile par photo tap → *Photo khenchein / Gallery se chunein / Photo hatayein*. Phone ka crop box (square), phir app khud **512 px JPEG, ~150 KB se kam** bana deti hai (zarurat ho to 4 dafa chhoti/kam quality). Upload ke dauran nayi photo foran nazar aati hai, fail ho to purani wapas. Photo na ho to **initials avatar** (naam se hamesha wohi rang), aur aik chhota "Add photo" nudge.
+- **Photo har jagah:** rider ko captain ki photo + **gaari ki photo** + plate + rating count (accept sheet / ride screen / rating screen), captain ko rider ki photo (ride requests, current ride), dono ki **ride history**, Captain app ke status bar mein apni photo, **admin** mein users / captains / KYC / rides lists aur user detail.
+- **Captain vehicle photo:** Profile › My vehicle mein 4:3 photo (960 px, ~250 KB). Vehicle detail (model / plate) verification ka hissa hai, is liye locked; photo kabhi bhi badal sakte hain.
+- **Profile mein naya:** stats asli server se (`GET /api/me/stats`: rides / trips, km, rating + count, member since), "175 km with SkarduRide", naam edit (khali naam mana), number read-only (login hai), **Emergency contact** (naam + number, apna number mana, sirf user + admin dekh sakte hain) + "Rescue 1122 / Police 15" call button, **Delete account** (do dafa confirm; active ride ya baqi commission ho to mana; naam / number / photos / emergency contact / KYC photos / push tokens hat jate hain, rides record ke liye bina detail ke rehti hain; wohi number dobara fresh signup kar sakta hai — Google Play ki shart).
+- **Admin:** user par click → detail (photo, vehicle photo, rides taken / trips driven, emergency contact, last seen, deleted). Dashboard par **Database storage meter** (Atlas M0 512 MB mein se kitna, photos / files / KYC alag).
+- **Purani apps (v2.1.5 / v2.2):** sirf naye fields (`avatarUrl`, `vehiclePhotoUrl`, `emergencyContact`, `ratingCount`) aur naye endpoints — koi purana field nahi badla.
+- **Tests:** backend unit **44** ✅ (+5 media) · end-to-end **254** ✅ (+59: upload / serve / auth / size limits / chunks / chat access / storage / delete) · app tests **13** ✅ (+6 photo helpers) · push config ✅ · typecheck ✅.
+
+**Storage design (Phase 4 chat bhi yahi use karegi):**
+- **MongoDB GridFS** (bucket `media`) usi Atlas cluster par — koi naya service / account / kharcha nahi. Kinds: `avatar` (1 MB), `vehicle` (1 MB), `chatPhoto` (1 MB), `chatDoc` (5 MB: pdf / docx / xlsx / txt / images). Server bytes se type pehchanta hai (sirf naam / header par bharosa nahi).
+- **Vercel 4.5 MB body limit:** aik request mein zyada se zyada 2.5 MB file (base64 ≈ 3.4 MB). Bari file (5 MB document) **1.5 MB chunks** mein: `POST /api/media/uploads` → `POST …/chunks/:n` → `POST …/complete` (sha256 check). Chunks Mongo mein 1 ghanta (TTL) — serverless mein har request alag instance par ho sakti hai.
+- **Access:** `GET /api/media/:id` — signed URL (`?e=&s=`, HMAC, 7–14 din), ya user token (profile / vehicle photo: koi bhi logged-in user; chat files: sirf us ride ka rider / captain), ya admin token. Cache: `private, max-age=604800, immutable` + ETag (304). Photo badlo = nayi id, purani foran delete.
+- **512 MB limit:** apps compress karti hain, har kind ki hard limit, uploads **90% par ruk jate hain** (`MEDIA_QUOTA_PCT`), admin meter. Andaza: 1,000 users ki photo ≈ 60–100 MB. KYC photos waise hi apni purani collection mein.
+- Optional env (naye, koi purana nahi badla): `MEDIA_DB_LIMIT_MB`, `MEDIA_QUOTA_PCT`, `MEDIA_SECRET` (warna JWT_SECRET).
+
+**Previews:** `phase2-rider-profile-{light,dark}-en(-details)`, `phase2-rider-profile-light-ur(-details)`, `phase2-rider-profile-nophoto-light`, `phase2-rider-profile-bottom-{light,dark}`, `phase2-captain-profile-*`, `phase2-captain-vehicle-*`, `phase2-rider-captain-card-light-en / -dark-ur`, `phase2-captain-requests-*`, `phase2-captain-ride-*`, `phase2-rider-history-*`, `phase2-admin-{dashboard,users,user-detail}-*` + **`phase2-overview.png`**. (v2.2 ka purana Phase 2 overview ab `v22-phase2-overview.png`.)
+
+### 📘 Seekho: GridFS (MongoDB mein files)
+- **Kya bana:** photos / documents database mein hi, alag storage service ke baghair.
+- **File:** `backend/src/media.js`
+- **Concept:** MongoDB ka aik document 16 MB tak hota hai. GridFS file ko 255 KB ke tukron (`media.chunks`) mein todta hai aur aik "index" document (`media.files`: size, type, owner) rakhta hai.
+```js
+const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'media' });
+const up = bucket.openUploadStreamWithId(id, name, { metadata: { owner, kind, contentType } });
+up.end(buffer);                       // likhna
+bucket.openDownloadStream(id);        // parhna (stream)
+```
+
+### 📘 Seekho: Signed URL
+- **Concept:** `<Image>` aur admin ka `<img>` header (token) nahi bhej sakte. Is liye server URL ke sath aik "muhr" lagata hai: `HMAC(secret, id + expiry)`. Bina secret ke koi muhr nahi bana sakta; expiry badlo to muhr ghalat.
+```js
+const exp = (Math.floor(now / WEEK) + 2) * WEEK;     // hafte ki hadd tak gol: URL kai din wohi rehta hai -> cache hit
+const s = crypto.createHmac('sha256', secret).update(`media:${id}:${exp}`).digest('base64url');
+```
+URL sirf unhi responses mein jata hai jinhein photo dekhne ki ijazat hai.
+
+### 📘 Seekho: Chunked upload (serverless limit se bachna)
+- **File:** `backend/src/routes/media.js`, `app/src/api/client.ts` (`uploadMedia`)
+- **Concept:** 1.5 MB = 2,097,152 base64 characters (4 ka multiple), is liye base64 ko seedha kaat sakte hain, decode ki zarurat nahi. Har tukra alag request, aakhir mein server jor kar sha256 check karta hai.
+```ts
+const step = (CHUNK_BYTES / 3) * 4;
+for (let i = 0; i < b64.length; i += step) parts.push(b64.slice(i, i + step));
+```
+
+### 📘 Seekho: Photo compress karna (app mein)
+- **File:** `app/src/media/photo.ts`, `app/src/media/mediaUtils.ts`
+- **Concept:** 12 MP camera photo ≈ 4 MB. `expo-image-manipulator` se crop + 512 px resize + JPEG quality 0.72 ≈ 40–80 KB. Budget se bari ho to agla qadam (kam quality, chhota size).
+```ts
+for (const step of compressionSteps('avatar')) {
+  const out = await manipulateAsync(uri, [{ resize: { width: step.side } }], { compress: step.quality, format: SaveFormat.JPEG, base64: true });
+  if (base64Bytes(out.base64!) <= 150 * 1024) return out;
+}
+```

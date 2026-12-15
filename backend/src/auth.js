@@ -23,4 +23,8 @@ function requireAdmin(req, res, next) {
     next();
   } catch (e) { res.status(401).json({ error: 'Admin login required' }); }
 }
-module.exports = { sign, requireUser, requireAdmin };
+// Reads a Bearer token without rejecting the request (media endpoint accepts several kinds of auth).
+function peek(req) {
+  try { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? jwt.verify(h.slice(7), secret()) : null; } catch { return null; }
+}
+module.exports = { sign, requireUser, requireAdmin, peek };

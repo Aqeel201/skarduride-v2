@@ -17,6 +17,11 @@ const UserSchema = new Schema({
   rating: { type: Number, default: 5 },
   ratingCount: { type: Number, default: 0 },
   blocked: { type: Boolean, default: false },
+  // v2.3: profile photo + captain's vehicle photo (GridFS ids in bucket "media", see src/media.js).
+  photo: { avatar: { type: Schema.Types.ObjectId }, vehicle: { type: Schema.Types.ObjectId } },
+  // v2.3: someone to call in an emergency (shown only to the user themself and admins).
+  emergencyContact: { name: { type: String, default: '' }, phone: { type: String, default: '' } },
+  deletedAt: Date, // v2.3: account deleted by the user (anonymised; rides stay for records)
   // Driver verification (KYC). Drivers must be approved by an admin before going online or taking rides.
   kyc: {
     status: { type: String, enum: ['not_submitted', 'pending', 'approved', 'rejected'], default: 'not_submitted', index: true },
