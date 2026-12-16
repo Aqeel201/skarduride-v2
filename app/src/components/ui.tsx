@@ -6,9 +6,9 @@ import { notifyInputFocused } from './KeyboardAware';
 
 type BtnProps = {
   title: string; onPress?: () => void; loading?: boolean; disabled?: boolean;
-  variant?: 'primary' | 'outline' | 'danger' | 'ghost' | 'accent'; style?: StyleProp<ViewStyle>; icon?: string;
+  variant?: 'primary' | 'outline' | 'danger' | 'ghost' | 'accent'; style?: StyleProp<ViewStyle>; icon?: string; testID?: string;
 };
-export function Button({ title, onPress, loading, disabled, variant = 'primary', style, icon }: BtnProps) {
+export function Button({ title, onPress, loading, disabled, variant = 'primary', style, icon, testID }: BtnProps) {
   const { colors } = useTheme();
   const styles = useStyles();
   const off = disabled || loading;
@@ -25,6 +25,7 @@ export function Button({ title, onPress, loading, disabled, variant = 'primary',
       style={({ pressed }) => [styles.btn, v.box, off && styles.off, pressed && !off && styles.pressed, style]}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!off, busy: !!loading }}
+      testID={testID}
     >
       {loading ? <ActivityIndicator color={v.text} /> : <Text style={[styles.btnText, { color: v.text }]}>{icon ? `${icon}  ` : ''}{title}</Text>}
     </Pressable>

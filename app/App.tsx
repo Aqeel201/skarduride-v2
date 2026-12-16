@@ -11,6 +11,7 @@ import MainTabs from './src/navigation/MainTabs';
 import AuthScreen from './src/screens/AuthScreen';
 import { ThemeProvider, useTheme } from './src/theme';
 import UpdateBanner from './src/update/UpdateBanner';
+import { DialogHost } from './src/dialog/Dialog';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -37,6 +38,7 @@ export default function App() {
               <CommsProvider>
                 <Root />
                 <UpdateBanner />
+                <DialogHost />
               </CommsProvider>
             </PushProvider>
           </AuthProvider>

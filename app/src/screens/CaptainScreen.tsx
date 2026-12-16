@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { Avatar } from '../components/Avatar';
@@ -25,6 +25,9 @@ import { CommissionBanner, OverdueBanner, useCommission } from '../components/Co
 import type { StringKey } from '../i18n/strings';
 import { BonusList, Celebration, ChallengeCard, useRewards, type CelebrationInfo } from '../rewards/Rewards';
 import { captainMoney } from '../rewards/logic';
+import { SlideSheet } from '../components/SlideSheet';
+import { autoOpenOnRequests } from '../components/sheetLogic';
+import { showAlert } from '../dialog/Dialog';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -48,6 +51,9 @@ function CaptainDashboard() {
   const [serverBlock, setServerBlock] = useState<Overdue | null>(null);
   const [route, setRoute] = useState<[number, number][] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Slide-up sheet (OTA polish): compact keeps the map big; it opens by itself when new requests come in.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetH, setSheetH] = useState(200);
   // v2.3 P3: continuous GPS while online (every ~10 s / 25 m) and on a ride (every 2 s / 4 m). The fix rides along
   // on the requests poll (2.5 s on a ride), so the rider's map moves without any extra request.
   const fix = useLiveLocation(current ? 'ride' : online ? 'online' : null);
@@ -103,6 +109,11 @@ function CaptainDashboard() {
     return () => { deactivateKeepAwake('skarduride-ride').catch(() => {}); };
   }, [!!current]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const prevReq = useRef(0);
+  useEffect(() => { if (autoOpenOnRequests(prevReq.current, requests.length)) setSheetOpen(true); prevReq.current = requests.length; }, [requests.length]);
+  // A new ride starts compact (navigation); back to idle starts compact too.
+  useEffect(() => { setSheetOpen(false); }, [current?.id]);
+
   // Navigation view: live route from me to the pickup (then the drop-off), ETA, follow mode.
   const mapRef = useRef<MapHandle>(null);
   const [follow, setFollow] = useState(true);
@@ -120,7 +131,7 @@ function CaptainDashboard() {
       if (!v) setRequests([]); else runPoll();
     } catch (e: any) {
       setOnline(!v);
-      Alert.alert(t('c.status'), e.message);
+      showAlert(t('c.status'), e.message);
       if (e?.data?.overdue) { setServerBlock(e.data.overdue); loadCommission(); }
       if (e?.data?.kycStatus) refresh().catch(() => {}); // verification changed (e.g. revoked): show the KYC screen
     }
@@ -138,7 +149,7 @@ function CaptainDashboard() {
       liveBus.invalidate('history');
     } catch (e: any) {
       setRequests(before);
-      Alert.alert(t('c.request'), e.message);
+      showAlert(t('c.request'), e.message);
       runPoll();
     } finally {
       taking.current.delete(id);
@@ -166,17 +177,17 @@ function CaptainDashboard() {
         const money = captainMoney(ride);
         const pay = ride.payment;
         const online = pay && pay.method !== 'cash';
-        if (online && pay.status === 'paid') Alert.alert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
-        else if (online) Alert.alert(t('c.tripComplete'), t('c.notPaidDone', { fare: pkr(ride.fare) }), [
+        if (online && pay.status === 'paid') showAlert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
+        else if (online) showAlert(t('c.tripComplete'), t('c.notPaidDone', { fare: pkr(ride.fare) }), [
           { text: t('common.no'), style: 'cancel' },
-          { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => liveBus.invalidate('earnings', 'commission', 'history')).catch((err: any) => Alert.alert(t('c.status'), err.message)); } },
+          { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => liveBus.invalidate('earnings', 'commission', 'history')).catch((err: any) => showAlert(t('c.status'), err.message)); } },
         ]);
-        else if (money.topUp > 0) Alert.alert(t('c.tripComplete'), t('rw.cap.doneCash', { fare: pkr(money.collect), topUp: pkr(money.topUp), earn: pkr(money.earn) }));
-        else Alert.alert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
+        else if (money.topUp > 0) showAlert(t('c.tripComplete'), t('rw.cap.doneCash', { fare: pkr(money.collect), topUp: pkr(money.topUp), earn: pkr(money.earn) }));
+        else showAlert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
       } else setCurrent(ride);
     } catch (e: any) {
       setCurrent(prev);
-      Alert.alert(t('c.status'), e.message);
+      showAlert(t('c.status'), e.message);
       runPoll();
     } finally {
       setBusyId(null);
@@ -185,14 +196,14 @@ function CaptainDashboard() {
 
   const release = () => {
     if (!current) return;
-    Alert.alert(t('c.releaseTitle'), t('c.releaseMsg'), [
+    showAlert(t('c.releaseTitle'), t('c.releaseMsg'), [
       { text: t('common.no'), style: 'cancel' },
       { text: t('common.yes'), style: 'destructive', onPress: async () => {
         const prev = current;
         try { await optimistic<Ride | null, unknown>(prev, null, setCurrent, () => api.cancelRide(prev.id)); runPoll(); }
-        catch (e: any) { Alert.alert(t('c.status'), e.message); }
+        catch (e: any) { showAlert(t('c.status'), e.message); }
       } },
-    ]);
+    ], { icon: "🚫" });
   };
 
   // Turn-by-turn in Google Maps: straight into navigation on Android (two-wheeler mode for bikes), web link otherwise.
@@ -216,9 +227,37 @@ function CaptainDashboard() {
   const actionLabel = current?.status === 'accepted' ? t('c.atPickup') : current?.status === 'arriving' ? t('c.startTrip') : t('c.completeTrip');
   const target = current && (current.status === 'ontrip' ? current.drop : current.pickup);
 
+  const recenterBtn = (
+    <Pressable style={styles.recenter} onPress={() => { setFollow(true); mapRef.current?.recenter(); }}
+      accessibilityLabel={t('map.recenter')} testID="recenter">
+      <LocateIcon color={colors.primary} active={!current || follow} />
+    </Pressable>
+  );
+  const above = (
+    <View pointerEvents="box-none">
+      {recenterBtn}
+      {current && legTarget ? (
+        <View style={styles.navCard} testID="nav-card">
+          <View style={{ flex: 1 }}>
+            <Text style={styles.navTitle} numberOfLines={1}>
+              {leg === 'drop' ? t('nav.toDrop') : t('nav.toPickup')}{nav.etaMin != null ? `  ·  ${t('trk.min', { n: nav.etaMin })}` : ''}
+            </Text>
+            <Text style={styles.navSub} numberOfLines={1}>{nav.remainingKm != null ? `${km(nav.remainingKm)} · ` : ''}{legTarget.name}</Text>
+          </View>
+          <Pressable style={styles.navGoogle} onPress={() => navigateTo(legTarget.lat, legTarget.lng)} testID="open-google-maps">
+            <Text style={styles.navGoogleText}>🧭 {t('nav.google')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+  const refreshCtl = <RefreshControl refreshing={pulling} onRefresh={pullRefresh} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />;
+  const hint = { open: t('sheet.more'), close: t('sheet.less') };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <View style={[styles.mapBox, current ? { height: '54%' } : null]}>
+      {/* Full-screen map (OTA polish); details live in the slide-up sheet below. */}
+      <View style={StyleSheet.absoluteFill}>
         <MapView
           ref={mapRef}
           me={current ? null : myPos}
@@ -235,121 +274,121 @@ function CaptainDashboard() {
           etaLabel={current && nav.etaMin != null ? (nav.etaMin === 0 ? t('trk.here') : t('trk.min', { n: nav.etaMin })) : null}
           etaTarget={leg}
           attribTop={insets.top + 84}
-          padding={current ? { top: insets.top + 110, bottom: 130, left: 50, right: 50 } : { top: insets.top + 100, bottom: 50, left: 50, right: 50 }}
+          padding={{ top: insets.top + (current ? 110 : 100), bottom: Math.min(sheetH + (current ? 96 : 30), 640), left: 50, right: 50 }}
         />
-        {current && legTarget ? (
-          <View style={styles.navCard} testID="nav-card">
-            <View style={{ flex: 1 }}>
-              <Text style={styles.navTitle} numberOfLines={1}>
-                {leg === 'drop' ? t('nav.toDrop') : t('nav.toPickup')}{nav.etaMin != null ? `  ·  ${t('trk.min', { n: nav.etaMin })}` : ''}
-              </Text>
-              <Text style={styles.navSub} numberOfLines={1}>{nav.remainingKm != null ? `${km(nav.remainingKm)} · ` : ''}{legTarget.name}</Text>
-            </View>
-            <Pressable style={styles.navGoogle} onPress={() => navigateTo(legTarget.lat, legTarget.lng)} testID="open-google-maps">
-              <Text style={styles.navGoogleText}>🧭 {t('nav.google')}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        <Pressable style={[styles.recenter, { bottom: current ? 96 : 30 }]} onPress={() => { setFollow(true); mapRef.current?.recenter(); }}
-          accessibilityLabel={t('map.recenter')} testID="recenter">
-          <LocateIcon color={colors.primary} active={!current || follow} />
-        </Pressable>
-        <View style={[styles.statusBar, { top: insets.top + 10 }]}>
-          <Avatar name={user!.name} uri={user!.avatarUrl} size={40} style={{ marginRight: 10 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.statusTitle}>{online ? t('c.online') : t('c.offline')}</Text>
-            <Text style={styles.statusSub}>{VEHICLES[user!.vehicle!.type].icon} {user!.vehicle!.plate} · ★ {user!.rating.toFixed(1)}</Text>
-          </View>
-          <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: colors.track }} thumbColor="#fff" disabled={!!current || (blocked && !online)} />
+      </View>
+      <View style={[styles.statusBar, { top: insets.top + 10 }]}>
+        <Avatar name={user!.name} uri={user!.avatarUrl} size={40} style={{ marginRight: 10 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.statusTitle}>{online ? t('c.online') : t('c.offline')}</Text>
+          <Text style={styles.statusSub}>{VEHICLES[user!.vehicle!.type].icon} {user!.vehicle!.plate} · ★ {user!.rating.toFixed(1)}</Text>
         </View>
+        <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.primary, false: colors.track }} thumbColor="#fff" disabled={!!current || (blocked && !online)} />
       </View>
 
-      <ScrollView style={styles.panel} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullRefresh} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />}>
-        {current ? (
-          <Card>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Chip text={captainStatusText(current.status, t)} />
-              <Text style={styles.fare}>{pkr(captainMoney(current).earn)}</Text>
-            </Row>
-            <Row style={{ gap: 12, marginTop: 10, marginBottom: 6 }}>
-              <Avatar name={current.passenger?.name} uri={current.passenger?.avatarUrl} size={52} testID="rider-avatar" />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.passenger, { marginTop: 0, marginBottom: 0 }]} numberOfLines={1}>{current.passenger?.name}</Text>
-                <Text style={{ color: colors.accent, fontWeight: '700', marginTop: 2 }}>★ {current.passenger?.rating.toFixed(1)}</Text>
-              </View>
-            </Row>
-            <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
-            <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
-            <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
-            {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
-            {captainMoney(current).topUp > 0 ? (
-              <View style={styles.topUp} testID="topup-line"><Text style={styles.topUpText}>🎁 {t('rw.cap.topUp', { earn: pkr(captainMoney(current).earn), topUp: pkr(captainMoney(current).topUp) })}</Text></View>
-            ) : null}
-            {current.status === 'ontrip' && current.payment && current.payment.method !== 'cash' && current.payment.status !== 'paid' ? (
-              <Button title={t('c.cashCollected')} variant="outline" style={{ marginTop: 8, height: 42 }}
-                onPress={() => api.cashCollected(current.id).then(r => setCurrent(r.ride)).catch((e: any) => Alert.alert(t('c.status'), e.message))} />
-            ) : null}
-            <RideCommsButtons ride={current} style={{ marginTop: 14 }} />
-            {target ? <Button title={t('c.navigate')} icon="🧭" variant="outline" style={{ marginTop: 10, height: 46 }} onPress={() => navigateTo(target.lat, target.lng)} /> : null}
-            <Button title={actionLabel} onPress={advance} loading={busyId === current.id} style={{ marginTop: 10 }} />
-            {current.status !== 'ontrip' ? <Button title={t('c.leaveRide')} variant="ghost" onPress={release} style={{ height: 42 }} /> : null}
-          </Card>
-        ) : (
-          <>
-            <OverdueBanner data={commissionInfo} onPaid={setCommission} />
-            {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
-            {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
-            {earnings ? (
-              <Row style={{ gap: 10, marginBottom: 14 }}>
-                <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />
-                <Stat label={t('c.todayTrips')} value={String(earnings.today.trips)} />
-                <Stat label={t('c.week')} value={pkr(earnings.week.net)} />
+      {current ? (
+        <SlideSheet key={`ride-${current.id}`} expanded={sheetOpen} onExpandedChange={setSheetOpen} onRestHeight={setSheetH} hint={hint} above={above} testID="captain-ride-sheet"
+          header={
+            <View>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <Chip text={captainStatusText(current.status, t)} />
+                <Text style={styles.fare}>{pkr(captainMoney(current).earn)}</Text>
               </Row>
-            ) : null}
-            <Text style={styles.section}>{online ? t('c.newRequests', { n: requests.length }) : t('c.requests')}</Text>
-            {blocked ? (
-              <Empty icon="⛔" title={t('c.blockedTitle')} sub={t('c.blockedPay')} />
-            ) : !online ? (
-              <Empty icon="😴" title={t('c.offlineTitle')} sub={t('c.offlineSub')} />
-            ) : requests.length === 0 ? (
-              <Empty icon="📡" title={t('c.waiting')} sub={t('c.checking', { s: POLL_MS / 1000 })} />
-            ) : (
-              requests.map(r => (
-                <Card key={r.id} style={{ marginBottom: 12 }}>
-                  <Row style={{ justifyContent: 'space-between' }}>
-                    <Text style={styles.fare}>{pkr(r.fare)}</Text>
-                    <Text style={styles.meta}>{r.awayKm != null ? t('c.away', { km: r.awayKm }) : ''}{timeAgo(r.createdAt, t)}</Text>
-                  </Row>
-                  <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
-                  <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
-                  {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
-                  <Row style={{ gap: 10, marginTop: 10 }}>
-                    <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.reqName} numberOfLines={1}>{r.passenger?.name}  <Text style={{ color: colors.accent }}>★ {r.passenger?.rating.toFixed(1)}</Text></Text>
-                      <Text style={[styles.meta, { marginTop: 0 }]}>{t('c.trip', { km: km(r.distanceKm) })}</Text>
-                    </View>
-                  </Row>
-                  <Button title={t('c.accept')} onPress={() => accept(r.id)} loading={busyId === r.id} style={{ marginTop: 12, height: 48 }} />
-                </Card>
-              ))
-            )}
-            {earnings ? (
-              <Card style={{ marginTop: 8 }}>
-                <Text style={styles.section}>{t('c.summary')}</Text>
-                <EarnRow label={t('c.totalTrips')} value={String(earnings.all.trips)} />
-                <EarnRow label={t('c.gross')} value={pkr(earnings.all.gross)} />
-                <EarnRow label={t('c.commission', { pct: Math.round(earnings.commissionRate * 100) })} value={`- ${pkr(earnings.all.commission)}`} />
-                {earnings.all.bonus ? <EarnRow label={`🏆 ${t('c.bonus')}`} value={`+ ${pkr(earnings.all.bonus)}`} /> : null}
-                <EarnRow label={t('c.net')} value={pkr(earnings.all.net)} bold />
-                {rewards?.captain?.history?.length ? <BonusList items={rewards.captain.history} /> : null}
-                <EarnRow label={t('c.distance')} value={km(earnings.all.km)} />
+              <Row style={{ gap: 12, marginTop: 10 }}>
+                <Avatar name={current.passenger?.name} uri={current.passenger?.avatarUrl} size={44} testID="rider-avatar" />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.passenger} numberOfLines={1}>{current.passenger?.name}  <Text style={{ color: colors.accent, fontWeight: '700' }}>★ {current.passenger?.rating.toFixed(1)}</Text></Text>
+                  <Text style={[styles.meta, { marginTop: 2 }]} numberOfLines={1}>{leg === 'drop' ? '🔴' : '🟢'}  {legTarget?.name}</Text>
+                </View>
+              </Row>
+              <RideCommsButtons ride={current} style={{ marginTop: 10 }} />
+            </View>
+          }
+          footer={<Button title={actionLabel} onPress={advance} loading={busyId === current.id} testID="ride-action" />}>
+          <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
+          <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
+          <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
+          {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
+          {captainMoney(current).topUp > 0 ? (
+            <View style={styles.topUp} testID="topup-line"><Text style={styles.topUpText}>🎁 {t('rw.cap.topUp', { earn: pkr(captainMoney(current).earn), topUp: pkr(captainMoney(current).topUp) })}</Text></View>
+          ) : null}
+          {current.status === 'ontrip' && current.payment && current.payment.method !== 'cash' && current.payment.status !== 'paid' ? (
+            <Button title={t('c.cashCollected')} variant="outline" style={{ marginTop: 8, height: 42 }}
+              onPress={() => api.cashCollected(current.id).then(r => setCurrent(r.ride)).catch((e: any) => showAlert(t('c.status'), e.message))} />
+          ) : null}
+          {target ? <Button title={t('c.navigate')} icon="🧭" variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => navigateTo(target.lat, target.lng)} /> : null}
+          {current.status !== 'ontrip' ? <Button title={t('c.leaveRide')} variant="ghost" onPress={release} style={{ height: 42 }} /> : null}
+        </SlideSheet>
+      ) : (
+        <SlideSheet key="idle" expanded={sheetOpen} onExpandedChange={setSheetOpen} onRestHeight={setSheetH} hint={hint} above={above} refreshControl={refreshCtl} maxRatio={0.7} testID="captain-sheet"
+          header={
+            <Row style={{ gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
+                  {blocked ? `⛔ ${t('c.blockedTitle')}` : !online ? `😴 ${t('c.offlineTitle')}` : requests.length ? `🔔 ${t('c.newRequests', { n: requests.length })}` : `📡 ${t('c.waiting')}`}
+                </Text>
+                {!online && !blocked ? <Text style={styles.meta} numberOfLines={2}>{t('c.offlineSub')}</Text> : null}
+              </View>
+              {earnings ? (
+                <View style={styles.todayPill}>
+                  <Text style={styles.todayValue} numberOfLines={1}>{pkr(earnings.today.net)}</Text>
+                  <Text style={styles.todayLabel} numberOfLines={1}>{t('c.todayEarn')}</Text>
+                </View>
+              ) : null}
+            </Row>
+          }>
+          <OverdueBanner data={commissionInfo} onPaid={setCommission} />
+          {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
+          {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
+          {earnings ? (
+            <Row style={{ gap: 10, marginBottom: 14 }}>
+              <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />
+              <Stat label={t('c.todayTrips')} value={String(earnings.today.trips)} />
+              <Stat label={t('c.week')} value={pkr(earnings.week.net)} />
+            </Row>
+          ) : null}
+          <Text style={styles.section}>{online ? t('c.newRequests', { n: requests.length }) : t('c.requests')}</Text>
+          {blocked ? (
+            <Empty icon="⛔" title={t('c.blockedTitle')} sub={t('c.blockedPay')} />
+          ) : !online ? (
+            <Empty icon="😴" title={t('c.offlineTitle')} sub={t('c.offlineSub')} />
+          ) : requests.length === 0 ? (
+            <Empty icon="📡" title={t('c.waiting')} sub={t('c.checking', { s: POLL_MS / 1000 })} />
+          ) : (
+            requests.map(r => (
+              <Card key={r.id} style={{ marginBottom: 12 }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Text style={styles.fare}>{pkr(r.fare)}</Text>
+                  <Text style={styles.meta}>{r.awayKm != null ? t('c.away', { km: r.awayKm }) : ''}{timeAgo(r.createdAt, t)}</Text>
+                </Row>
+                <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
+                <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
+                {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
+                <Row style={{ gap: 10, marginTop: 10 }}>
+                  <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.reqName} numberOfLines={1}>{r.passenger?.name}  <Text style={{ color: colors.accent }}>★ {r.passenger?.rating.toFixed(1)}</Text></Text>
+                    <Text style={[styles.meta, { marginTop: 0 }]}>{t('c.trip', { km: km(r.distanceKm) })}</Text>
+                  </View>
+                </Row>
+                <Button title={t('c.accept')} onPress={() => accept(r.id)} loading={busyId === r.id} style={{ marginTop: 12, height: 48 }} />
               </Card>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
+            ))
+          )}
+          {earnings ? (
+            <Card style={{ marginTop: 8 }}>
+              <Text style={styles.section}>{t('c.summary')}</Text>
+              <EarnRow label={t('c.totalTrips')} value={String(earnings.all.trips)} />
+              <EarnRow label={t('c.gross')} value={pkr(earnings.all.gross)} />
+              <EarnRow label={t('c.commission', { pct: Math.round(earnings.commissionRate * 100) })} value={`- ${pkr(earnings.all.commission)}`} />
+              {earnings.all.bonus ? <EarnRow label={`🏆 ${t('c.bonus')}`} value={`+ ${pkr(earnings.all.bonus)}`} /> : null}
+              <EarnRow label={t('c.net')} value={pkr(earnings.all.net)} bold />
+              {rewards?.captain?.history?.length ? <BonusList items={rewards.captain.history} /> : null}
+              <EarnRow label={t('c.distance')} value={km(earnings.all.km)} />
+            </Card>
+          ) : null}
+        </SlideSheet>
+      )}
       <Celebration info={celebration} onClose={() => setCelebration(null)} />
     </View>
   );
@@ -384,21 +423,23 @@ const useStyles = makeStyles((colors, shadow) => ({
   typeBtnActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   typeText: { fontWeight: '700', marginTop: 4, color: colors.text },
   note: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 16 },
-  mapBox: { height: '40%' },
-  navCard: { position: 'absolute', left: 12, right: 12, bottom: 30, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 10, paddingLeft: 14, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, ...shadow },
+  navCard: { marginHorizontal: 12, marginBottom: 10, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 10, paddingLeft: 14, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, ...shadow },
   navTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
   navSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
   navGoogle: { backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 12 },
   navGoogleText: { color: '#fff', fontWeight: '800', fontSize: 13 },
-  recenter: { position: 'absolute', right: 14, width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
+  sheetTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
+  todayPill: { backgroundColor: colors.primarySoft, borderRadius: radius.md, paddingVertical: 6, paddingHorizontal: 10, alignItems: 'flex-end', maxWidth: '45%' },
+  todayValue: { fontSize: 15, fontWeight: '800', color: colors.primary },
+  todayLabel: { fontSize: 11, color: colors.muted, fontWeight: '600' },
+  recenter: { alignSelf: 'flex-end', marginRight: 14, marginBottom: 10, width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   statusBar: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
   statusTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
   statusSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  panel: { flex: 1, marginTop: -18, backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
   section: { fontSize: 13, fontWeight: '800', color: colors.muted, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 10 },
   fare: { fontSize: 22, fontWeight: '800', color: colors.text },
   reqName: { fontSize: 15, fontWeight: '700', color: colors.text },
-  passenger: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 10, marginBottom: 6 },
+  passenger: { fontSize: 16, fontWeight: '700', color: colors.text },
   line: { fontSize: 15, color: colors.text, marginTop: 6 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 6 },
   payLine: { fontSize: 14, fontWeight: '800', marginTop: 8 },

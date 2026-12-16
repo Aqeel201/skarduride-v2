@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
@@ -20,6 +20,7 @@ import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../th
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
 import { APP_NAME, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
+import { showAlert } from '../dialog/Dialog';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthYear = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
@@ -57,8 +58,8 @@ export default function ProfileScreen() {
 
   const save = async () => {
     setSaving(true);
-    try { setUser((await api.updateMe({ name: name.trim() })).user); Alert.alert(t('pr.saved'), t('pr.savedMsg')); }
-    catch (e: any) { Alert.alert(t('pr.profile'), e.message); }
+    try { setUser((await api.updateMe({ name: name.trim() })).user); showAlert(t('pr.saved'), t('pr.savedMsg')); }
+    catch (e: any) { showAlert(t('pr.profile'), e.message); }
     finally { setSaving(false); }
   };
 
@@ -67,26 +68,26 @@ export default function ProfileScreen() {
     try {
       const r = await api.updateMe({ emergencyContact: clear ? null : { name: ecName.trim(), phone: ecPhone.trim() } });
       setUser(r.user); if (clear) { setEcName(''); setEcPhone(''); }
-      Alert.alert(t('pr.saved'), t('pr.savedMsg'));
-    } catch (e: any) { Alert.alert(t('pr.emergency'), e.message); }
+      showAlert(t('pr.saved'), t('pr.savedMsg'));
+    } catch (e: any) { showAlert(t('pr.emergency'), e.message); }
     finally { setEcSaving(false); }
   };
 
-  const deleteAccount = () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteMsg'), [
+  const deleteAccount = () => showAlert(t('pr.deleteTitle'), t('pr.deleteMsg'), [
     { text: t('common.cancel'), style: 'cancel' },
-    { text: t('pr.deleteConfirm'), style: 'destructive', onPress: () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteSure'), [
+    { text: t('pr.deleteConfirm'), style: 'destructive', onPress: () => showAlert(t('pr.deleteTitle'), t('pr.deleteSure'), [
       { text: t('common.no'), style: 'cancel' },
       { text: t('pr.deleteConfirm'), style: 'destructive', onPress: async () => {
-        try { await api.deleteAccount(); await unregisterPush(); await googleSignOut(); await signOut(); Alert.alert(t('pr.deleteAccount'), t('pr.deleted')); }
-        catch (e: any) { Alert.alert(t('pr.deleteAccount'), e.message); }
+        try { await api.deleteAccount(); await unregisterPush(); await googleSignOut(); await signOut(); showAlert(t('pr.deleteAccount'), t('pr.deleted')); }
+        catch (e: any) { showAlert(t('pr.deleteAccount'), e.message); }
       } },
-    ]) },
-  ]);
+    ], { icon: '🛑' }) },
+  ], { icon: '🗑️' });
 
-  const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
+  const logout = () => showAlert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
     { text: t('pr.logout'), style: 'destructive', onPress: async () => { await unregisterPush(); await googleSignOut(); await signOut(); } },
-  ]);
+  ], { icon: '👋' });
 
   const themeLabel: Record<ThemeMode, string> = { system: `📱 ${t('theme.system')}`, light: `☀️ ${t('theme.light')}`, dark: `🌙 ${t('theme.dark')}` };
   const vehicle = user.isCaptain && user.vehicle ? user.vehicle : null;

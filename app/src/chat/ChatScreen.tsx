@@ -2,7 +2,7 @@
 // photos (camera / gallery), current location card, documents, call lines, report, read-only after the window.
 // Live updates: polls the server every 1.5 s while open (Vercel has no websockets); push wakes the other phone.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from '../api/client';
 import { Avatar } from '../components/Avatar';
@@ -23,6 +23,7 @@ import {
   mergeMessages, newClientId, tickFor, withDays, type ChatItem,
 } from './chatLogic';
 import { MY_ROLE, useComms } from './Comms';
+import { showAlert } from '../dialog/Dialog';
 
 type SendBody = Parameters<typeof api.sendChat>[1];
 
@@ -65,7 +66,7 @@ function useChat(rideId: string) {
         retry.current.delete(clientId);
       } catch (e: any) {
         patch(clientId, { pending: false, failed: true });
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) Alert.alert('', e.message);
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) showAlert('', e.message);
       }
     };
     retry.current.set(clientId, attempt);
@@ -144,7 +145,7 @@ export default function ChatScreen({ rideId, peerHint, onClose }: { rideId: stri
     const code = e instanceof AttachError ? e.code : 'failed';
     const key: StringKey = code === 'too-large' ? 'chat.docTooBig' : code === 'bad-type' ? 'chat.docType' : code === 'location-denied' ? 'chat.locationDenied'
       : code === 'camera-denied' ? 'ph.cameraDenied' : code === 'gallery-denied' ? 'ph.galleryDenied' : 'chat.photoFailed';
-    Alert.alert('', t(key));
+    showAlert('', t(key));
   };
   const attach = async (what: 'camera' | 'gallery' | 'location' | 'document') => {
     setAttachOpen(false);
@@ -251,7 +252,7 @@ export default function ChatScreen({ rideId, peerHint, onClose }: { rideId: stri
 
       <AttachSheet visible={attachOpen} onClose={() => setAttachOpen(false)} onPick={attach} />
       <ReportSheet target={report} name={name} onClose={() => setReport(null)}
-        onReport={async (reason) => { const r = report; setReport(null); try { await api.reportChat(rideId, reason, r?.messageId); Alert.alert('', t('chat.reported')); chat.poll(); } catch (e: any) { Alert.alert('', e.message); } }} />
+        onReport={async (reason) => { const r = report; setReport(null); try { await api.reportChat(rideId, reason, r?.messageId); showAlert('', t('chat.reported')); chat.poll(); } catch (e: any) { showAlert('', e.message); } }} />
       <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center' }} onPress={() => setViewer(null)} testID="photo-viewer">
           {viewer ? <Image source={{ uri: viewer }} style={{ width: '100%', height: '80%' }} resizeMode="contain" /> : null}

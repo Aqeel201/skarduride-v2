@@ -2,6 +2,7 @@
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
   // OTA UI polish (Dec 2026): slide-up sheets + simple settings
+  'dlg.ok': 'OK',
   'sheet.more': 'Show details',
   'sheet.less': 'Hide details',
   'set.prefs': 'Preferences',
@@ -613,6 +614,7 @@ export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
   // OTA UI polish (Dec 2026)
+  'dlg.ok': 'Theek hai',
   'sheet.more': 'Tafseel dekhein',
   'sheet.less': 'Tafseel chhupayein',
   'set.prefs': 'Pasand',
