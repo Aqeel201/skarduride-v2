@@ -7,12 +7,14 @@ export type Vehicle = { type: VehicleType; model: string; plate: string; color: 
 export type User = {
   id: string; phone: string; name: string; isCaptain: boolean; vehicle?: Vehicle;
   online: boolean; rating: number; ratingCount: number; createdAt: string;
+  /** Dec 2026: rating this user got as a rider from captains (missing on an older server). */
+  riderRating?: number; riderRatingCount?: number;
   email?: string; google?: boolean;
   kyc?: { status: KycStatus; reason?: string };
   avatarUrl?: string; vehiclePhotoUrl?: string; emergencyContact?: EmergencyContact; // v2.3
 };
 export type EmergencyContact = { name: string; phone: string };
-export type ProfileStats = { ridesTaken: number; kmRidden: number; tripsDriven: number; kmDriven: number; rating: number; ratingCount: number; memberSince: string };
+export type ProfileStats = { ridesTaken: number; kmRidden: number; tripsDriven: number; kmDriven: number; rating: number; ratingCount: number; memberSince: string; riderRating?: number; riderRatingCount?: number };
 export type MediaKind = 'avatar' | 'vehicle' | 'chatPhoto' | 'chatDoc';
 export type MediaFile = { id: string; kind: MediaKind; size: number; contentType: string; url: string };
 export type CommissionPaymentStatus = 'pending' | 'approved' | 'rejected';
@@ -67,11 +69,14 @@ export type Ride = {
   /** v2.3 P5: `fare` = what the rider pays; fareFull = full fare (captain earns it); discount paid by SkarduRide. */
   distanceKm: number; durationMin: number; fare: number; fareFull?: number; discount?: number; reward?: { kind: 'welcome'; n: number; of: number };
   rating?: number; cancelledBy?: string;
+  /** Dec 2026: has the captain rated (or skipped) the rider? undefined = server without the feature / not completed.
+   *  riderRating (stars the captain gave) only in the captain's own history. */
+  riderRated?: boolean; riderRating?: { stars: number; tags: string[]; comment?: string; at?: string };
   payment?: RidePaymentInfo; commission?: number; captainShare?: number;
   createdAt: string; captain: Captain | null;
   /** v2.3 P3: live distance / ETA from the server (straight line x road factor); apps refine it with the route. */
   tracking?: { target: 'pickup' | 'drop'; distanceKm: number; etaMin: number | null; heading?: number; updatedAt?: string; stale: boolean };
-  passenger: { id: string; name: string; phone: string; rating: number; avatarUrl?: string } | null;
+  passenger: { id: string; name: string; phone: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
   /** v2.3 P4: in-ride chat summary (unread badge, open / read-only, ringing call). */
   chat?: RideChat;
 };
@@ -112,6 +117,8 @@ export type RideRequest = {
   vehicleType: VehicleType; createdAt: string; awayKm: number | null;
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
+/** Dec 2026: the captain's last trip whose rider is not rated yet (from the requests poll). */
+export type RideToRate = { id: string; fare?: number; drop?: Place; completedAt?: string; passenger: { name: string; avatarUrl?: string } | null };
 export type FareOption = { type: VehicleType; label: string; seats: number; fare: number; discount?: number; payable?: number };
 export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number } };
 export type EarningsBlock = { gross: number; commission: number; net: number; trips: number; km: number; bonus?: number };

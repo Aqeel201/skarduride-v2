@@ -10,6 +10,15 @@ import { buildDialog, dismissAction, DialogQueue, type DialogButton, type Dialog
 const queue = new DialogQueue();
 let listener: ((d: DialogSpec | null) => void) | null = null;
 let okLabel = 'OK';
+let idle: (() => void)[] = [];
+const flushIdle = () => { const run = idle; idle = []; run.forEach(f => { try { f(); } catch { /* ignore */ } }); };
+
+/** Run `fn` once no themed dialog is showing (now, or after the last open one closes). Used to open the captain's
+ *  rate-the-rider sheet only after the "Trip complete, collect cash" message is read, so two modals never overlap. */
+export function afterDialogs(fn: () => void) {
+  if (!listener || !queue.current) { fn(); return; }
+  idle.push(fn);
+}
 
 export function showAlert(title: string, message?: string, buttons?: DialogButton[], opts?: DialogOptions) {
   if (!listener) { Alert.alert(title, message, buttons as any); return; }
@@ -32,9 +41,11 @@ export function DialogHost() {
   }, [spec?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = (run?: () => void) => {
-    setSpec(queue.shift());
+    const next = queue.shift();
+    setSpec(next);
     // Run after the dialog is gone, so a follow-up dialog (e.g. the second delete confirm) opens cleanly.
     if (run) setTimeout(run, 60);
+    if (!next) setTimeout(() => { if (!queue.current) flushIdle(); }, 180);
   };
   const dismiss = () => { if (spec?.cancelable) close(dismissAction(spec)); };
   useEffect(() => {

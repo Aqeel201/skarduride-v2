@@ -117,7 +117,8 @@
         <div class="user-head">${av(u, 84)}<div><h3>${esc(u.name)}</h3><div class="muted">${esc(u.phone)}${u.email ? ' · ' + esc(u.email) : ''}</div>
           <div style="margin-top:6px">${u.isCaptain ? badge(u.kycStatus) : ''} ${u.blocked && !u.deletedAt ? badge('blocked') : ''} ${u.deletedAt ? '<span class="badge s-cancelled">deleted</span>' : ''}</div></div></div>
         <div class="kv">
-          <div>Rating</div><div>★ ${u.rating} (${u.ratingCount} ratings)</div>
+          ${u.isCaptain ? `<div>Rating as captain</div><div>★ ${u.rating} (${u.ratingCount} ratings)</div>` : ''}
+          <div>Rating as rider</div><div>${u.riderRatingCount ? `★ ${u.riderRating} (${u.riderRatingCount} ratings from captains)` : '<span class="muted">Not rated by captains yet</span>'}</div>
           <div>Rides taken</div><div>${stats.ridesTaken}${stats.cancelledByRider ? ` · ${stats.cancelledByRider} cancelled by them` : ''}</div>
           ${u.isCaptain ? `<div>Trips driven</div><div>${stats.tripsDriven}</div>
           <div>Vehicle</div><div>${esc(v.type)} · ${esc(v.color)} ${esc(v.model)} · <b>${esc(v.plate) || '—'}</b></div>` : ''}
@@ -134,14 +135,20 @@
   // v2.3 P4: chat count + report flag in the list; a click opens the ride with its chat transcript, reports and call log.
   const chatCell = c => !c || !c.count ? '<span class="muted">—</span>'
     : `💬 ${c.count}${c.reports ? ` <span class="badge s-cancelled" title="Reported">⚑ ${c.reports}</span>` : ''}`;
+  // Dec 2026: stars the captain gave the rider (tags + comment on hover).
+  const RIDER_TAGS = { polite: 'Polite', ready: 'Ready at pickup', respectful: 'Respectful', directions: 'Good directions', waiting: 'Kept me waiting', rude: 'Rude', wrongPin: 'Wrong pickup pin', mess: 'Left a mess' };
+  const riderCell = r => r.riderRating && r.riderRating.stars
+    ? `<span title="${esc([(r.riderRating.tags || []).map(x => RIDER_TAGS[x] || x).join(', '), r.riderRating.comment || ''].filter(Boolean).join(' · '))}">★ ${r.riderRating.stars}${(r.riderRating.tags || []).length || r.riderRating.comment ? ' 🏷' : ''}</span>`
+    : r.riderRated ? '<span class="muted">skipped</span>' : '—';
   const rideRows = rides => rides.length ? `
-    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th><th>Chat</th></tr>
+    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th><th>Rider rated</th><th>Chat</th></tr>
     ${rides.map(r => `<tr class="ride-row${r.chat && r.chat.reports ? ' flagged' : ''}" data-ride-open="${esc(r.id)}" title="Open ride details">
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
 
@@ -172,6 +179,7 @@
         <div class="kv" style="margin-top:12px">
           <div>Rider</div><div>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</div>
           <div>Captain</div><div>${r.captain ? person(r.captain, `${esc(r.captain.phone || '')} · ${esc(r.captain.vehicle?.plate || '')}`) : '—'}</div>
+          <div>Captain rated rider</div><div>${r.riderRating && r.riderRating.stars ? `★ ${r.riderRating.stars}${(r.riderRating.tags || []).length ? ' · ' + r.riderRating.tags.map(x => esc(RIDER_TAGS[x] || x)).join(', ') : ''}${r.riderRating.comment ? ` · “${esc(r.riderRating.comment)}”` : ''}` : r.riderRated ? 'Skipped' : '—'}</div>
           <div>Chat</div><div>${messages.length} message(s) · ${c.status === 'open' ? 'open' : c.status === 'readonly' ? 'closed (read-only)' : 'none'}${c.reports ? ` · <b class="error">⚑ ${c.reports} report(s)</b>` : ''}</div>
         </div>
         ${reported.length || c.reports ? `<h4>Reports</h4><ul class="cl-reports">${reported.map(m => (m.reports || []).map(x => `<li><b>${esc(x.reason)}</b> · ${when(x.at)} · on ${m.from}'s message “${esc((m.text || m.type).slice(0, 80))}”</li>`).join('')).join('') || '<li>Whole chat reported (no single message)</li>'}</ul>` : ''}
@@ -186,11 +194,11 @@
     const q = $('userSearch').value.trim().toLowerCase();
     const list = users.filter(u => !q || u.name.toLowerCase().includes(q) || u.phone.includes(q));
     $('users').innerHTML = list.length ? `
-      <tr><th>Name</th><th>Phone</th><th>Role</th><th>Rating</th><th>Joined</th><th></th></tr>
+      <tr><th>Name</th><th>Phone</th><th>Role</th><th>Rating</th><th>As rider</th><th>Joined</th><th></th></tr>
       ${list.map(u => `<tr>
         <td><a href="#" class="userlink" data-user-open="${u.id}">${person(u)}</a></td><td>${esc(u.phone.startsWith('deleted-') ? '—' : u.phone)}</td>
         <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.phone.startsWith('deleted-') ? '<span class="badge s-cancelled">deleted</span>' : u.blocked ? badge('blocked') : ''}</td>
-        <td>★ ${u.rating} (${u.ratingCount})</td><td>${when(u.createdAt)}</td>
+        <td>${u.isCaptain ? `★ ${u.rating} (${u.ratingCount})` : '—'}</td><td>${u.riderRatingCount ? `★ ${u.riderRating} (${u.riderRatingCount})` : '—'}</td><td>${when(u.createdAt)}</td>
         <td><button class="mini ${u.blocked ? '' : 'danger'}" data-block="${u.id}" data-to="${!u.blocked}">${u.blocked ? 'Unblock' : 'Block'}</button></td>
       </tr>`).join('')}` : '<tr><td class="empty">No users found</td></tr>';
   }

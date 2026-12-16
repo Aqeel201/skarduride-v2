@@ -331,7 +331,7 @@ module.exports = function chatRoutes({ requireUser, requireAdmin, wrap, limit, r
       ChatMessage.find({ ride: ride._id }).sort({ createdAt: 1 }).limit(1000).populate('sender', 'name').lean(),
       Call.find({ ride: ride._id }).sort({ createdAt: 1 }).select('from status createdAt answeredAt endedAt durationS reason endedBy').lean(),
     ]);
-    const view = await rideView(ride);
+    const view = await rideView(ride, { riderStars: true });
     res.json({
       ride: view,
       messages: list.map(m => ({ ...messageView(m, null, { admin: true }), senderName: m.sender ? m.sender.name : undefined, otherCaptain: ride.captain && m.captain && !sameId(m.captain, ride.captain) ? true : undefined })),

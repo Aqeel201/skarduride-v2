@@ -91,6 +91,11 @@ export default function ProfileScreen() {
 
   const themeLabel: Record<ThemeMode, string> = { system: `📱 ${t('theme.system')}`, light: `☀️ ${t('theme.light')}`, dark: `🌙 ${t('theme.dark')}` };
   const vehicle = user.isCaptain && user.vehicle ? user.vehicle : null;
+  // Dec 2026: the rider app shows the rating captains gave this rider; the Captain app the rating riders gave as a captain.
+  // Falls back to the old single number on a server without rider ratings.
+  const riderSide = !IS_CAPTAIN_APP && (stats?.riderRating != null || user.riderRating != null);
+  const myRating = riderSide ? (stats?.riderRating ?? user.riderRating ?? 5) : (stats?.rating ?? user.rating);
+  const myRatingCount = riderSide ? (stats?.riderRatingCount ?? user.riderRatingCount ?? 0) : (stats?.ratingCount ?? user.ratingCount);
 
   const vehicleText = vehicle ? ([vehicle.color, vehicle.model].filter(Boolean).join(' ') || VEHICLES[vehicle.type].label) : '';
   const langLabel = LANGUAGES.find(l => l.code === lang)?.label ?? lang;
@@ -112,7 +117,7 @@ export default function ProfileScreen() {
           </View>
         </View>
         <Row style={styles.statsRow}>
-          <View style={styles.stat}><Text style={styles.statValue}>★ {(stats?.rating ?? user.rating).toFixed(1)}</Text><Text style={styles.statLabel}>{(stats?.ratingCount ?? user.ratingCount) ? t('pr.ratings', { n: stats?.ratingCount ?? user.ratingCount }) : t('pr.stats.rating')}</Text></View>
+          <View style={styles.stat}><Text style={styles.statValue}>★ {myRating.toFixed(1)}</Text><Text style={styles.statLabel}>{myRatingCount ? t('pr.ratings', { n: myRatingCount }) : t('pr.stats.rating')}</Text></View>
           <View style={styles.statDivider} />
           <View style={styles.stat}><Text style={styles.statValue}>{stats == null ? '–' : IS_CAPTAIN_APP ? stats.tripsDriven : stats.ridesTaken}</Text><Text style={styles.statLabel}>{t(IS_CAPTAIN_APP ? 'pr.stats.trips' : 'pr.stats.rides')}</Text></View>
           {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}

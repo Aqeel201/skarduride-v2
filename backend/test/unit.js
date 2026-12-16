@@ -454,6 +454,26 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(b.title.includes('Rs 200') && b.body.includes('hafte') && b.channelId === 'payments');
     });
   }
+  {
+    const RR = require('../src/riderRating');
+    t('rider rating: clean() validates stars, keeps known tags once (max 5), trims comment', () => {
+      assert.deepStrictEqual(RR.clean({ stars: 4.4, tags: ['polite', 'x', 'polite', 'rude'], comment: '  hi  ' }), { stars: 4, tags: ['polite', 'rude'], comment: 'hi' });
+      assert.ok(RR.clean({ stars: 0 }).error && RR.clean({ stars: 6 }).error && RR.clean({}).error && RR.clean(null).error);
+      assert.deepStrictEqual(RR.clean({ skip: true, stars: 9 }), { skip: true });
+      assert.strictEqual(RR.clean({ stars: 5, tags: RR.TAGS }).tags.length, 5);
+      assert.strictEqual(RR.clean({ stars: 5, comment: 'x'.repeat(300) }).comment.length, 200);
+      assert.deepStrictEqual(RR.clean({ stars: 3, tags: 'polite' }).tags, []);
+    });
+    t('rider rating: running average, first rating replaces the default 5', () => {
+      assert.strictEqual(RR.nextAverage(5, 0, 3), 3); assert.strictEqual(RR.nextAverage(4, 1, 2), 3); assert.strictEqual(RR.nextAverage(undefined, undefined, 4), 4);
+    });
+    t('rider rating: shown value is 5.0 until rated, 1 decimal after; isRated covers stars + skip', () => {
+      assert.strictEqual(RR.riderRating1(null), 5); assert.strictEqual(RR.riderRating1({ riderRating: 3.3333, riderRatingCount: 0 }), 5);
+      assert.strictEqual(RR.riderRating1({ riderRating: 3.3333, riderRatingCount: 3 }), 3.3);
+      assert.ok(RR.isRated({ riderRating: { stars: 2 } }) && RR.isRated({ riderRating: { skipped: true } }));
+      assert.ok(!RR.isRated({ riderRating: { tags: [] } }) && !RR.isRated({}) && !RR.isRated(null));
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

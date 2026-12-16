@@ -1,6 +1,20 @@
 // All user-facing app text. English is the default; Roman Urdu is the alternative.
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
+  // Dec 2026: captain rates the rider after the trip
+  'rr.title': 'Rate {name}',
+  'rr.sub': 'How was your rider? Only SkarduRide sees this.',
+  'rr.comment': 'Add a note (optional)',
+  'rr.submit': 'Submit rating',
+  'rr.youRated': 'You rated ★{n}',
+  'rr.tag.polite': 'Polite',
+  'rr.tag.ready': 'Ready at pickup',
+  'rr.tag.respectful': 'Respectful',
+  'rr.tag.directions': 'Good directions',
+  'rr.tag.waiting': 'Kept me waiting',
+  'rr.tag.rude': 'Rude',
+  'rr.tag.wrongPin': 'Wrong pickup pin',
+  'rr.tag.mess': 'Left a mess',
   // OTA UI polish (Dec 2026): slide-up sheets + simple settings
   'dlg.ok': 'OK',
   'sheet.more': 'Show details',
@@ -614,6 +628,20 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
+  // Dec 2026: captain rates the rider after the trip
+  'rr.title': '{name} ko rate karein',
+  'rr.sub': 'Rider kaisa tha? Yeh sirf SkarduRide dekhta hai.',
+  'rr.comment': 'Note likhein (zaroori nahi)',
+  'rr.submit': 'Rating submit karein',
+  'rr.youRated': 'Aap ne ★{n} diye',
+  'rr.tag.polite': 'Akhlaq wala',
+  'rr.tag.ready': 'Pickup par tayyar tha',
+  'rr.tag.respectful': 'Izzat se baat ki',
+  'rr.tag.directions': 'Raasta theek bataya',
+  'rr.tag.waiting': 'Intezar karwaya',
+  'rr.tag.rude': 'Badtameez',
+  'rr.tag.wrongPin': 'Ghalat pickup pin',
+  'rr.tag.mess': 'Gaari gandi ki',
   // OTA UI polish (Dec 2026)
   'dlg.ok': 'Theek hai',
   'sheet.more': 'Tafseel dekhein',
