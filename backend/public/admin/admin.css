@@ -205,3 +205,7 @@ tr.ride-row.flagged td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
 .rw-prog i { display: block; height: 100%; background: var(--amber, #f5a524); }
 .rw-tag { display: inline-block; background: #fff4df; color: #b26b00; border-radius: 99px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
 .pcard .rw { color: #b26b00; }
+.tiers-form { display: block; margin-top: 12px; }
+.tiers-form .tier-row { display: grid; grid-template-columns: 1fr 1fr 32px; gap: 8px; margin-bottom: 8px; align-items: end; }
+.tiers-form .tier-row .mini { height: 44px; }
+.rw-section h4 .switch { color: var(--text); }

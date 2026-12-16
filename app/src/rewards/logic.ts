@@ -33,8 +33,10 @@ export function challengeBar(ch: Pick<CaptainChallenge, 'count' | 'tiers'>): { f
   };
 }
 /** Whole days left in the window (rounded up), for "3 days left". */
-export function daysLeft(to: string | Date, now = Date.now()): number {
-  return Math.max(0, Math.ceil((new Date(to).getTime() - now) / 864e5));
+export function daysLeft(to: string | Date, now = Date.now()): number | null {
+  const t = new Date(to).getTime();
+  if (!Number.isFinite(t)) return null; // unparseable date: hide the countdown rather than show "NaN days"
+  return Math.max(0, Math.ceil((t - now) / 864e5));
 }
 /** Message key + params for the challenge card headline (playful, changes as the captain gets closer). */
 export function challengeHeadline(ch: Pick<CaptainChallenge, 'count' | 'next' | 'done' | 'earned'>): { key: 'rw.c.start' | 'rw.c.close' | 'rw.c.left' | 'rw.c.done'; n?: number; bonus?: number } {

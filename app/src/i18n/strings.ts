@@ -555,6 +555,7 @@ export const en = {
   "call.unavailable": "Free calls need the latest app on both phones. Use a phone call.",
   // v2.3 P5 rewards (playful, short)
   "rw.w.title": "{amount} off on {n} rides 🎉",
+  "rw.w.titleOne": "{amount} off your next ride 🎉",
   "rw.w.sub": "Welcome to SkarduRide! Applied automatically, no code needed.",
   "rw.w.used": "{used}/{total} used",
   "rw.pill": "{amount} off · ride {n}/{of}",
@@ -1135,6 +1136,7 @@ export const ur: Record<StringKey, string> = {
   "call.unavailable": "Muft call ke liye dono phones par nayi app chahiye. Phone call karein.",
   // v2.3 P5 rewards
   "rw.w.title": "{n} rides pe {amount} off 🎉",
+  "rw.w.titleOne": "Agli ride pe {amount} off 🎉",
   "rw.w.sub": "SkarduRide mein khush aamdeed! Khud lag jata hai, koi code nahi.",
   "rw.w.used": "{used}/{total} use",
   "rw.pill": "{amount} off · ride {n}/{of}",

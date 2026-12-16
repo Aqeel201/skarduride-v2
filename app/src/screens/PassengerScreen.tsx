@@ -298,7 +298,6 @@ export default function PassengerScreen() {
                   </Pressable>
                 );
               })}
-              {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
               {(() => {
                 const o = estimate?.options.find(x => x.type === vehicle);
                 return o?.discount && estimate?.reward ? (
@@ -308,6 +307,7 @@ export default function PassengerScreen() {
                   </View>
                 ) : null;
               })()}
+              {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
               <Button
                 title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
                 onPress={requestRide}

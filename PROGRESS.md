@@ -345,3 +345,63 @@ const { call } = await api.startCall(rideId, pc.localDescription);   // doosra p
 ### 📘 Seekho: Incoming call kisi bhi screen par
 - **File:** `app/src/chat/Comms.tsx` (`CommsProvider`, `observeRide`), `callLogic.ts` (`isIncoming`)
 - **Concept:** provider App ki jar (root) par hai, is liye us ka modal har tab ke upar dikhta hai. Ride screens jo ride pehle hi poll kar rahi hain, wohi provider ko de deti hain — call ke liye alag poll nahi. Har call id sirf aik dafa bajti hai (`handled` set).
+
+## ✅ Phase 5 mukammal: rewards (rider welcome offer + captain challenge) + admin config + playful UI
+
+Careem / Uber "first rides" promo aur Careem / Yango "quests" jaisa. **Har reward SkarduRide ke hisse (commission) se jata hai — captain ki kamai kabhi kam nahi hoti.**
+
+- **Rider welcome offer (default Rs 150 × 3):** pehli 3 *mukammal* rides par Rs 150 off. Booking par khud lag jata hai (koi code nahi), ride par "reserve" hota hai, ginti sirf ride **complete** hone par — cancel ride offer khatam nahi karti. Discount kabhi fare ko **Rs 50 (minRiderPays)** se neeche nahi le jata (bike Rs 120 → rider Rs 50 deta hai, Rs 70 off), negative kabhi nahi. **Abuse guard:** har phone number ka **HMAC hash** (`RewardClaim`, number khud save nahi hota) — account delete kar ke usi number se dobara signup = offer dobara nahi milta. Sirf naye apps (`X-SR-Features: …,rewards`, Rider 2.3) ko milta hai, taake purani app kabhi aisa fare na dikhaye jo woh samjha na sake.
+- **Captain challenge (default hafta-war, Mon 00:00 – Sun PKT):** 10 rides → **Rs 200**, 20 → **+Rs 300**, 30 → **+Rs 500** (max Rs 1,000/hafta). Ride tab ginti hoti hai jab complete ho, **≥ 1 km** ho, aur aik hi rider ke sath **zyada se zyada 3** rides (do dost rides "farm" na kar sakein). Har tier sirf **aik dafa** credit (unique index captain + hafta + tier). Defaults is hisaab se: 10% commission par ~Rs 300 fare = hafte mein 10 rides ≈ Rs 300 commission, is liye pehla bonus Rs 200 — promo platform ke liye bardasht ke andar.
+- **Ledger (sab se zaroori):** DB mein `ride.fare` = **poora fare** (commission isi par, captain ki gross isi se), naya `ride.discount`. API mein `fare` = **jo rider deta hai** (purani apps bhi sahi cash le / online charge karein), `fareFull` + `discount` naye fields.
+  - **Cash ride:** rider fare − discount cash deta hai; captain commission poore fare par deta hai; **SkarduRide captain ko discount deta hai** ("SkarduRide owes you" mein, payout mein settle). Captain net = cash + discount − commission = **fare − commission**.
+  - **Online ride:** rider SkarduRide ko fare − discount deta hai; captain share = **fare − commission** (poora) — farq SkarduRide jhelta hai.
+  - **Bonus:** `CaptainBonus` = SkarduRide captain ka qarzdar; payout mein settle.
+  - **Payouts:** online shares + cash-ride discounts + bonuses aik sath; commission offset waise hi. Overdue block mein rewards owed bhi net hote hain. Rare case (cash samajh ke discount payout ho gaya, phir rider ne online pay kiya) → share us discount jitna kam, double payment nahi.
+  - **Owner Earnings:** har period mein `discounts`, `bonuses`, **net = commission − discounts − bonuses**; CSV mein Rider discount / Rider paid columns.
+- **Pushes (push.js):** rider ko discount wali ride par "Safar mukammal 🎉 Rs 150 bach gaye (1/3)" (plain "trip completed" ki jagah, double push nahi); captain ko har tier par "🏆 Bonus mil gaya: Rs 200!". App mein in pushes se rewards / earnings screens foran reload.
+- **Rider app:** home par **"3 rides pe Rs 150 off 🎉"** card (hilta hua 🎁, dots + "1/3 use"), ride options par **purana fare kata hua + naya hara**, "🎉 Rs 150 off khud lag gaya · 1/3", live ride card par pill "Rs 150 off · ride 2/3", trip complete par **confetti** "You saved Rs 150", rating panel par kata hua fare + chip, History mein kata hua fare. Aakhri ride par copy badalti hai ("Agli ride pe Rs 150 off").
+- **Captain app:** Drive tab par **challenge card** (progress bar par tier flags, "Bas 2 aur, Rs 200 pakke! 🔥", din baqi, tier boxes ✓), request par "🎁 Rider Rs 710 dega · aap ko poore Rs 860", ride card par "Rs 710 cash wasool karein" + "Welcome offer wala rider: aap ko poore Rs 860 — Rs 150 SkarduRide dega", trip complete par sahi alert, tier poora hone par **confetti + "Bonus mil gaya! Rs 200"**, earnings summary mein bonus row + bonus history (paid / agle payout mein), Commission screen mein "Rewards jo SkarduRide aap ko deta hai" (discounts + bonuses). Confetti khalis `Animated` hai (koi native module nahi). Light / dark dono, English / Roman Urdu dono.
+- **Admin → "Rewards 🎁" tab:** rider offer on/off, amount, rides, minimum; challenge on/off, window (daily / weekly / monthly), min km, max per rider, 1–5 tiers (add / remove); totals (discounts, cash/online, riders, bonuses earned / paid, abhi captains ko kitna dena hai), **per-rider usage** (2/3), **per-captain bonuses**, **live challenge** progress. Earnings tab par period cards mein "🎁 Rewards − Rs X · Net after rewards", payout table mein Rewards column, payout history mein 🎁.
+- **Purani apps:** Rider 2.1.5 / 2.2 ko discount nahi (feature header nahi), un ka flow bilkul wohi. Captain 1.0 ko `fare` = jo rider dega (sahi cash), aur "SkarduRide owes you" mein discounts + bonuses shamil (wahan yeh line sirf online rides hon tab dikhti hai — Captain 1.1 mein hamesha).
+
+**Faisle (khud kiye):** minimum Rs 50 rider deta hai; offer sirf rewards-aware apps ko; bonus tiers 200/300/500, min 1 km, max 3 per rider; hafta Pakistan time Mon–Sun; bonus "per tier aik dafa", band karne par nayi credit nahi (pehle wale qaim); booking par lagi discount baad mein admin offer band kare tab bhi us ride par qaim; online-paid discount captain ko "owe" nahi hota (share pehle hi poora); purane rides par koi retro bonus nahi.
+
+**Tests:** backend unit **71** ✅ (+13: discount math, cap, ledger cash / online / payout-then-online, challenge count + per-rider cap, progress, week window, config validation, phone hash, push templates) · end-to-end **428** ✅ (+64 `test/v23p5.js`: admin config + validation, estimate / booking / request fields, cancel doesn't consume, captain gross + commission on full fare, cash discount owed, online share full, 3/3 then none, delete + re-signup same phone = no offer, old app no discount, Rs 50 cap, offer off, challenge tiers + per-rider cap + once only + pushes, earnings bonus, payouts settle discounts + bonuses, admin report, owner net, challenge off) · app **48** ✅ (+11 `test/rewards.test.ts`) · push config ✅ · typecheck ✅.
+
+**Previews:** `phase5-rider-home-banner-{light-en,dark-ur}`, `phase5-rider-options-strikethrough-light-en`, `phase5-rider-ride-card-dark-ur`, `phase5-rider-celebration-light-en`, `phase5-rider-rating-saved-light-en`, `phase5-captain-challenge-light-en`, `phase5-captain-request-reward-light-en`, `phase5-captain-ride-topup-dark-ur`, `phase5-captain-bonus-celebration-dark-ur`, `phase5-captain-challenge-after-dark-ur`, `phase5-captain-earnings-bonus-dark-ur`, `phase5-admin-rewards-light`, `phase5-admin-earnings-light` + **`phase5-overview.png`**. Tooling: `/workspace/work/v23p5/` (`seed5.js`, `shoot5.py`, web export `/workspace/work/v23p5web` on :8201, server :4091).
+
+### 📘 Seekho: Discount platform ke hisse se (ledger)
+- **File:** `backend/src/rewards.js` (`discountOwed`), `src/ridePayments.js` (`settle`), `src/commission.js` (`summary`)
+- **Concept:** fare do hisson mein socho: *captain kya kamata hai* (poora fare − commission) aur *rider kya deta hai* (fare − discount). Farq hamesha SkarduRide ka. Cash ride par captain ke paas kam paisa aaya, is liye SkarduRide us ka qarzdar ban jata hai; online par SkarduRide khud kam paisa leta hai aur captain ko poora share deta hai.
+```js
+const discountOwed = r => (r.status !== 'cancelled' && !isOnlinePaid(r) ? r.discount || 0 : 0);
+// cash: captainNet = (fare - discount) + discountOwed - commission === fare - commission
+```
+
+### 📘 Seekho: "Reserve" karo, "consume" baad mein
+- **File:** `rewards.js` (`applyWelcome`, `welcomeUsed`, `consumeWelcome`)
+- **Concept:** booking par offer ride par likh dete hain (rider ko foran dikhe), lekin "use hua" sirf **completed** rides gin kar. Cancel = ride ginti mein nahi = offer bacha rehta hai. Koi counter ghatana-barhana nahi, is liye galti ka chance kam.
+```js
+Ride.countDocuments({ passenger: user._id, status: 'completed', 'reward.kind': 'welcome' })
+```
+
+### 📘 Seekho: Phone ka hash (abuse se bachao, privacy bhi)
+- **File:** `rewards.js` (`phoneHash`), `models/RewardClaim.js`
+- **Concept:** account delete hone par number mit jata hai, lekin hum number ka **HMAC** (secret key ke sath) rakhte hain. Wohi number dobara aaye to wohi hash banta hai → "pehle hi 3 use ho chuke". Hash se number wapas nahi nikal sakta.
+```js
+crypto.createHmac('sha256', secret).update('welcome:' + phone).digest('hex')
+```
+
+### 📘 Seekho: Unique index = "sirf aik dafa"
+- **File:** `models/CaptainBonus.js`, `rewards.js` (`creditCaptain`)
+- **Concept:** `{ captain, periodKey, tier }` par unique index. Do requests aik sath bhi aayein to doosri `E11000 duplicate key` deti hai aur hum use chup chaap ignore karte hain — bonus kabhi double nahi.
+```js
+try { await CaptainBonus.create({ captain, periodKey, tier, amount }); } catch (e) { if (e.code !== 11000) throw e; }
+```
+
+### 📘 Seekho: Confetti bina library
+- **File:** `app/src/rewards/Rewards.tsx` (`Confetti`), `logic.ts` (`confettiPieces`)
+- **Concept:** 36 chhote rangeen `Animated.View`, har aik ka apna `Animated.Value` (0→1) jo `translateY`, `translateX`, `rotate`, `opacity` mein interpolate hota hai. Pieces ki jagah aik seeded random se banti hai (har dafa same, test ho sakta hai), aur native driver par chalta hai to phone par smooth.
+```ts
+transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [0, height * 0.85] }) }, { rotate: a.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${p.spin}deg`] }) }]
+```

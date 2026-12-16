@@ -485,7 +485,7 @@
   function renderRewardsConfig(c) {
     $('rwConfig').innerHTML = `
       <h3>Settings</h3>
-      <form id="rwForm" class="form" onsubmit="return false">
+      <form id="rwForm" onsubmit="return false">
         <div class="rw-section full"><h4>🧑 Rider welcome offer <label class="switch"><input type="checkbox" name="riderEnabled" ${c.riderEnabled ? 'checked' : ''}/> On</label></h4>
           <div class="form">
             <label>Discount per ride (Rs)<input name="riderAmount" type="number" min="0" max="1000" step="10" value="${esc(c.riderAmount)}" /></label>
@@ -499,7 +499,7 @@
             <label>Min ride length (km)<input name="captainMinKm" type="number" min="0" max="20" step="0.5" value="${esc(c.captainMinKm)}" /></label>
             <label>Max rides per rider<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
           </div>
-          <div id="rwTiers">${c.captainTiers.map(tierRow).join('')}</div>
+          <div id="rwTiers" class="form tiers-form">${c.captainTiers.map(tierRow).join('')}</div>
           <button class="mini" id="rwAddTier" type="button">+ Add tier</button>
           <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
         </div>

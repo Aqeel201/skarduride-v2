@@ -50,11 +50,11 @@ export function WelcomeBanner({ amount, used, total, compact }: { amount: number
   const rotate = wiggle.interpolate({ inputRange: [-1, 1], outputRange: ['-12deg', '12deg'] });
   return (
     <View style={[styles.welcome, compact && { paddingVertical: 10 }]} testID="welcome-banner" accessibilityRole="summary"
-      accessibilityLabel={t('rw.w.title', { n: left, amount: pkr(amount) })}>
+      accessibilityLabel={t(left === 1 ? 'rw.w.titleOne' : 'rw.w.title', { n: left, amount: pkr(amount) })}>
       <View style={styles.blobA} /><View style={styles.blobB} />
       <Animated.Text style={[styles.gift, { transform: [{ rotate }] }]}>🎁</Animated.Text>
       <View style={{ flex: 1 }}>
-        <Text style={styles.welcomeTitle}>{t('rw.w.title', { n: left, amount: pkr(amount) })}</Text>
+        <Text style={styles.welcomeTitle}>{t(left === 1 ? 'rw.w.titleOne' : 'rw.w.title', { n: left, amount: pkr(amount) })}</Text>
         {!compact ? <Text style={styles.welcomeSub}>{t('rw.w.sub')}</Text> : null}
         <View style={styles.dotsRow}>
           {welcomeDots(used, total).map((d, i) => <View key={i} style={[styles.wDot, d === 'used' && styles.wDotUsed, d === 'next' && styles.wDotNext]} />)}
@@ -87,7 +87,7 @@ export function ChallengeCard({ ch, style }: { ch: CaptainChallenge; style?: Sty
     <View style={[styles.challenge, style]} testID="challenge-card">
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={styles.chKicker}>🏆 {t(ch.period === 'day' ? 'rw.c.titleDay' : ch.period === 'month' ? 'rw.c.titleMonth' : 'rw.c.title')}</Text>
-        <Text style={styles.chDays}>{ch.done ? t('rw.c.allDone') : d <= 1 ? t('rw.c.lastDay') : t('rw.c.days', { n: d })}</Text>
+        <Text style={styles.chDays}>{ch.done ? t('rw.c.allDone') : d == null ? '' : d <= 1 ? t('rw.c.lastDay') : t('rw.c.days', { n: d })}</Text>
       </View>
       <Text style={styles.chHead}>{t(h.key, { n: h.n ?? 0, bonus: pkr(h.bonus ?? 0) })}</Text>
       <View style={styles.track}>
@@ -122,8 +122,11 @@ export function BonusList({ items }: { items: BonusItem[] }) {
     <View style={{ marginTop: 8 }} testID="bonus-history">
       {items.slice(0, 5).map(b => (
         <View key={b.id} style={styles.bonusRow}>
-          <Text style={styles.bonusMain}>🏆 {t('rw.c.bonusRow', { n: b.tier })}</Text>
-          <Text style={styles.bonusAmt}>+{pkr(b.amount)} <Text style={styles.bonusState}>{b.paid ? t('rw.paid') : t('rw.due')}</Text></Text>
+          <Text style={styles.bonusMain} numberOfLines={1}>🏆 {t('rw.c.bonusRow', { n: b.tier })}</Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.bonusAmt}>+{pkr(b.amount)}</Text>
+            <Text style={styles.bonusState}>{b.paid ? t('rw.paid') : t('rw.due')}</Text>
+          </View>
         </View>
       ))}
     </View>
@@ -224,8 +227,8 @@ const useStyles = makeStyles((colors, shadow) => ({
   tierBonus: { fontSize: 15, fontWeight: '900', color: colors.text, marginTop: 2 },
   chFoot: { fontSize: 13, color: colors.text, fontWeight: '700', marginTop: 10 },
   chRule: { fontSize: 11, color: colors.subtle, marginTop: 3 },
-  bonusRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  bonusMain: { color: colors.text, fontWeight: '600' },
+  bonusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  bonusMain: { color: colors.text, fontWeight: '600', flex: 1 },
   bonusAmt: { color: colors.success, fontWeight: '800' },
   bonusState: { color: colors.muted, fontWeight: '600', fontSize: 12 },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 28 },

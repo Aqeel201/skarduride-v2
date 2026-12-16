@@ -49,6 +49,7 @@ test('days left in the window rounds up', () => {
   assert.equal(daysLeft('2026-12-20T19:00:00Z', now), 5);
   assert.equal(daysLeft('2026-12-16T06:00:00Z', now), 1);
   assert.equal(daysLeft('2026-12-15T06:00:00Z', now), 0);
+  assert.equal(daysLeft('not a date', now), null);
 });
 test('celebrate once per ride / bonus', () => {
   const once = onceTracker(2);
