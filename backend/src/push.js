@@ -31,9 +31,13 @@ const T = {
   overdueWarn: (p) => ({ channel: 'payments', en: ['Commission due soon ⚠️', `You owe ${pkr(p.owed)}. Pay it${p.daysLeft != null ? ` within ${p.daysLeft} day(s)` : ''} to keep getting rides.`], ur: ['Commission jald ada karein ⚠️', `Aap ke zimme ${pkr(p.owed)} hain.${p.daysLeft != null ? ` ${p.daysLeft} din ke andar` : ''} ada karein taake rides milti rahein.`] }),
   overdueBlocked: (p) => ({ channel: 'payments', en: ['New rides paused ⛔', `Unpaid commission ${pkr(p.owed)}. Pay it in the app to get rides again.`], ur: ['Nayi rides band ⛔', `Baqi commission ${pkr(p.owed)}. App se ada karein, rides dobara shuru ho jayengi.`] }),
   payoutSent: (p) => ({ channel: 'payments', en: ['Payout sent 💸', `SkarduRide sent you ${pkr(p.amount)}${p.method ? ` via ${p.method}` : ''}${p.tid ? ` (TID ${p.tid})` : ''}.${p.offset > 0 ? ` ${pkr(p.offset)} commission was deducted.` : ''}`], ur: ['Payout bhej diya 💸', `SkarduRide ne aap ko ${pkr(p.amount)} bheje${p.method ? ` (${p.method})` : ''}${p.tid ? ` TID ${p.tid}` : ''}.${p.offset > 0 ? ` ${pkr(p.offset)} commission kaat liya gaya.` : ''}`] }),
+  // v2.3 P4 in-ride chat + calls
+  chatMessage: (p) => ({ channel: 'chat', en: [`💬 ${p.name || 'SkarduRide'}${p.unread > 1 ? ` (${p.unread} new)` : ''}`, p.en || 'New message'], ur: [`💬 ${p.name || 'SkarduRide'}${p.unread > 1 ? ` (${p.unread} naye)` : ''}`, p.ur || p.en || 'Naya message'] }),
+  incomingCall: (p) => ({ channel: 'calls', en: ['📞 Incoming call', `${p.name || 'Your captain'} is calling you on SkarduRide. Tap to answer.`], ur: ['📞 Call aa rahi hai', `${p.name || 'Captain'} aap ko SkarduRide par call kar rahe hain. Jawab dene ke liye tap karein.`] }),
+  missedCall: (p) => ({ channel: 'chat', en: ['📞 Missed call', `${p.name || 'Someone'} tried to call you. Tap to call back.`], ur: ['📞 Missed call', `${p.name || 'Kisi'} ne aap ko call ki thi. Wapas call karne ke liye tap karein.`] }),
 };
 // Alerts that are useless once old (a ride request is taken or expires within minutes): Expo/FCM drop them after ttl seconds.
-const TTL = { rideRequest: 120 };
+const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600 };
 const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer' };
 
 /** Build Expo messages for these token rows; text in each phone's language. */

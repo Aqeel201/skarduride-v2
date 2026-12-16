@@ -131,15 +131,56 @@
     } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
   }
 
+  // v2.3 P4: chat count + report flag in the list; a click opens the ride with its chat transcript, reports and call log.
+  const chatCell = c => !c || !c.count ? '<span class="muted">—</span>'
+    : `💬 ${c.count}${c.reports ? ` <span class="badge s-cancelled" title="Reported">⚑ ${c.reports}</span>` : ''}`;
   const rideRows = rides => rides.length ? `
-    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th></tr>
-    ${rides.map(r => `<tr>
+    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th><th>Chat</th></tr>
+    ${rides.map(r => `<tr class="ride-row${r.chat && r.chat.reports ? ' flagged' : ''}" data-ride-open="${esc(r.id)}" title="Open ride details">
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
+
+  const dur = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const CALL_TXT = { ended: 'Answered', declined: 'Declined', missed: 'Missed (no answer)', cancelled: 'Cancelled by caller', failed: 'Could not connect', ringing: 'Ringing', accepted: 'In progress' };
+  function chatBubble(m, ride) {
+    if (m.from === 'system') return `<div class="cl-sys">${esc(m.text)} · ${when(m.createdAt)}</div>`;
+    const side = m.from === 'rider' ? 'l' : 'r';
+    const who = m.senderName || (m.from === 'rider' ? ride.passenger?.name : ride.captain?.name) || m.from;
+    let body = '';
+    if (m.type === 'photo' && m.media) body = `<a href="${esc(m.media.url)}" target="_blank"><img src="${esc(m.media.url)}" alt="Photo" loading="lazy" /></a>${m.text ? `<div>${esc(m.text)}</div>` : ''}`;
+    else if (m.type === 'doc' && m.media) body = `📄 <a href="${esc(m.media.url)}" target="_blank">${esc(m.media.name || 'Document')}</a> <small>(${Math.round((m.media.size || 0) / 1024)} KB)</small>`;
+    else if (m.type === 'location' && m.location) body = `📍 <a href="https://www.google.com/maps/search/?api=1&query=${m.location.lat},${m.location.lng}" target="_blank">${esc(m.location.name || `${m.location.lat.toFixed(5)}, ${m.location.lng.toFixed(5)}`)}</a>`;
+    else if (m.type === 'call' && m.call) body = `📞 ${esc(CALL_TXT[m.call.status] || m.call.status)}${m.call.status === 'ended' ? ' · ' + dur(m.call.durationS) : ''}`;
+    else body = esc(m.text);
+    const rep = (m.reports || []).length ? `<div class="cl-rep">⚑ Reported: ${m.reports.map(r => esc(r.reason)).join(', ')}</div>` : '';
+    return `<div class="cl-msg ${side}${rep ? ' rep' : ''}"><div class="cl-who">${esc(who)} · ${m.from}${m.otherCaptain ? ' (earlier captain)' : ''}${m.quick ? ' · quick reply' : ''}</div><div class="cl-body">${body}</div>${rep}<div class="cl-time">${when(m.createdAt)}</div></div>`;
+  }
+  async function openRide(id) {
+    openPayModal('<p>Loading…</p>');
+    try {
+      const { ride: r, messages, calls } = await api('/admin/rides/' + id + '/chat');
+      const c = r.chat || {};
+      const reported = messages.filter(m => (m.reports || []).length);
+      openPayModal(`
+        <h3>Ride ${badge(r.status)}</h3>
+        <div class="muted">${when(r.createdAt)} · ${esc(r.pickup?.name)} → ${esc(r.drop?.name)} · ${pkr(r.fare)} · ${esc(r.payment?.method || 'cash')}</div>
+        <div class="kv" style="margin-top:12px">
+          <div>Rider</div><div>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</div>
+          <div>Captain</div><div>${r.captain ? person(r.captain, `${esc(r.captain.phone || '')} · ${esc(r.captain.vehicle?.plate || '')}`) : '—'}</div>
+          <div>Chat</div><div>${messages.length} message(s) · ${c.status === 'open' ? 'open' : c.status === 'readonly' ? 'closed (read-only)' : 'none'}${c.reports ? ` · <b class="error">⚑ ${c.reports} report(s)</b>` : ''}</div>
+        </div>
+        ${reported.length || c.reports ? `<h4>Reports</h4><ul class="cl-reports">${reported.map(m => (m.reports || []).map(x => `<li><b>${esc(x.reason)}</b> · ${when(x.at)} · on ${m.from}'s message “${esc((m.text || m.type).slice(0, 80))}”</li>`).join('')).join('') || '<li>Whole chat reported (no single message)</li>'}</ul>` : ''}
+        <h4>Calls</h4>
+        ${calls.length ? `<table class="cl-calls"><tr><th>Time</th><th>From</th><th>Result</th><th>Length</th></tr>${calls.map(k => `<tr><td>${when(k.createdAt)}</td><td>${esc(k.from)}</td><td>${esc(CALL_TXT[k.status] || k.status)}${k.reason ? ` <small>(${esc(k.reason)})</small>` : ''}</td><td>${k.status === 'ended' ? dur(k.durationS) : '—'}</td></tr>`).join('')}</table>` : '<p class="muted">No in-app calls. Calls are audio only, peer-to-peer and never recorded.</p>'}
+        <h4>Chat transcript</h4>
+        <div class="chatlog">${messages.length ? messages.map(m => chatBubble(m, r)).join('') : '<p class="muted">No messages on this ride.</p>'}</div>`);
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
+  }
 
   function renderUsers() {
     const q = $('userSearch').value.trim().toLowerCase();
@@ -210,6 +251,8 @@
   document.addEventListener('click', async e => {
     const uo = e.target.closest('[data-user-open]');
     if (uo) { e.preventDefault(); return openUser(uo.dataset.userOpen); }
+    const ro = e.target.closest('[data-ride-open]');
+    if (ro && !e.target.closest('a')) return openRide(ro.dataset.rideOpen);
     const open = e.target.closest('[data-kyc-open]');
     if (open) return openKyc(open.dataset.kycOpen);
     const ap = e.target.closest('[data-kyc-approve]');

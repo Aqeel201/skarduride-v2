@@ -178,3 +178,4 @@ module.exports = async function phase3({ call, ok, P, C, pickup, drop }) {
   ok(!leak, 'push payloads carry no codes or secrets');
   mock.srv.close();
 };
+module.exports.startExpoMock = startExpoMock;

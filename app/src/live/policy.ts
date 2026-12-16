@@ -46,8 +46,8 @@ export function shouldRefetchOnFocus(lastFetchAt: number, now: number, minGap = 
 }
 
 // What a change invalidates. Screens subscribe to the keys they show.
-export type LiveKey = 'ride' | 'requests' | 'history' | 'earnings' | 'commission' | 'me';
-export const ALL_KEYS: LiveKey[] = ['ride', 'requests', 'history', 'earnings', 'commission', 'me'];
+export type LiveKey = 'ride' | 'requests' | 'history' | 'earnings' | 'commission' | 'me' | 'chat';
+export const ALL_KEYS: LiveKey[] = ['ride', 'requests', 'history', 'earnings', 'commission', 'me', 'chat'];
 
 export function createBus() {
   const subs = new Map<LiveKey, Set<() => void>>();
@@ -77,6 +77,9 @@ export function keysForPush(kind: unknown): LiveKey[] {
     case 'rideCancelledByRider': return ['requests', 'history'];
     case 'paymentReceived': case 'paymentApproved': case 'paymentRejected': return ['ride', 'history'];
     case 'riderPaidOnline': return ['requests', 'earnings', 'commission'];
+    // v2.3 P4: a chat message / call refreshes the ride (unread badge, ringing call) and an open chat at once
+    case 'chatMessage': case 'missedCall': return ['ride', 'requests', 'chat', 'history'];
+    case 'incomingCall': return ['ride', 'requests', 'chat'];
     case 'commissionApproved': case 'commissionRejected': case 'overdueWarn': case 'overdueBlocked': case 'payoutSent': return ['earnings', 'commission', 'requests'];
     default: return ALL_KEYS;
   }

@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
 import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
-import type { EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -16,7 +16,8 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // X-SR-Features: tells the server this app can chat + take in-app calls, so the other side knows (v2.3 P4).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -127,6 +128,21 @@ export const api = {
   commission: () => request<CommissionSummary>('GET', '/captain/commission'),
   payEasypaisa: (tid: string, amount: number) => request<CommissionSummary & { ok: boolean }>('POST', '/captain/commission/easypaisa', { tid, amount }),
   startSafepay: (amount?: number) => request<{ paymentId: string; url: string; returnPrefix: string; env: string }>('POST', '/captain/commission/safepay', { amount }, 30000),
+  // v2.3 P4: in-ride chat
+  chat: (rideId: string, opts: { after?: string; open?: boolean } = {}) =>
+    request<ChatResponse>('GET', `/rides/${rideId}/chat?${opts.after ? `after=${encodeURIComponent(opts.after)}&` : ''}${opts.open ? 'open=1' : ''}`, undefined, 15000),
+  sendChat: (rideId: string, body: { clientId: string; type: 'text' | 'photo' | 'doc' | 'location'; text?: string; mediaId?: string; location?: { lat: number; lng: number; name: string }; quick?: string }) =>
+    request<{ message: ChatMessage; duplicate?: boolean }>('POST', `/rides/${rideId}/chat`, body),
+  chatTyping: (rideId: string, typing = true) => request<{ ok: boolean }>('POST', `/rides/${rideId}/chat/typing`, { typing }, 8000),
+  reportChat: (rideId: string, reason: string, messageId?: string) => request<{ ok: boolean }>('POST', `/rides/${rideId}/chat/report`, { reason, messageId }),
+  // v2.3 P4: in-app voice call signalling (WebRTC offer / answer / ICE through the server)
+  startCall: (rideId: string, offer: { type: string; sdp: string }) =>
+    request<{ call: CallInfo; iceServers: IceServer[] }>('POST', `/rides/${rideId}/calls`, { offer }),
+  getCall: (id: string, iceFrom = 0, servers = false) => request<{ call: CallInfo; iceServers?: IceServer[] }>('GET', `/calls/${id}?ice=${iceFrom}${servers ? '&servers=1' : ''}`, undefined, 10000),
+  answerCall: (id: string, answer: { type: string; sdp: string }) => request<{ call: CallInfo }>('POST', `/calls/${id}/answer`, { answer }),
+  sendIce: (id: string, candidates: object[]) => request<{ ok: boolean }>('POST', `/calls/${id}/ice`, { candidates }, 10000),
+  endCall: (id: string, reason?: 'failed' | 'busy') => request<{ call: CallInfo }>('POST', `/calls/${id}/end`, { reason }, 10000),
+  iceServers: () => request<{ iceServers: IceServer[] }>('GET', '/calls/ice-servers'),
   checkSafepay: (id: string, cancelled?: boolean) =>
     request<CommissionSummary & { payment: CommissionPayment }>('POST', `/captain/commission/safepay/${id}/check`, { cancelled }, 30000),
 };

@@ -289,3 +289,57 @@ const ahead = [snappedPoint, ...route.slice(index + 1)];
 ### 📘 Seekho: Privacy-safe nearby gaariyan
 - **File:** `backend/src/tracking.js` (`fuzz`, `nearbyCars`)
 - **Concept:** asli position grid par round: `Math.round(lat / 0.0015) * 0.0015` (~150 m). Id / naam nahi, aik cell mein do gaariyan = aik. Rider ko "qareeb gaariyan hain" ka ehsaas, captain ka ghar / asli jagah nahi.
+
+## ✅ Phase 4 mukammal: in-ride chat + free in-app voice call
+
+Rider aur captain ab app ke andar **WhatsApp jaisi chat** aur **free internet call** kar sakte hain. Naya account / kharcha nahi: chat Mongo mein, call phone se phone (WebRTC), Google ka public STUN.
+
+- **Kab / kaun:** sirf ride ka rider aur us ka *mojooda* captain. Captain accept kare tab se le kar trip khatam (complete / cancel) hone ke **1 ghante baad** tak chat + call khule; phir chat **read-only** (History se parh sakte hain, call / message band). Captain ride chhor de to agla captain nayi khali chat se shuru karta hai (pichle captain ke messages nazar nahi aate).
+- **Chat screen (`app/src/chat/ChatScreen.tsx`):** bubbles, din ke separator ("Today / Yesterday"), **ticks** (🕓 bhej raha · ✓ sent · ✓✓ grey delivered · ✓✓ neela seen), "typing…" bubble, **quick replies** (rider: "I'm here", "2 minutes please"…; captain: "I'm at the pickup point", "Some traffic…"), **photo** (camera / gallery, compress ~600 KB), **current location card** (illustrated mini map + "Open in Google Maps"), **document** (PDF / Word / Excel / text / image, 5 MB tak), call lines ("Voice call 1:15", "Missed voice call · Tap to call back"), message par long-press = **report**, header ⚑ = poori chat report. Bhejna **optimistic** (foran nazar aata hai, fail ho to "Not sent · tap to retry", photo dobara upload nahi hoti). Safety note: "Never share OTP codes or payment PINs". Dark mode + Roman Urdu dono.
+- **Live kaise:** chat khuli ho to har 1.5 s poll (Vercel par websockets nahi). Band ho to doosre phone ko **push** ("💬 Ali (2 new)"), naya `chat` channel; har 10 s mein zyada se zyada aik push; agar woh chat pehle se khol ke baitha hai to push nahi.
+- **Buttons (dono apps):** live ride card par **"Message" (laal unread badge) + "Call"**; rider ke rating panel par bhi (1 ghanta chat khuli rehti hai: lost item, payment sawal); History row par chip "💬 Chat · Read only (5)". Purana server / chat nahi = wohi purana phone call button.
+- **Call (`app/src/call/`):** "Call Ali" sheet: **Free voice call** (internet, WhatsApp jaisa) ya **Phone call** (normal dial). Incoming call **kisi bhi tab par** full screen bajti hai (dono screens har poll ki ride `observeRide` ko deti hain; `CommsProvider` App root par, PushProvider ke andar), ringtone / ringback, accept / decline, mute, speaker, timer, "Call on phone instead". 40 s jawab nahi = missed call (push + chat line). Network strict ho aur connect na ho (sirf STUN, koi TURN nahi) = "Couldn't connect on this network" + phone call ka option. TURN baad mein server env (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) se lag sakta hai, app update ke bagair.
+- **Purani apps:** Rider 2.1.5 / 2.2 aur purana Captain kuch nahi badla, sirf ride par naya ignore hone wala `chat` field. Naye apps `X-SR-Features: chat,call` header bhejte hain; is se server doosre phone ko batata hai ke in-app call / chat wahan chalegi ya nahi ("Ali is on an older app… A phone call works best").
+- **Admin:** rides list mein "Chat" column (💬 count + laal ⚑ report flag, flagged row ke kinare laal line). Row click = ride detail: rider / captain, **reports**, **call log** (kis ne, kab, answered / missed / declined, kitni der), aur **poori chat transcript** (photos, documents, locations, call lines, reported message laal border).
+- **Permissions (app.json):** `RECORD_AUDIO` (sirf call ke liye; pehle blocked tha), `MODIFY_AUDIO_SETTINGS`, `VIBRATE`; `SYSTEM_ALERT_WINDOW` (webrtc plugin khud daalta hai) **block**. Plugin `@config-plugins/react-native-webrtc`. Push channels: `chat` (HIGH) aur `calls` (MAX, lambi vibration).
+- **Privacy page:** chat (sirf dono dekh sakte hain, dispute / report review ke liye ride ke sath rakhi jati hai), calls (audio only, peer-to-peer, **record nahi hoti**, sirf call log), STUN ka zikr.
+
+**Naya native code:** `react-native-webrtc` + ringtone / call-audio functions `skarduride-utils` module mein → **P6 mein APK dobara build** (waise bhi hona tha). Web / Expo Go / purani APK mein native module nahi = app khud phone call par chali jati hai.
+
+**Faisle (khud kiye):** chat window = trip ke baad 1 ghanta; TURN nahi (free + bina account koi reliable TURN nahi); voice messages nahi (mic sirf call ke liye, Play review aasaan); chat messages khud delete nahi hote (dispute ke liye) — account delete par ride data ki policy wohi; rating panel par buttons sirf jab ride par chat ho; History mein chip sirf jab chat mein kam az kam 1 message ho ya chat abhi khuli ho.
+
+**Tests:** backend unit **58** ✅ (+8 chat rules) · end-to-end **364** ✅ (+86 `test/v23p4.js`: access window, text / photo / doc / location, idempotent clientId, delivered + seen, typing, limits + rate limit, report, push sirf jab chat band, call offer / answer / ICE, glare, decline, cancel = missed, timeout, call lines, admin view, captain-leaves privacy, 1 ghante baad read-only) · app tests **37** ✅ (+14 `test/comms.test.ts`: ticks, merge / dedupe, poll cursor, day separators PK time, formatting, document types, unread badge, call poll speed, end reasons, incoming once / fresh only, ICE batching) · push config ✅ · typecheck ✅.
+
+### 📘 Seekho: Polling se "real-time" chat (bina websockets)
+- **File:** `app/src/chat/ChatScreen.tsx` (`useChat`), `backend/src/routes/chat.js` (`GET /rides/:id/chat?after=`)
+- **Concept:** Vercel serverless function lambi connection nahi rakh sakti. Is liye app har 1.5 s poochti hai "is waqt ke **baad** kya naya hai?" (`after=` cursor). Jawab chhota hota hai, aur wohi jawab typing / seen bhi le aata hai.
+```ts
+const r = await api.chat(rideId, { after: lastServerTime(msgs), open: true });
+setMessages(m => mergeMessages(m, r.messages));
+```
+
+### 📘 Seekho: Optimistic message + clientId (double na ho)
+- **File:** `chatLogic.ts` (`mergeMessages`, `newClientId`), `backend/src/routes/chat.js`
+- **Concept:** message foran list mein `local-…` id ke sath. Har message ka apna `clientId`; server same clientId dobara aaye (retry, kamzor net) to naya nahi banata, purana lauta deta hai. Server ka jawab aaye to local copy usi clientId se badal di jati hai.
+```ts
+if (m.clientId) { const local = list.find(x => x.clientId === m.clientId && x.id !== m.id); if (local) byId.delete(local.id); }
+```
+
+### 📘 Seekho: Ticks (delivered / seen) sirf do timestamps se
+- **File:** `chatLogic.ts` (`tickFor`), `backend/src/routes/chat.js` (`markDelivered`)
+- **Concept:** har message ka status alag save karne ke bajaye har side ka sirf `deliveredUpTo` aur `seenUpTo`. Doosre phone ne ride poll ki = delivered; chat khol ke dekhi = seen. Mera message us waqt se pehle ka hai to ✓✓.
+```ts
+if (peer.seenUpTo && Date.parse(peer.seenUpTo) >= t) return 'seen';
+```
+
+### 📘 Seekho: WebRTC call ki "signalling" server ke zariye
+- **File:** `app/src/call/callEngine.ts`, `backend/src/routes/chat.js` (`/calls`)
+- **Concept:** awaz phone se phone jati hai, lekin pehle dono ko aik doosre ka "pata" (SDP offer / answer + ICE candidates) chahiye. Caller offer server par rakhta hai, doosra phone poll mein dekh kar answer rakhta hai, phir ICE candidates thore thore (300 ms batch) bheje jate hain. STUN batata hai "internet par mera pata kya hai".
+```ts
+const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+const { call } = await api.startCall(rideId, pc.localDescription);   // doosra phone: getCall -> answerCall
+```
+
+### 📘 Seekho: Incoming call kisi bhi screen par
+- **File:** `app/src/chat/Comms.tsx` (`CommsProvider`, `observeRide`), `callLogic.ts` (`isIncoming`)
+- **Concept:** provider App ki jar (root) par hai, is liye us ka modal har tab ke upar dikhta hai. Ride screens jo ride pehle hi poll kar rahi hain, wohi provider ko de deti hain — call ke liye alag poll nahi. Har call id sirf aik dafa bajti hai (`handled` set).

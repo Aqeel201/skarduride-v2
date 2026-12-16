@@ -19,6 +19,8 @@ import type { MapHandle } from '../map/MapView';
 import { liveBus, optimistic } from '../live/policy';
 import { useLive } from '../live/useLive';
 import DriverKycScreen from './DriverKycScreen';
+import { useComms } from '../chat/Comms';
+import { RideCommsButtons } from '../chat/RideComms';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
 import type { StringKey } from '../i18n/strings';
 
@@ -57,16 +59,18 @@ function CaptainDashboard() {
   useEffect(() => { locate(); refresh().catch(() => {}); }, [locate]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentRef = useRef<Ride | null>(null);
   currentRef.current = current;
+  const { observeRide } = useComms();
 
   const poll = useCallback(async () => {
     const r = await api.captainRequests(online || currentRef.current ? fixRef.current : null);
     // The rider cancelled / the ride ended elsewhere: trips list + earnings change too.
     if (currentRef.current && !r.current) liveBus.invalidate('history', 'earnings', 'commission');
     setCurrent(r.current);
+    observeRide(r.current); // v2.3 P4: incoming in-app call rings over any tab
     setRequests(r.requests.filter(x => !taking.current.has(String(x.id))));
     const nb = r.overdue?.blocked ? r.overdue : null;
     setServerBlock(prev => { if (!!prev !== !!nb) loadCommission(); return nb; });
-  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [online, observeRide]); // eslint-disable-line react-hooks/exhaustive-deps
   // Live (v2.3): 2.5 s while driving a ride, 3 s while online, none while offline or with the app in the background;
   // plus instant reloads on tab focus, app foreground and push alerts ("New ride request", "Rider cancelled"…).
   const taking = useRef(new Set<string>()); // requests being accepted right now: keep them hidden from the list
@@ -270,10 +274,8 @@ function CaptainDashboard() {
               <Button title={t('c.cashCollected')} variant="outline" style={{ marginTop: 8, height: 42 }}
                 onPress={() => api.cashCollected(current.id).then(r => setCurrent(r.ride)).catch((e: any) => Alert.alert(t('c.status'), e.message))} />
             ) : null}
-            <Row style={{ gap: 10, marginTop: 14 }}>
-              <Button title={t('common.call')} icon="📞" variant="outline" style={{ flex: 1, height: 46 }} onPress={() => current.passenger && Linking.openURL(`tel:${current.passenger.phone}`)} />
-              {target ? <Button title={t('c.navigate')} icon="🧭" variant="outline" style={{ flex: 1, height: 46 }} onPress={() => navigateTo(target.lat, target.lng)} /> : null}
-            </Row>
+            <RideCommsButtons ride={current} style={{ marginTop: 14 }} />
+            {target ? <Button title={t('c.navigate')} icon="🧭" variant="outline" style={{ marginTop: 10, height: 46 }} onPress={() => navigateTo(target.lat, target.lng)} /> : null}
             <Button title={actionLabel} onPress={advance} loading={busyId === current.id} style={{ marginTop: 10 }} />
             {current.status !== 'ontrip' ? <Button title={t('c.leaveRide')} variant="ghost" onPress={release} style={{ height: 42 }} /> : null}
           </Card>

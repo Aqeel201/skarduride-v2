@@ -11,6 +11,7 @@ import { makeStyles, radius, useTheme } from '../theme';
 import type { Ride } from '../types';
 import { km, pkr, statusText, timeAgo, VEHICLES } from '../utils/format';
 import { IS_CAPTAIN_APP } from '../variant';
+import { RideChatChip } from '../chat/RideComms';
 
 export default function HistoryScreen() {
   const { colors } = useTheme();
@@ -61,6 +62,7 @@ export default function HistoryScreen() {
                 <Text style={styles.meta} numberOfLines={1}>{VEHICLES[item.vehicleType].icon} {km(item.distanceKm)}{other ? ` · ${other}` : ''}{item.rating ? ` · ★${item.rating}` : ''}</Text>
                 <Text style={styles.fare}>{pkr(item.fare)}</Text>
               </Row>
+              <RideChatChip ride={item} />
             </Card>
           );
         }}

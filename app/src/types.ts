@@ -69,6 +69,40 @@ export type Ride = {
   /** v2.3 P3: live distance / ETA from the server (straight line x road factor); apps refine it with the route. */
   tracking?: { target: 'pickup' | 'drop'; distanceKm: number; etaMin: number | null; heading?: number; updatedAt?: string; stale: boolean };
   passenger: { id: string; name: string; phone: string; rating: number; avatarUrl?: string } | null;
+  /** v2.3 P4: in-ride chat summary (unread badge, open / read-only, ringing call). */
+  chat?: RideChat;
+};
+export type ChatRole = 'rider' | 'captain';
+export type LiveCall = { id: string; from: ChatRole; status: 'ringing' | 'accepted'; at: string };
+export type RideChat = {
+  status: 'open' | 'readonly' | 'none'; closesAt?: string; count: number; unread: { rider: number; captain: number };
+  lastAt?: string; reports?: number; apps?: { rider: boolean; captain: boolean }; call?: LiveCall;
+};
+export type ChatMessageType = 'text' | 'photo' | 'doc' | 'location' | 'call';
+export type ChatMessage = {
+  id: string; from: ChatRole | 'system'; mine: boolean; type: ChatMessageType; text: string; createdAt: string;
+  quick?: string; clientId?: string; reported?: boolean;
+  media?: { url: string; contentType: string; size: number; name?: string };
+  location?: { lat: number; lng: number; name: string };
+  call?: { status: string; durationS: number };
+  // app-only (optimistic send)
+  pending?: boolean; failed?: boolean; localUri?: string; progress?: number;
+};
+export type ChatPeer = {
+  role: ChatRole; name: string; phone: string; avatarUrl?: string; vehicle?: Vehicle;
+  typing: boolean; seenUpTo: string | null; deliveredUpTo: string | null; canChat: boolean;
+};
+export type ChatResponse = {
+  me: ChatRole; messages: ChatMessage[]; serverTime: string;
+  chat: { status: 'open' | 'readonly'; closesAt?: string; closedAt?: string; maxText: number };
+  peer: ChatPeer; call: LiveCall | null;
+};
+export type IceServer = { urls: string | string[]; username?: string; credential?: string };
+export type CallInfo = {
+  id: string; rideId: string; status: 'ringing' | 'accepted' | 'ended' | 'declined' | 'missed' | 'cancelled' | 'failed';
+  from: ChatRole; mine: boolean; offer?: { type: 'offer'; sdp: string }; answer?: { type: 'answer'; sdp: string };
+  ice: { candidate: string; sdpMid?: string; sdpMLineIndex?: number }[]; iceTotal?: number;
+  createdAt: string; answeredAt?: string; endedAt?: string; durationS: number; reason?: string;
 };
 export type RideRequest = {
   id: string; pickup: Place; drop: Place; fare: number; distanceKm: number; durationMin: number;

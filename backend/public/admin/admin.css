@@ -168,3 +168,26 @@ a.userlink:hover .who > div { color: var(--p); text-decoration: underline; }
 .storage .bar { height: 10px; border-radius: 99px; background: var(--hover); margin: 10px 0 8px; overflow: hidden; }
 .storage .bar > div { height: 100%; border-radius: 99px; min-width: 4px; }
 .storage-foot { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+/* v2.3 P4: ride detail with chat transcript */
+tr.ride-row { cursor: pointer; }
+tr.ride-row:hover td { background: rgba(14,124,102,.06); }
+tr.ride-row.flagged td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+.chatlog { background: #ECF2EF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.cl-msg { max-width: 75%; background: #fff; border-radius: 14px; padding: 8px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.cl-msg.r { align-self: flex-end; background: #D3F4E6; }
+.cl-msg.rep { outline: 2px solid var(--danger); }
+.cl-msg img { max-width: 240px; border-radius: 10px; display: block; }
+.cl-who { font-size: 11px; font-weight: 700; color: #5E7A70; margin-bottom: 2px; }
+.cl-body { font-size: 14px; line-height: 1.4; word-break: break-word; }
+.cl-time { font-size: 11px; color: #5E7A70; text-align: right; margin-top: 2px; }
+.cl-rep { font-size: 12px; color: var(--danger); font-weight: 700; margin-top: 4px; }
+.cl-sys { align-self: center; font-size: 12px; color: #5E7A70; background: rgba(11,31,26,.06); padding: 4px 10px; border-radius: 10px; }
+.cl-calls { width: 100%; font-size: 13px; }
+.cl-reports { margin: 4px 0 8px; padding-left: 18px; }
+@media (prefers-color-scheme: dark) {
+  .chatlog { background: #0B1412; }
+  .cl-msg { background: #1A2522; color: #ECF2F0; }
+  .cl-msg.r { background: #0F4D3F; color: #E8FFF6; }
+  .cl-who, .cl-time, .cl-sys { color: #8FB5A8; }
+}

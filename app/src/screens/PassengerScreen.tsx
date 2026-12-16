@@ -19,6 +19,8 @@ import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { liveBus, optimistic } from '../live/policy';
 import { useLive } from '../live/useLive';
+import { useComms } from '../chat/Comms';
+import { RideCommsButtons } from '../chat/RideComms';
 
 type Field = 'pickup' | 'drop';
 
@@ -84,9 +86,11 @@ export default function PassengerScreen() {
   const rideRef = useRef<Ride | null>(null);
   rideRef.current = ride;
   const dropped = useRef(new Set<string>()); // rides cancelled here: ignore an in-flight poll that still says "searching"
+  const { observeRide } = useComms();
   const sync = useCallback(async () => {
     const cur = rideRef.current;
     const { ride: active } = await api.activeRide();
+    observeRide(active); // v2.3 P4: rings an incoming in-app call wherever the user is
     if (active && active.status !== 'completed' && active.status !== 'cancelled') {
       if (!dropped.current.has(active.id)) setRide(active);
       return;
@@ -99,7 +103,7 @@ export default function PassengerScreen() {
     liveBus.invalidate('history');
     if (last.status === 'completed') { setFinished(last); setStars(5); }
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
-  }, [t]);
+  }, [t, observeRide]);
   useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
 
   // v2.3 P3: nearby captains on the home map (anonymous, approximate; every 15 s while this tab is on screen).
@@ -361,7 +365,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel, eta }: { ride: Ride;
               <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
             </View>
           </Row>
-          <Button title={t('p.callCaptain')} icon="📞" variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(`tel:${c.phone}`)} />
+          <RideCommsButtons ride={ride} style={{ marginTop: 12 }} />
         </Card>
       ) : null}
 
@@ -396,6 +400,7 @@ function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip 
       {ride.captain ? <Avatar name={ride.captain.name} uri={ride.captain.avatarUrl} size={64} style={{ marginTop: 16 }} /> : null}
       <Text style={[styles.meta, { marginTop: ride.captain ? 8 : 16, marginBottom: 8 }]}>{t('p.rate', { name: ride.captain?.name ?? t('p.captainFallback') })}</Text>
       <Stars value={stars} onChange={setStars} size={38} />
+      {ride.captain && ride.chat ? <RideCommsButtons ride={ride} style={{ alignSelf: 'stretch', marginTop: 14 }} /> : null}
       <Button title={t('p.submitRating')} onPress={onSubmit} style={{ alignSelf: 'stretch', marginTop: 16 }} />
       <Button title={t('common.skip')} variant="ghost" onPress={onSkip} style={{ alignSelf: 'stretch', height: 44 }} />
     </View>

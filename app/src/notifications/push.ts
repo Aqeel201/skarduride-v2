@@ -39,6 +39,14 @@ async function ensureChannels() {
     name: 'Rides', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 250, 250, 250], lightColor: '#0E7C66',
   });
   await Notifications.setNotificationChannelAsync('payments', { name: 'Payments', importance: Notifications.AndroidImportance.HIGH, sound: 'default' });
+  // v2.3 P4: in-ride chat messages / missed calls, and incoming in-app voice calls (ringtone-like, loud).
+  await Notifications.setNotificationChannelAsync('chat', {
+    name: 'Chat messages', importance: Notifications.AndroidImportance.HIGH, sound: 'default', vibrationPattern: [0, 180, 120, 180], lightColor: '#0E7C66',
+  });
+  await Notifications.setNotificationChannelAsync('calls', {
+    name: 'Calls', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 800, 400, 800, 400, 800], lightColor: '#0E7C66',
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
+  });
   await Notifications.setNotificationChannelAsync('news', { name: 'News from SkarduRide', importance: Notifications.AndroidImportance.DEFAULT });
 }
 

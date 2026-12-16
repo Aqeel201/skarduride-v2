@@ -31,6 +31,22 @@ const RideSchema = new Schema({
   },
   captainShare: { type: Number, default: null },        // online-paid rides: PKR SkarduRide owes the captain
   payout: { type: Schema.Types.ObjectId, ref: 'CaptainPayout', default: null, index: true },
+  // v2.3 P4 in-ride chat: counters + read state live on the ride, so the 2.5 s ride poll shows the unread badge
+  // and ticks without an extra query. Per side: rider / captain. Messages themselves are in ChatMessage.
+  chat: {
+    count: { type: Number, default: 0 },
+    lastAt: Date,
+    last: { from: String, type: { type: String }, text: String },
+    unread: { rider: { type: Number, default: 0 }, captain: { type: Number, default: 0 } },
+    seen: { rider: Date, captain: Date },        // that side has seen every message up to this time
+    delivered: { rider: Date, captain: Date },   // that side's phone has fetched messages up to this time
+    typing: { rider: Date, captain: Date },
+    active: { rider: Date, captain: Date },      // chat screen open (last chat poll): no push needed
+    pushedAt: { rider: Date, captain: Date },
+    reports: { type: Number, default: 0 },
+  },
+  // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
+  liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });
 RideSchema.index({ 'payment.status': 1, 'payment.method': 1 });
 module.exports = models.Ride || model('Ride', RideSchema);

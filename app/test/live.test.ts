@@ -40,7 +40,8 @@ test('push kinds map to the screens that must reload', () => {
   assert.ok(keysForPush('rideCompleted').includes('history'));
   assert.deepEqual(keysForPush('rideRequest'), ['requests']);
   assert.ok(keysForPush('payoutSent').includes('earnings'));
-  assert.equal(keysForPush('custom').length, 6);
+  assert.equal(keysForPush('custom').length, 7); // every key (v2.3 P4 added 'chat')
+  assert.ok(keysForPush('chatMessage').includes('chat') && keysForPush('chatMessage').includes('ride') && keysForPush('incomingCall').includes('requests'));
 });
 test('optimistic: shows the change at once and rolls back on error', async () => {
   let v = 'searching';

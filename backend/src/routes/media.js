@@ -31,6 +31,10 @@ module.exports = function mediaRoutes({ requireUser, requireAdmin, wrap, limit, 
     if (!(size > 0)) return res.status(400).json({ error: 'File is missing' });
     if (size > rule.max) return res.status(413).json({ error: rule.types === media.IMAGE_TYPES ? 'Photo is too large' : 'File is too large', max: rule.max });
     if (rule.scope === 'ride' && !(await rideAllowed(req.user, rideId))) return res.status(403).json({ error: 'You are not part of this ride' });
+    if (rule.scope === 'ride') { // v2.3 P4: chat files only while the chat is open (accept until 1 h after the trip)
+      const ride = await Ride.findById(rideId).select('captain status times updatedAt').lean();
+      if (require('../chat').chatState(ride).status !== 'open') return res.status(403).json({ error: 'This chat is closed' });
+    }
     if (await media.overQuota(size)) return res.status(507).json({ error: 'Storage is full right now. Please try again later.' });
     return null;
   }

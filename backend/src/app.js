@@ -26,6 +26,7 @@ const media = require('./media');
 const mediaRoutes = require('./routes/media');
 const PushToken = require('./models/PushToken');
 const tracking = require('./tracking');
+const chatRoutes = require('./routes/chat');
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -126,6 +127,7 @@ async function rideView(r) {
     captain: captainCard(r.captain, LIVE_STATES.includes(r.status)),
     tracking: LIVE_STATES.includes(r.status) ? tracking.tracking(r, r.captain) : undefined, // v2.3 P3: live distance / ETA to pickup or drop
     passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
+    chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
   };
 }
 
@@ -389,6 +391,8 @@ app.get('/api/captains/nearby', requireUser, wrap(async (req, res) => {
 const vehicleLine = v => (v ? [v.color, v.model].filter(Boolean).join(' ') + (v.plate ? ` · ${v.plate}` : '') : '');
 app.get('/api/rides/active', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: -1 });
+  await chatRoutes.stampFeatures(req);
+  if (ride && ride.captain) { await chatRoutes.settleStaleCall(ride); await chatRoutes.markDelivered(ride, 'rider'); } // v2.3 P4
   if (ride && ride.status === 'searching' && Date.now() - ride.createdAt.getTime() > 15 * 60 * 1000) {
     ride.status = 'cancelled'; ride.cancelledBy = 'system'; ride.cancelReason = 'No captain found'; ride.times.cancelled = new Date(); await ride.save();
     return res.json({ ride: await rideView(ride), expired: true });
@@ -414,6 +418,7 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   const prevCaptain = ride.captain;
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
+    ride.set('chat', { count: 0, unread: { rider: 0, captain: 0 }, reports: ride.chat && ride.chat.reports ? ride.chat.reports : 0 }); ride.liveCall = undefined; // v2.3 P4: next captain starts a fresh chat
   } else {
     ride.status = 'cancelled'; ride.cancelledBy = 'passenger'; ride.cancelReason = String(req.body.reason || '').slice(0, 100); ride.times.cancelled = new Date();
   }
@@ -497,6 +502,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   if (fix) tracking.applyFix(u, fix);
   u.lastSeen = new Date(); await u.save();
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
+  await chatRoutes.stampFeatures(req);
+  if (current) { await chatRoutes.settleStaleCall(current); await chatRoutes.markDelivered(current, 'captain'); } // v2.3 P4
   if (current) return res.json({ current: await rideView(current), requests: [] });
   if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [] });
   const overdue = await overdueOf(u);
@@ -779,6 +786,7 @@ app.use('/api', paymentRoutes({ requireUser, requireCaptain, wrap, limit, rideVi
 app.use('/api', adminMoneyRoutes({ requireAdmin, wrap }));
 app.use('/api', pushRoutes({ requireUser, requireAdmin, wrap, limit }));
 app.use('/api', mediaRoutes({ requireUser, requireAdmin, wrap, limit, publicUser }));
+app.use('/api', chatRoutes({ requireUser, requireAdmin, wrap, limit, rideView }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {

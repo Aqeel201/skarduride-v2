@@ -21,10 +21,13 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "CAMERA"
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "VIBRATE"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize"
@@ -52,8 +55,13 @@
         "expo-image-picker",
         {
           "photosPermission": "SkarduRide uses your photos for your profile photo, vehicle photo and driver verification documents.",
-          "cameraPermission": "SkarduRide uses the camera for your profile photo, vehicle photo and driver verification documents.",
-          "microphonePermission": false
+          "cameraPermission": "SkarduRide uses the camera for your profile photo, vehicle photo and driver verification documents."
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "SkarduRide uses the microphone for free voice calls between you and your captain or rider during a ride."
         }
       ],
       "./plugins/withReleaseSigning",
