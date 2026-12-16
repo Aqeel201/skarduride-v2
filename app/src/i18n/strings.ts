@@ -1,6 +1,20 @@
 // All user-facing app text. English is the default; Roman Urdu is the alternative.
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
+  // OTA UI polish (Dec 2026): slide-up sheets + simple settings
+  'sheet.more': 'Show details',
+  'sheet.less': 'Hide details',
+  'set.prefs': 'Preferences',
+  'set.app': 'App',
+  'set.support': 'Help & safety',
+  'set.more': 'More',
+  'set.notSet': 'Not set',
+  'set.on': 'On',
+  'set.off': 'Off',
+  'set.sos': 'Emergency: Rescue 1122',
+  'set.sosSub': 'Rescue 1122 or Police 15, free from any phone',
+  'set.otherApp': 'Open',
+  'set.version': 'Version {v}',
   // Tabs
   'tab.ride': 'Ride',
   'tab.captain': 'Captain',
@@ -598,6 +612,20 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
+  // OTA UI polish (Dec 2026)
+  'sheet.more': 'Tafseel dekhein',
+  'sheet.less': 'Tafseel chhupayein',
+  'set.prefs': 'Pasand',
+  'set.app': 'App',
+  'set.support': 'Madad aur hifazat',
+  'set.more': 'Mazeed',
+  'set.notSet': 'Set nahi',
+  'set.on': 'On',
+  'set.off': 'Off',
+  'set.sos': 'Emergency: Rescue 1122',
+  'set.sosSub': 'Rescue 1122 ya Police 15, har phone se muft',
+  'set.otherApp': 'Kholein',
+  'set.version': 'Version {v}',
   // v2.2 Phase 3: push notifications
   'pr.notifications': "Notifications / Ittila'at",
   'pr.notifTitleRider': "Ride aur payment alerts",
