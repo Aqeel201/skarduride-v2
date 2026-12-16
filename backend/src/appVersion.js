@@ -1,21 +1,26 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v2.3 (release v1.3.0): bumped in Phase 1 on branch v2.3. Notes are finalised in the release phase.
-// Do not deploy this file before the v1.3.0 APKs are published, or apps would be offered an update that does not exist yet.
+// v2.3 = release v1.3.0. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
   latestVersion: '2.3.0',
   versionCode: 9,
   apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.0/SkarduRide-v2.3.0.apk',
   releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.0',
   notes: [
-    'Live updates: rides, history and profile refresh by themselves, no more pulling down',
-    'Notifications for trip started, captain arrived and more',
-    'Captain details sheet now scrolls on small screens',
+    'Live updates: rides, history and profile refresh by themselves',
+    'New map with your captain\'s car moving live and a live ETA',
+    'Chat with your captain (text, photos, location, documents) and free in-app voice call',
+    'Profile photos for riders and captains',
+    'Welcome offer: Rs 150 off each of your first 3 rides',
+    'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
-    'Live updates: rides, history aur profile khud refresh hote hain, neeche khenchne ki zaroorat nahi',
-    'Safar shuru, captain pohanch gaya waghaira ki notifications',
-    'Captain ki details wala hissa ab chhoti screen par scroll hota hai',
+    'Live updates: rides, history aur profile khud refresh hote hain',
+    'Naya map: captain ki gaari live chalti nazar aati hai, live ETA ke sath',
+    'Captain se chat (text, tasveer, location, documents) aur muft in-app voice call',
+    'Riders aur captains ki profile photo',
+    'Welcome offer: pehli 3 rides par har ride Rs 150 kam',
+    'Notifications theek, captain details wala hissa ab scroll hota hai',
   ],
   minSupportedVersionCode: 1,
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
@@ -28,10 +33,18 @@ module.exports = {
     notes: [
       'Push notifications now work: new ride requests, rider cancelled, payments and payouts',
       'Live ride requests and earnings, no manual refresh needed',
+      'New navigation map with live position and Google Maps directions',
+      'Chat with your rider and free in-app voice call',
+      'Profile and vehicle photos',
+      'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
       'Push notifications ab chalti hain: nayi ride request, rider ne cancel kiya, payments aur payouts',
-      'Ride requests aur kamai live, khud refresh karne ki zaroorat nahi',
+      'Ride requests aur kamai live, khud refresh ki zaroorat nahi',
+      'Naya navigation map, live location aur Google Maps directions',
+      'Rider se chat aur muft in-app voice call',
+      'Profile aur gaari ki photo',
+      'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     minSupportedVersionCode: 1,
   },
