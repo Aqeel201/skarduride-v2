@@ -8,25 +8,27 @@ const VARIANTS = {
     name: 'SkarduRide',
     slug: 'skarduride',
     package: 'com.skarduride.app',
-    version: '2.3.0',
-    versionCode: 9,
+    version: '2.3.1',
+    versionCode: 10,
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
     scheme: 'skarduride',
-    easProjectId: '738601a8-db06-409f-94e4-d2e77375d67d', // EAS project (owner skarduride-team) for Expo push tokens
+    easProjectId: '738601a8-db06-409f-94e4-d2e77375d67d', // EAS project (owner skarduride-team) for Expo push tokens + OTA updates
+    updatesChannel: 'rider-production', // OTA channel: `eas update --channel rider-production` (see docs/OTA.md)
   },
   captain: {
     name: 'SkarduRide Captain',
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.0',
-    versionCode: 2,
+    version: '1.1.1',
+    versionCode: 3,
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
     scheme: 'skarduride-captain',
-    easProjectId: '198b0be9-5800-4d83-ae80-49a8625ee1ff', // EAS project (owner skarduride-team) for Expo push tokens
+    easProjectId: '198b0be9-5800-4d83-ae80-49a8625ee1ff', // EAS project (owner skarduride-team) for Expo push tokens + OTA updates
+    updatesChannel: 'captain-production', // OTA channel: `eas update --channel captain-production` (see docs/OTA.md)
   },
 };
 
@@ -74,6 +76,21 @@ module.exports = ({ config }) => {
       },
     },
     web: { ...config.web, favicon: `${a}/favicon.png`, name: v.name },
+    // OTA updates (expo-updates): each app has its own EAS project AND its own channel, so an update
+    // published for the rider app can never reach the Captain app (and vice versa).
+    // runtimeVersion = app version: an OTA only reaches APKs with the same versionName (2.3.1 / 1.1.1 ...).
+    // ON_LOAD + fallbackToCacheTimeout 0: the app opens instantly from what it has; a new update is
+    // downloaded in the background and applied on the next launch. See docs/OTA.md.
+    ...(easProjectId ? {
+      runtimeVersion: { policy: 'appVersion' },
+      updates: {
+        enabled: true,
+        url: `https://u.expo.dev/${easProjectId}`,
+        checkAutomatically: 'ON_LOAD',
+        fallbackToCacheTimeout: 0,
+        requestHeaders: { 'expo-channel-name': v.updatesChannel },
+      },
+    } : { updates: { enabled: false } }),
     plugins,
     extra: { ...config.extra, variant: key, pushReady: hasFirebase && !!easProjectId, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },
   };
