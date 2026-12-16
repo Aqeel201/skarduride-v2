@@ -6,6 +6,8 @@ import type { LatLng, VehicleType } from '../types';
 import { useT } from '../i18n/LanguageContext';
 import { mapHtml } from './mapHtml';
 import { MAP_HEALTH, mapMsgAction, pingTimedOut, reloadDelayMs } from './mapHealth';
+import { useMapType } from './mapType';
+import { MAP_TYPE_GAP, MapTypeButton } from './MapTypeButton';
 
 export type NearbyCar = { lat: number; lng: number; heading: number; type: VehicleType };
 export type MapState = {
@@ -25,15 +27,22 @@ export type MapState = {
   nav?: boolean;                // captain navigation: camera follows the car, tilted, heading-up
   attribTop?: number;           // keep the OpenStreetMap credit visible below the top cards
   padding?: { top: number; bottom: number; left: number; right: number };
+  /** Satellite imagery instead of the drawn map (set by the Map / Satellite button, not by the screens). */
+  satellite?: boolean;
 };
 export type MapHandle = { recenter: () => void };
 
-type Props = MapState & { onTap?: (p: LatLng) => void; onFollow?: (on: boolean) => void };
+type Props = Omit<MapState, 'satellite'> & {
+  onTap?: (p: LatLng) => void;
+  onFollow?: (on: boolean) => void;
+  /** Where the Map / Satellite button sits (from the top of the map). Default: just under the map credits line. */
+  mapTypeTop?: number;
+};
 
 // react-native-webview's prop types collapse to `never` under RN 0.88 typings; runtime is fine.
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown> & { ref?: Ref<RNWebView> }>;
 
-const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, onFollow, ...state }, ref) {
+const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, onFollow, mapTypeTop, ...state }, ref) {
   const { colors, isDark } = useTheme();
   const styles = useStyles();
   const web = useRef<RNWebView>(null);
@@ -41,7 +50,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, onFollow,
   const { t } = useT();
   // The map page is rebuilt (and the WebView remounted) when the theme flips between light and dark.
   const html = useMemo(() => mapHtml(t('map.error'), isDark), [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
-  const json = JSON.stringify(state);
+  const [mapType, setMapType] = useMapType();
+  const json = JSON.stringify({ ...state, satellite: mapType === 'satellite' });
   const jsonRef = useRef(json);
   jsonRef.current = json;
 
@@ -150,6 +160,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView({ onTap, onFollow,
           <ActivityIndicator color={colors.primary} size="large" />
         </View>
       )}
+      {!failed && <MapTypeButton type={mapType} onChange={setMapType} top={mapTypeTop ?? (state.attribTop ?? 0) + MAP_TYPE_GAP} />}
       {failed && (
         <Pressable style={styles.loading} onPress={retry} testID="map-retry">
           <Text style={styles.errText}>{t('map.error')}</Text>

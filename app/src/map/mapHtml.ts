@@ -3,10 +3,12 @@ import { MAP_STYLE_URL, SKARDU_CENTER } from '../config';
 const MAPLIBRE_FALLBACK_JS = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js';
 import { TRACK_JS } from './track';
 import { MAP_PALETTES } from './palette';
+import { STYLE_JS } from './mapStyle';
 
 // Self-contained MapLibre GL page rendered inside a WebView (native) or an iframe (web build / previews).
-// Free & key-less: OpenFreeMap "Liberty" vector style (OpenStreetMap data), recoloured at load time to a clean
-// Google-Maps-like look (light) or a proper night map (dark) - same roads, labels, POIs and 3D buildings in both.
+// Free & key-less: OpenFreeMap "Liberty" vector style (OpenStreetMap data), recoloured at load time to look like
+// Google Maps (light) or its night mode (dark), plus an optional free satellite layer (EOxCloudless 2016, CC BY 4.0)
+// switched by the Map / Satellite button (mapStyle.ts has the sources + licences).
 // v2.3 P3: custom pins, top-down car that glides + turns between GPS updates, route line that shrinks under the
 // car, nearby cars, my-location dot with accuracy circle, ETA bubble, captain navigation (follow) mode.
 export const mapHtml = (errorText: string, dark = false) => {
@@ -33,6 +35,7 @@ export const mapHtml = (errorText: string, dark = false) => {
   @keyframes pulse{0%{transform:scale(.5);opacity:.9}100%{transform:scale(1.8);opacity:0}}
   .maplibregl-ctrl-attrib{font-size:9px;background:${dark ? 'rgba(20,26,25,.72)' : 'rgba(255,255,255,.78)'} !important;color:${dark ? '#9AA7A4' : '#5f6368'}}
   .maplibregl-ctrl-attrib a{color:inherit}
+  body.sat .maplibregl-ctrl-attrib{background:rgba(0,0,0,.55) !important;color:#E8EAED}
   .maplibregl-ctrl-top-right{top:var(--attrib-top,0px)}
   #err{position:absolute;top:40%;left:0;right:0;text-align:center;color:#687076;display:none;padding:20px}
 </style></head>
@@ -56,43 +59,9 @@ export const mapHtml = (errorText: string, dark = false) => {
   var PAL = ${JSON.stringify(pal)};
   var DARK = ${dark ? 'true' : 'false'};
 
-  // ---- style: OpenFreeMap Liberty, recoloured ----
-  function themeStyle(s) {
-    s.layers.forEach(function (l) {
-      var id = l.id, p = l.paint = l.paint || {}, t = l.type;
-      if (t === 'background') { p['background-color'] = PAL.background; return; }
-      if (id === 'water' ) { p['fill-color'] = PAL.water; return; }
-      if (/^waterway/.test(id) && t === 'line') { p['line-color'] = PAL.water; return; }
-      if (id === 'park' || id === 'landcover_grass' || id === 'landcover_wood' || id === 'landuse_pitch' || id === 'landuse_cemetery') { p['fill-color'] = PAL.park; p['fill-opacity'] = id === 'landcover_wood' ? 0.7 : 0.9; return; }
-      if (id === 'park_outline') { p['line-color'] = PAL.park; return; }
-      if (id === 'landuse_residential') { p['fill-color'] = PAL.residential; return; }
-      if (id === 'landuse_hospital' || id === 'landuse_school') { p['fill-color'] = id === 'landuse_hospital' ? PAL.hospital : PAL.school; return; }
-      if (id === 'natural_earth') { p['raster-opacity'] = DARK ? 0.15 : 0.35; return; }
-      if (id === 'landcover_sand') { p['fill-color'] = PAL.sand; return; }
-      if (id === 'landcover_ice') { p['fill-color'] = PAL.ice; return; }
-      if (/^aeroway/.test(id)) { if (t === 'fill') p['fill-color'] = PAL.aeroway; else if (t === 'line') p['line-color'] = PAL.runway; return; }
-      if (id === 'building') { p['fill-color'] = PAL.building; p['fill-outline-color'] = PAL.buildingLine; return; }
-      if (id === 'building-3d') { p['fill-extrusion-color'] = PAL.building3d; p['fill-extrusion-opacity'] = 0.75; return; }
-      if (t === 'line' && /^(road|bridge|tunnel)_/.test(id)) {
-        if (/rail|one_way|pattern/.test(id)) { if (/rail/.test(id)) p['line-color'] = PAL.rail; return; }
-        if (/path_pedestrian/.test(id)) { p['line-color'] = /casing/.test(id) ? PAL.casing : PAL.path; return; }
-        var major = /motorway|trunk_primary/.test(id), mid = /secondary_tertiary/.test(id);
-        if (/casing/.test(id)) p['line-color'] = major ? PAL.majorCasing : PAL.casing;
-        else p['line-color'] = major ? PAL.major : mid ? PAL.secondary : PAL.minor;
-        if (/^tunnel/.test(id)) p['line-opacity'] = 0.6;
-        return;
-      }
-      if (/^boundary/.test(id)) { p['line-color'] = PAL.boundary; return; }
-      if (t === 'symbol') {
-        var lay = l.layout || {};
-        if (!lay['text-field']) return;
-        var col = /^label_/.test(id) || id === 'airport' ? PAL.placeText : /^highway-name/.test(id) ? PAL.roadText : /water/.test(id) ? PAL.waterText : /^poi/.test(id) ? PAL.poiText : PAL.placeText;
-        p['text-color'] = col; p['text-halo-color'] = PAL.halo; p['text-halo-width'] = 1.4; p['text-halo-blur'] = 0.3;
-        if (/^poi/.test(id) && DARK) p['icon-opacity'] = 0.85;
-      }
-    });
-    return s;
-  }
+  // ---- style: OpenFreeMap Liberty, recoloured to look like Google Maps (mapStyle.ts) ----
+  ${STYLE_JS}
+  function themeStyle(s) { return googleLook(s, PAL, DARK); }
 
   var map = null, markers = {}, state = {}, loaded = false, glLost = false, failed = false;
   var car = { pos: null, hd: 0, from: null, to: null, fromHd: 0, toHd: 0, t0: 0, dur: 0, lastAt: 0 };
@@ -164,6 +133,47 @@ export const mapHtml = (errorText: string, dark = false) => {
   };
   window.addEventListener('resize', fixSize);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { fixSize(); if (map && loaded) try { map.triggerRepaint(); } catch (e) {} } });
+
+  // ---- Map / Satellite ----
+  // The imagery source is only added the first time satellite is switched on (no extra downloads for map-only users).
+  // Each change to a base layer is remembered so switching back restores the Google-like map exactly.
+  var satOn = false, satSaved = null;
+  function applySatellite(on) {
+    if (!map || !loaded || on === satOn) return;
+    try {
+      var layers = map.getStyle().layers;
+      if (on && !map.getSource('sat')) {
+        map.addSource('sat', { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 14, attribution: SAT_ATTRIBUTION });
+        var before = layers.length > 1 ? layers[1].id : undefined; // right above the background, below everything else
+        map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 200 } }, before);
+        layers = map.getStyle().layers;
+      }
+      if (on) {
+        satSaved = [];
+        layers.forEach(function (l) {
+          if (l.id === 'sat' || /^(acc|route)-/.test(l.id)) return;
+          var patch = satPatch(l, PAL);
+          if (!patch) return;
+          if (patch.hide) { satSaved.push({ id: l.id, vis: map.getLayoutProperty(l.id, 'visibility') || 'visible' }); map.setLayoutProperty(l.id, 'visibility', 'none'); return; }
+          var old = {};
+          Object.keys(patch.paint).forEach(function (k) { old[k] = map.getPaintProperty(l.id, k); map.setPaintProperty(l.id, k, patch.paint[k]); });
+          satSaved.push({ id: l.id, paint: old });
+        });
+        map.setLayoutProperty('sat', 'visibility', 'visible');
+      } else {
+        if (map.getLayer('sat')) map.setLayoutProperty('sat', 'visibility', 'none');
+        (satSaved || []).forEach(function (s) {
+          if (!map.getLayer(s.id)) return;
+          if (s.vis) map.setLayoutProperty(s.id, 'visibility', s.vis);
+          else Object.keys(s.paint).forEach(function (k) { map.setPaintProperty(s.id, k, s.paint[k]); });
+        });
+        satSaved = null;
+      }
+      satOn = on;
+      document.body.className = on ? 'sat' : '';
+      post({ type: 'mapType', satellite: on });
+    } catch (e) { post({ type: 'error', message: 'satellite: ' + String(e && e.message || e) }); }
+  }
 
   // ---- layers: accuracy circle, route (casing + line) ----
   function fc(features) { return { type: 'FeatureCollection', features: features || [] }; }
@@ -318,6 +328,7 @@ export const mapHtml = (errorText: string, dark = false) => {
     state = s;
     if (!loaded) return;
     document.documentElement.style.setProperty('--attrib-top', (s.attribTop || 0) + 'px');
+    applySatellite(!!s.satellite);
     setPin('pickup', s.pickup, s.etaTarget === 'pickup' ? s.etaLabel : null);
     setPin('drop', s.drop, s.etaTarget === 'drop' ? s.etaLabel : null);
     setCar(s.captain, s.captainHeading, s.vehicleType || 'car');

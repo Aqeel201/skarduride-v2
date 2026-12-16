@@ -51,6 +51,10 @@ export const en = {
   'nav.follow': 'Follow',
   'nav.overview': 'Overview',
   'map.recenter': 'Recenter map',
+  'map.satellite': 'Satellite',
+  'map.map': 'Map',
+  'map.showSatellite': 'Show satellite view',
+  'map.showMap': 'Show map view',
 
   // Auth
   'auth.tagline': "Skardu's own ride app · Bike, Mini and Car",
@@ -739,6 +743,10 @@ export const ur: Record<StringKey, string> = {
   'nav.follow': 'Follow',
   'nav.overview': 'Poora rasta',
   'map.recenter': 'Map wapas center karein',
+  'map.satellite': 'Satellite',
+  'map.map': 'Naqsha',
+  'map.showSatellite': 'Satellite view dikhayein',
+  'map.showMap': 'Naqsha dikhayein',
 
   'auth.tagline': 'Skardu ki apni ride app · Bike, Mini aur Car',
   'auth.title': 'Login / Sign up',
