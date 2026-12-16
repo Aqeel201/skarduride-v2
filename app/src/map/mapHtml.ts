@@ -1,4 +1,6 @@
 import { MAP_STYLE_URL, SKARDU_CENTER } from '../config';
+
+const MAPLIBRE_FALLBACK_JS = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js';
 import { TRACK_JS } from './track';
 import { MAP_PALETTES } from './palette';
 
@@ -13,7 +15,7 @@ export const mapHtml = (errorText: string, dark = false) => {
 <html><head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css'" />
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <style>
   html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${pal.background};font-family:-apple-system,Roboto,'Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
@@ -43,6 +45,8 @@ export const mapHtml = (errorText: string, dark = false) => {
     else if (window.parent !== window) window.parent.postMessage(msg, '*');
   };
   window.onerror = function (msg) { post({ type: 'error', message: String(msg) }); };
+  // Tell the app this page (re)started: after a WebView reload the old pins / route are gone and must be sent again.
+  post({ type: 'boot' });
   // Attribution links must open in the phone's browser, not inside the map.
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -90,23 +94,76 @@ export const mapHtml = (errorText: string, dark = false) => {
     return s;
   }
 
-  var map = null, markers = {}, state = {}, loaded = false;
+  var map = null, markers = {}, state = {}, loaded = false, glLost = false, failed = false;
   var car = { pos: null, hd: 0, from: null, to: null, fromHd: 0, toHd: 0, t0: 0, dur: 0, lastAt: 0 };
   var nav = { follow: true };
+  // Something the page cannot recover from by itself: the app reloads the WebView (with back-off).
+  function fatal(reason) {
+    if (failed) return;
+    failed = true;
+    document.getElementById('err').style.display = 'block';
+    post({ type: 'fatal', reason: reason });
+  }
+  function loadScript(src, done) {
+    var sc = document.createElement('script');
+    sc.src = src; sc.onload = function () { done(true); }; sc.onerror = function () { done(false); };
+    document.head.appendChild(sc);
+  }
   function boot(style) {
-    if (!window.maplibregl) { document.getElementById('err').style.display = 'block'; post({ type: 'error', message: 'maplibre not loaded' }); return; }
-    map = new maplibregl.Map({
-      container: 'map', style: style, center: [${SKARDU_CENTER.lng}, ${SKARDU_CENTER.lat}], zoom: 13, maxPitch: 60,
-      attributionControl: false, fadeDuration: 150,
-    });
+    if (!window.maplibregl) {
+      // unpkg did not answer: try a second free CDN once before giving up.
+      if (!boot.retried) { boot.retried = true; loadScript('${MAPLIBRE_FALLBACK_JS}', function () { boot(style); }); return; }
+      post({ type: 'error', message: 'maplibre not loaded' }); fatal('script'); return;
+    }
+    try {
+      map = new maplibregl.Map({
+        container: 'map', style: style, center: [${SKARDU_CENTER.lng}, ${SKARDU_CENTER.lat}], zoom: 13, maxPitch: 60,
+        attributionControl: false, fadeDuration: 150,
+      });
+    } catch (e) { post({ type: 'error', message: String(e && e.message || e) }); fatal('webgl'); return; } // no WebGL context
+    // Android drops the GPU context when the app goes to the background (Google Maps, a call, the lock screen). If it
+    // does not come back by itself, the map would stay blank grey: ask the app for a fresh WebView.
+    var canvas = map.getCanvas();
+    canvas.addEventListener('webglcontextlost', function () {
+      glLost = true;
+      setTimeout(function () { if (glLost) fatal('contextlost'); }, 2500);
+    }, false);
+    canvas.addEventListener('webglcontextrestored', function () { glLost = false; try { map.triggerRepaint(); } catch (e) {} }, false);
     map.addControl(new maplibregl.AttributionControl({ compact: false }), 'top-right');
     map.touchZoomRotate.disableRotation();
-    map.on('load', function () { loaded = true; addLayers(); post({ type: 'ready' }); window.setMapState(state); });
+    map.on('load', function () { loaded = true; addLayers(); fixSize(); post({ type: 'ready' }); window.setMapState(state); });
     map.on('error', function (e) { post({ type: 'error', message: e && e.error ? String(e.error.message) : 'map error' }); });
     map.on('click', function (e) { post({ type: 'tap', lat: e.lngLat.lat, lng: e.lngLat.lng }); });
     map.on('dragstart', function () { if (state.nav) { nav.follow = false; post({ type: 'follow', on: false }); } });
   }
-  fetch('${MAP_STYLE_URL}').then(function (r) { return r.json(); }).then(function (s) { boot(themeStyle(s)); }).catch(function () { boot('${MAP_STYLE_URL}'); });
+  // Style: retry a flaky connection a few times before falling back to MapLibre's own fetch (which has no retry).
+  function loadStyle(attempt) {
+    fetch('${MAP_STYLE_URL}').then(function (r) { if (!r.ok) throw new Error('style ' + r.status); return r.json(); })
+      .then(function (s) { boot(themeStyle(s)); })
+      .catch(function () { if (attempt < 3) setTimeout(function () { loadStyle(attempt + 1); }, 1200 * (attempt + 1)); else boot('${MAP_STYLE_URL}'); });
+  }
+  loadStyle(0);
+
+  // ---- health (answered to the app's periodic check; no answer at all = this page is dead) ----
+  function glOk() {
+    if (glLost) return false;
+    try { var gl = map.painter && map.painter.context && map.painter.context.gl; return !(gl && gl.isContextLost && gl.isContextLost()); } catch (e) { return true; }
+  }
+  function fixSize() {
+    // The map was created while its view had no size yet (full-screen layout still measuring): size the canvas now.
+    if (!map) return;
+    try {
+      var c = map.getContainer(), cv = map.getCanvas();
+      if (c.clientWidth > 0 && c.clientHeight > 0 && (cv.clientWidth !== c.clientWidth || cv.clientHeight !== c.clientHeight)) map.resize();
+    } catch (e) {}
+  }
+  window.__health = function () {
+    fixSize();
+    if (map && loaded) { try { map.triggerRepaint(); } catch (e) {} }
+    post({ type: 'health', ok: !!(map && loaded && !failed && glOk()), loaded: loaded, gl: map ? glOk() : null });
+  };
+  window.addEventListener('resize', fixSize);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { fixSize(); if (map && loaded) try { map.triggerRepaint(); } catch (e) {} } });
 
   // ---- layers: accuracy circle, route (casing + line) ----
   function fc(features) { return { type: 'FeatureCollection', features: features || [] }; }

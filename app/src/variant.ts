@@ -9,6 +9,11 @@ const fromUrl = typeof window !== 'undefined' && typeof window.location !== 'und
   ? new URLSearchParams(window.location.search).get('app') : null;
 
 export const APP_VARIANT: AppVariant = (fromUrl ?? fromConfig) === 'captain' ? 'captain' : 'customer';
+/** The variant this bundle was built as (app.config.js). Differs from APP_VARIANT only in a web preview with ?app=. */
+export const BUILT_VARIANT: AppVariant = fromConfig === 'captain' ? 'captain' : 'customer';
+/** Version names per app, for web previews that switch variant by URL (the phone reads its own from expoConfig).
+ *  Kept equal to app.config.js by test/version.test.ts. */
+export const VARIANT_VERSIONS: Record<AppVariant, string> = { customer: '2.3.1', captain: '1.1.1' };
 export const IS_CAPTAIN_APP = APP_VARIANT === 'captain';
 export const APP_NAME = IS_CAPTAIN_APP ? 'SkarduRide Captain' : 'SkarduRide';
 // Where to get the other app (GitHub Releases for now; store links can replace these later).

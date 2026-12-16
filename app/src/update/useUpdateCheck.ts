@@ -4,10 +4,11 @@ import { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
 import type { AppVersion } from '../types';
-import { APP_VARIANT } from '../variant';
+import { APP_VARIANT, BUILT_VARIANT, VARIANT_VERSIONS } from '../variant';
 
-export const CURRENT_VERSION = Constants.expoConfig?.version ?? '0.0.0';
-export const CURRENT_CODE = Number(Constants.expoConfig?.android?.versionCode ?? 0);
+// A web preview opened as the other app (?app=captain on the rider build) must not show the rider's version.
+export const CURRENT_VERSION = APP_VARIANT !== BUILT_VARIANT ? VARIANT_VERSIONS[APP_VARIANT] : (Constants.expoConfig?.version ?? '0.0.0');
+export const CURRENT_CODE = APP_VARIANT !== BUILT_VARIANT ? 0 : Number(Constants.expoConfig?.android?.versionCode ?? 0);
 
 /** True when the server's build is newer than this one. Falls back to comparing version names. */
 export function isNewer(v: AppVersion) {
