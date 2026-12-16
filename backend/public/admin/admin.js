@@ -404,7 +404,8 @@
         <div class="row"><span>Collected</span><b>${pkr(p.collected)}</b></div>
         <div class="row"><span>Outstanding</span><b style="color:${p.outstanding ? 'var(--warn)' : 'inherit'}">${pkr(p.outstanding)}</b></div>
         <div class="bar"><i style="width:${col}%;background:var(--p)"></i><i style="width:${p.earned ? 100 - col : 0}%;background:var(--amber)"></i></div>
-        <div class="row"><span>${p.trips} rides · ${p.onlineTrips} online</span><span>${pkr(p.gross)} fares</span></div></button>`;
+        <div class="row"><span>${p.trips} rides · ${p.onlineTrips} online</span><span>${pkr(p.gross)} fares</span></div>
+        ${(p.discounts || p.bonuses) ? `<div class="row rw"><span>🎁 Rewards</span><b>− ${pkr((p.discounts || 0) + (p.bonuses || 0))}</b></div><div class="row"><span>Net after rewards</span><b>${pkr(p.net)}</b></div>` : ''}</button>`;
     }).join('');
     document.querySelectorAll('[data-pcard]').forEach(b => b.onclick = () => { period = b.dataset.pcard; load(); });
     const n = d.now;
@@ -434,15 +435,16 @@
       </tr>`).join('')}` : '<tr><td class="empty">No completed rides in this period</td></tr>';
     payoutRows = payouts.captains;
     $('payoutTable').innerHTML = payouts.captains.length ? `
-      <tr><th>Captain</th><th class="num">Online rides</th><th class="num">Fares you hold</th><th class="num">Their share</th><th class="num">They owe you</th><th class="num">Send if you deduct</th><th>Waiting since</th><th></th></tr>
+      <tr><th>Captain</th><th class="num">Online rides</th><th class="num">Fares you hold</th><th class="num">Rewards 🎁</th><th class="num">You owe them</th><th class="num">They owe you</th><th class="num">Send if you deduct</th><th>Waiting since</th><th></th></tr>
       ${payouts.captains.map(c => `<tr>
         <td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.rides}</td><td class="num">${pkr(c.fares)}</td>
+        <td class="num">${(c.discounts || c.bonuses) ? `${c.discounts ? `<small>discounts</small> ${pkr(c.discounts)}<br>` : ''}${c.bonuses ? `<small>bonuses</small> ${pkr(c.bonuses)}` : ''}` : '—'}</td>
         <td class="num"><b>${pkr(c.share)}</b></td><td class="num">${c.commissionOwed ? pkr(c.commissionOwed) : '—'}</td><td class="num">${pkr(c.netIfOffset)}</td>
         <td>${when(c.oldest)}</td><td><button class="mini ok" data-payout="${c.id}">Mark paid</button></td></tr>`).join('')}
-      <tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${pkr(payouts.totals.share)}</b></td><td colspan="4"></td></tr>` : '<tr><td class="empty">No payouts due. When riders pay online, each captain\'s share (fare − commission) shows here.</td></tr>';
+      <tr><td><b>Total</b></td><td></td><td></td><td></td><td class="num"><b>${pkr(payouts.totals.share)}</b></td><td colspan="4"></td></tr>` : '<tr><td class="empty">No payouts due. When riders pay online, each captain\'s share (fare − commission) shows here, plus rider discounts on cash rides and challenge bonuses.</td></tr>';
     $('payoutHistory').innerHTML = history.length ? `
-      <tr><th>Paid</th><th>Captain</th><th class="num">Rides</th><th class="num">Share</th><th class="num">Deducted</th><th class="num">Sent</th><th>Method</th><th>TID</th><th>Note</th></tr>
-      ${history.slice(0, 50).map(p => `<tr><td>${when(p.paidAt)}</td><td>${esc(p.captain?.name)}</td><td class="num">${p.rides}</td><td class="num">${pkr(p.share)}</td>
+      <tr><th>Paid</th><th>Captain</th><th class="num">Rides</th><th class="num">Share (incl. rewards)</th><th class="num">Deducted</th><th class="num">Sent</th><th>Method</th><th>TID</th><th>Note</th></tr>
+      ${history.slice(0, 50).map(p => `<tr><td>${when(p.paidAt)}</td><td>${esc(p.captain?.name)}</td><td class="num">${p.rides}</td><td class="num">${pkr(p.share)}${(p.discounts || p.bonuses) ? `<br><small>🎁 ${pkr((p.discounts || 0) + (p.bonuses || 0))}</small>` : ''}</td>
         <td class="num">${p.offset ? pkr(p.offset) : '—'}</td><td class="num"><b>${pkr(p.amount)}</b></td><td>${esc(PAYOUT_LABEL[p.method] || p.method)}</td><td>${esc(p.tid || '—')}</td><td class="wrap">${esc(p.note || '')}</td></tr>`).join('')}` : '<tr><td class="empty">No payouts yet</td></tr>';
   }
 
@@ -450,7 +452,7 @@
     const c = payoutRows.find(x => String(x.id) === String(id)); if (!c) return;
     openPayModal(`
       <h3>Pay ${esc(c.name)}</h3>
-      <p class="muted">Share of ${c.rides} online-paid ride(s): <b>${pkr(c.share)}</b>. Send it from your Easypaisa / JazzCash / bank, then record it here.</p>
+      <p class="muted">${c.rides ? `Share of ${c.rides} online-paid ride(s): <b>${pkr(c.rideShare ?? c.share)}</b>. ` : ''}${c.discounts ? `Rider discounts on cash rides: <b>${pkr(c.discounts)}</b>. ` : ''}${c.bonuses ? `Challenge bonuses: <b>${pkr(c.bonuses)}</b>. ` : ''}Total <b>${pkr(c.share)}</b>. Send it from your Easypaisa / JazzCash / bank, then record it here.</p>
       <form id="payoutForm" class="form">
         <label>How you paid<select name="method"><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="bank">Bank transfer</option><option value="cash">Cash (in person)</option></select></label>
         <label>Transaction ID (TID)<input name="tid" maxlength="30" placeholder="e.g. 12345678901" /></label>
@@ -473,6 +475,85 @@
   // ---------- rider fare payments (Easypaisa TIDs to review) ----------
   let fares = [];
   const FARE_METHOD = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'Card (Safepay)' };
+  // ---------- v2.3 P5 rewards: config + report ----------
+  let rwPeriod = 'month', rwEditing = false;
+  document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
+  const PER_WORD = { day: 'day', week: 'week', month: 'month' };
+  function tierRow(t, i) {
+    return `<div class="tier-row" data-tier="${i}"><label>Rides<input type="number" min="1" max="500" name="rides" value="${esc(t.rides)}" /></label><label>Bonus (Rs)<input type="number" min="0" max="20000" step="10" name="bonus" value="${esc(t.bonus)}" /></label><button class="mini danger" data-tier-del="${i}" title="Remove tier">✕</button></div>`;
+  }
+  function renderRewardsConfig(c) {
+    $('rwConfig').innerHTML = `
+      <h3>Settings</h3>
+      <form id="rwForm" class="form" onsubmit="return false">
+        <div class="rw-section full"><h4>🧑 Rider welcome offer <label class="switch"><input type="checkbox" name="riderEnabled" ${c.riderEnabled ? 'checked' : ''}/> On</label></h4>
+          <div class="form">
+            <label>Discount per ride (Rs)<input name="riderAmount" type="number" min="0" max="1000" step="10" value="${esc(c.riderAmount)}" /></label>
+            <label>Number of rides<input name="riderRides" type="number" min="0" max="20" value="${esc(c.riderRides)}" /></label>
+            <label>Rider always pays at least (Rs)<input name="minRiderPays" type="number" min="0" max="500" step="10" value="${esc(c.minRiderPays)}" /><span class="hint">The discount never brings a fare below this.</span></label>
+          </div>
+        </div>
+        <div class="rw-section full"><h4>🧑‍✈️ Captain challenge <label class="switch"><input type="checkbox" name="captainEnabled" ${c.captainEnabled ? 'checked' : ''}/> On</label></h4>
+          <div class="form">
+            <label>Window<select name="captainPeriod">${['day', 'week', 'month'].map(p => `<option value="${p}" ${c.captainPeriod === p ? 'selected' : ''}>${p === 'week' ? 'Weekly (Mon–Sun)' : p === 'day' ? 'Daily' : 'Monthly'}</option>`).join('')}</select></label>
+            <label>Min ride length (km)<input name="captainMinKm" type="number" min="0" max="20" step="0.5" value="${esc(c.captainMinKm)}" /></label>
+            <label>Max rides per rider<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
+          </div>
+          <div id="rwTiers">${c.captainTiers.map(tierRow).join('')}</div>
+          <button class="mini" id="rwAddTier" type="button">+ Add tier</button>
+          <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
+        </div>
+      </form>
+      <div class="form-actions"><span id="rwMsg" class="error"></span><button class="btn" id="rwSave" type="button">Save rewards</button></div>`;
+    const form = $('rwForm');
+    form.addEventListener('input', () => { rwEditing = true; });
+    $('rwAddTier').onclick = () => { rwEditing = true; const n = $('rwTiers').children.length; if (n >= 5) return; $('rwTiers').insertAdjacentHTML('beforeend', tierRow({ rides: (n + 1) * 10, bonus: 100 }, n)); };
+    $('rwTiers').onclick = e => { const b = e.target.closest('[data-tier-del]'); if (b && $('rwTiers').children.length > 1) { rwEditing = true; b.closest('.tier-row').remove(); } };
+    $('rwSave').onclick = async () => {
+      const f = $('rwForm'), msg = $('rwMsg');
+      const body = {
+        riderEnabled: f.riderEnabled.checked, riderAmount: Number(f.riderAmount.value), riderRides: Number(f.riderRides.value), minRiderPays: Number(f.minRiderPays.value),
+        captainEnabled: f.captainEnabled.checked, captainPeriod: f.captainPeriod.value, captainMinKm: Number(f.captainMinKm.value), captainMaxPerRider: Number(f.captainMaxPerRider.value),
+        captainTiers: [...$('rwTiers').querySelectorAll('.tier-row')].map(r => ({ rides: Number(r.querySelector('[name=rides]').value), bonus: Number(r.querySelector('[name=bonus]').value) })),
+      };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/rewards/settings', { method: 'PUT', body: JSON.stringify(body) }); rwEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+  function renderRewards(r, cfg) {
+    document.querySelectorAll('[data-rwperiod]').forEach(b => b.classList.toggle('on', b.dataset.rwperiod === rwPeriod));
+    const t = r.totals;
+    $('rwTotals').innerHTML = [
+      ['Rider discounts', pkr(t.discounts), true], ['Discounted rides', t.discountRides], ['Riders who used it', t.riders],
+      ['Cash / online discounts', `${pkr(t.discountsCash)} / ${pkr(t.discountsOnline)}`],
+      ['Captain bonuses', pkr(t.bonuses), true], ['Bonuses earned', t.bonusesCount], ['Bonuses paid out', pkr(t.bonusesPaid)],
+      ['Rewards you owe captains now', pkr(t.owedNow), true],
+    ].map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+    if (!rwEditing || !$('rwForm')) renderRewardsConfig(cfg);
+    const ch = r.challenge;
+    $('rwChWindow').textContent = `· ${when(ch.from)} → ${when(ch.to)}`;
+    const top = cfg.captainTiers.length ? Math.max(...cfg.captainTiers.map(x => x.rides)) : 1;
+    $('rwChallenge').innerHTML = ch.captains.length ? `
+      <tr><th>Captain</th><th class="num">Completed</th><th class="num">Counted</th><th>Progress</th><th>Next</th><th class="num">Earned</th></tr>
+      ${ch.captains.map(c => `<tr><td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.completed}</td><td class="num"><b>${c.counted}</b></td>
+        <td><div class="rw-prog"><i style="width:${Math.min(100, c.counted * 100 / top)}%"></i></div></td>
+        <td>${c.next ? `${c.next.left} more → ${pkr(c.next.bonus)}` : '<span class="rw-tag">all tiers ✓</span>'}</td><td class="num">${c.earned ? `<b style="color:var(--ok)">${pkr(c.earned)}</b>` : '—'}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No completed rides in this window yet</td></tr>';
+    $('rwRiderPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
+    $('rwRiders').innerHTML = r.riders.length ? `
+      <tr><th>Rider</th><th class="num">Discounted rides (period)</th><th class="num">Discount</th><th>Offer used</th><th>Last used</th></tr>
+      ${r.riders.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.rides}</td><td class="num"><b>${pkr(x.discount)}</b></td>
+        <td><span class="rw-tag">${x.usedAll}/${x.of}</span></td><td>${when(x.last)}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No welcome-offer rides in this period</td></tr>';
+    $('rwCapPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
+    $('rwCaptains').innerHTML = r.captains.length ? `
+      <tr><th>Captain</th><th class="num">Bonuses</th><th>Tiers</th><th class="num">Amount</th><th class="num">Paid out</th></tr>
+      ${r.captains.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.bonuses}</td><td>${x.tiers.map(n => `<span class="rw-tag">${n} rides</span>`).join(' ')}</td>
+        <td class="num"><b>${pkr(x.amount)}</b></td><td class="num">${x.paid ? pkr(x.paid) : '—'}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No bonuses earned in this period</td></tr>';
+  }
+
   function setFareCount(n) { const el = $('fareCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
   function renderFares(r, cfg) {
     fares = r.payments; setFareCount(r.counts.pending);
@@ -547,6 +628,9 @@
         renderFares(r, cfg);
       } else if (view === 'push') {
         renderPush(await api('/admin/push'));
+      } else if (view === 'rewards') {
+        const [rep, cfg] = await Promise.all([api('/admin/rewards/report?period=' + rwPeriod), api('/admin/rewards/settings')]);
+        renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
         $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);
@@ -600,7 +684,7 @@
 
   if (token) { show(true); load(); } else show(false);
   // Dashboard / rides / review queues change every few seconds; earnings and broadcasts are heavy and slow-moving.
-  const LIVE_MS = { dashboard: 5000, rides: 5000, fares: 8000, payments: 8000, kyc: 10000, users: 15000, earnings: 30000, push: 30000 };
+  const LIVE_MS = { dashboard: 5000, rides: 5000, fares: 8000, payments: 8000, kyc: 10000, users: 15000, earnings: 30000, push: 30000, rewards: 20000 };
   let lastLoad = 0;
   const busyEditing = () => !$('kycModal').classList.contains('hidden') || !$('payModal').classList.contains('hidden')
     || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.id !== 'userSearch');

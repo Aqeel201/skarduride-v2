@@ -46,8 +46,8 @@ export function shouldRefetchOnFocus(lastFetchAt: number, now: number, minGap = 
 }
 
 // What a change invalidates. Screens subscribe to the keys they show.
-export type LiveKey = 'ride' | 'requests' | 'history' | 'earnings' | 'commission' | 'me' | 'chat';
-export const ALL_KEYS: LiveKey[] = ['ride', 'requests', 'history', 'earnings', 'commission', 'me', 'chat'];
+export type LiveKey = 'ride' | 'requests' | 'history' | 'earnings' | 'commission' | 'me' | 'chat' | 'rewards';
+export const ALL_KEYS: LiveKey[] = ['ride', 'requests', 'history', 'earnings', 'commission', 'me', 'chat', 'rewards'];
 
 export function createBus() {
   const subs = new Map<LiveKey, Set<() => void>>();
@@ -74,6 +74,9 @@ export function keysForPush(kind: unknown): LiveKey[] {
     case 'rideRequest': return ['requests'];
     case 'rideAccepted': case 'rideArriving': case 'rideStarted': case 'rideRequeued': return ['ride'];
     case 'rideCompleted': return ['ride', 'history'];
+    // v2.3 P5 rewards
+    case 'rewardUsed': return ['ride', 'history', 'rewards'];
+    case 'bonusEarned': return ['earnings', 'commission', 'rewards'];
     case 'rideCancelledByRider': return ['requests', 'history'];
     case 'paymentReceived': case 'paymentApproved': case 'paymentRejected': return ['ride', 'history'];
     case 'riderPaidOnline': return ['requests', 'earnings', 'commission'];

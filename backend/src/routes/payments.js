@@ -43,7 +43,7 @@ module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, lim
     const tid = String(req.body.tid || '').replace(/\s+/g, '').toUpperCase();
     if (!/^[A-Z0-9]{6,20}$/.test(tid)) return res.status(400).json({ error: 'Enter the transaction ID (TID) from your Easypaisa receipt' });
     if (await RidePayment.exists({ tid, status: { $in: ['pending', 'paid'] } })) return res.status(409).json({ error: 'This transaction ID (TID) was already submitted' });
-    const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'easypaisa', amount: ride.fare, status: 'pending', tid });
+    const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'easypaisa', amount: rp.riderPays(ride), status: 'pending', tid });
     await rp.attach(ride, txn, 'pending');
     res.status(201).json({ payment: rp.view(txn), ride: await rideView(ride) });
   }));
@@ -57,7 +57,7 @@ module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, lim
     const desc = `SkarduRide ride ${String(ride._id).slice(-6)}`;
     const billRef = 'R' + String(ride._id).slice(-12);
     if (mode === 'checkout') {
-      const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'jazzcash', mode, amount: ride.fare, status: 'initiated', txnRef, env: jazzcash.env(), expiresAt: new Date(Date.now() + 30 * 60e3) });
+      const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'jazzcash', mode, amount: rp.riderPays(ride), status: 'initiated', txnRef, env: jazzcash.env(), expiresAt: new Date(Date.now() + 30 * 60e3) });
       await rp.attach(ride, txn, 'unpaid');
       return res.status(201).json({ paymentId: txn._id, txnRef, env: jazzcash.env(),
         url: `${base}/api/pay/jazzcash/checkout/${txnRef}?sig=${rp.checkoutSig(txnRef)}`, returnPrefix: `${base}/api/pay/jazzcash/done` });
@@ -66,10 +66,10 @@ module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, lim
     const cnic = String(req.body.cnicLast6 || '').replace(/\D/g, '');
     if (!/^03\d{9}$/.test(mobile)) return res.status(400).json({ error: 'Enter your JazzCash mobile number (03XXXXXXXXX)' });
     if (!/^\d{6}$/.test(cnic)) return res.status(400).json({ error: 'Enter the last 6 digits of your CNIC' });
-    const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'jazzcash', mode, amount: ride.fare, status: 'initiated', txnRef, env: jazzcash.env() });
+    const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'jazzcash', mode, amount: rp.riderPays(ride), status: 'initiated', txnRef, env: jazzcash.env() });
     await rp.attach(ride, txn, 'pending');
     let result;
-    try { result = await jazzcash.walletPay({ txnRef, amountPkr: ride.fare, billRef, description: desc, mobile, cnicLast6: cnic }); }
+    try { result = await jazzcash.walletPay({ txnRef, amountPkr: rp.riderPays(ride), billRef, description: desc, mobile, cnicLast6: cnic }); }
     catch (e) { result = { status: 'pending', code: '', message: e.message }; } // unknown outcome: keep pending and let /check ask JazzCash
     const out = await rp.applyJazzCash(txn, { ...result, amountPaisa: undefined });
     const fresh = await Ride.findById(ride._id);
@@ -80,9 +80,9 @@ module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, lim
   r.post('/rides/:id/pay/safepay', requireUser, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
     if (!safepay.enabled()) return res.status(404).json({ error: 'Card payments are not available yet' });
     const ride = await payableRide(req, res); if (!ride) return;
-    const txn = new RidePayment({ ride: ride._id, passenger: req.user._id, method: 'safepay', amount: ride.fare, status: 'initiated', env: safepay.env() });
+    const txn = new RidePayment({ ride: ride._id, passenger: req.user._id, method: 'safepay', amount: rp.riderPays(ride), status: 'initiated', env: safepay.env() });
     const back = `${base}/api/pay/safepay/ride`;
-    const co = await safepay.createCheckout({ amountPkr: ride.fare, orderId: 'ride-' + txn._id, redirectUrl: `${back}/return?rp=${txn._id}`, cancelUrl: `${back}/cancel?rp=${txn._id}` });
+    const co = await safepay.createCheckout({ amountPkr: rp.riderPays(ride), orderId: 'ride-' + txn._id, redirectUrl: `${back}/return?rp=${txn._id}`, cancelUrl: `${back}/cancel?rp=${txn._id}` });
     txn.tracker = co.tracker; await txn.save();
     await rp.attach(ride, txn, 'unpaid');
     res.status(201).json({ paymentId: txn._id, url: co.url, returnPrefix: `${back}/`, env: co.env });

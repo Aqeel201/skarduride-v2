@@ -28,13 +28,14 @@ export type Overdue = {
   blocked: boolean; warn: boolean; owed: number; limitPkr: number; maxDays: number; oldestDays: number;
   daysLeft: number | null; leftPkr: number | null; reason: 'amount' | 'days' | null;
 };
-export type CaptainPayout = { id: string; share: number; offset: number; amount: number; method: string; tid?: string; rides: number; paidAt: string };
+export type CaptainPayout = { id: string; share: number; offset: number; discounts?: number; bonuses?: number; amount: number; method: string; tid?: string; rides: number; paidAt: string };
 export type CommissionSummary = {
   ratePct: number;
-  earnings: { gross: number; trips: number; net: number; cashTrips?: number; onlineTrips?: number };
+  earnings: { gross: number; trips: number; net: number; cashTrips?: number; onlineTrips?: number; bonuses?: number };
   commission: { total: number; paid: number; pending: number; owed: number; payable: number; credit: number; kept?: number };
-  online?: { trips: number; kept: number; shareDue: number; paidOut: number; payouts: CaptainPayout[] };
+  online?: { trips: number; kept: number; shareDue: number; rideShareDue?: number; rewardsDue?: number; paidOut: number; payouts: CaptainPayout[] };
   overdue?: Overdue;
+  rewards?: RewardsDue;
   unpaidRides: UnpaidRide[]; unpaidCount: number;
   payments: CommissionPayment[];
   payTo: { easypaisaName: string; easypaisaNumber: string; androidPackage: string };
@@ -63,7 +64,9 @@ export type RidePaymentAttempt = {
 };
 export type Ride = {
   id: string; status: RideStatus; vehicleType: VehicleType; pickup: Place; drop: Place;
-  distanceKm: number; durationMin: number; fare: number; rating?: number; cancelledBy?: string;
+  /** v2.3 P5: `fare` = what the rider pays; fareFull = full fare (captain earns it); discount paid by SkarduRide. */
+  distanceKm: number; durationMin: number; fare: number; fareFull?: number; discount?: number; reward?: { kind: 'welcome'; n: number; of: number };
+  rating?: number; cancelledBy?: string;
   payment?: RidePaymentInfo; commission?: number; captainShare?: number;
   createdAt: string; captain: Captain | null;
   /** v2.3 P3: live distance / ETA from the server (straight line x road factor); apps refine it with the route. */
@@ -105,11 +108,22 @@ export type CallInfo = {
   createdAt: string; answeredAt?: string; endedAt?: string; durationS: number; reason?: string;
 };
 export type RideRequest = {
-  id: string; pickup: Place; drop: Place; fare: number; distanceKm: number; durationMin: number;
+  id: string; pickup: Place; drop: Place; fare: number; riderPays?: number; discount?: number; distanceKm: number; durationMin: number;
   vehicleType: VehicleType; createdAt: string; awayKm: number | null;
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
-export type FareOption = { type: VehicleType; label: string; seats: number; fare: number };
-export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[] };
-export type EarningsBlock = { gross: number; commission: number; net: number; trips: number; km: number };
+export type FareOption = { type: VehicleType; label: string; seats: number; fare: number; discount?: number; payable?: number };
+export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number } };
+export type EarningsBlock = { gross: number; commission: number; net: number; trips: number; km: number; bonus?: number };
+// v2.3 P5 rewards
+export type WelcomeStatus = { enabled: boolean; active: boolean; amount: number; total: number; used: number; left: number; minRiderPays: number; onCurrentRide: { discount: number; n: number } | null };
+export type ChallengeTier = { rides: number; bonus: number; reached: boolean };
+export type CaptainChallenge = {
+  enabled: boolean; period: 'day' | 'week' | 'month'; from: string; to: string; completed: number; count: number; tiers: ChallengeTier[];
+  next: { rides: number; bonus: number; left: number } | null; progress: number; earned: number; max: number; done: boolean; credited: number; minKm: number; maxPerRider: number;
+};
+export type RewardsDue = { discountDue: number; bonusDue: number; due: number; discountRides: number; discountsCovered: number; bonusesTotal: number; bonusesCount: number };
+export type BonusItem = { id: string; amount: number; tier: number; period: string; periodKey: string; at: string; paid: boolean };
+export type Rewards = { rider: WelcomeStatus; captain?: { challenge: CaptainChallenge; due: RewardsDue; history: BonusItem[] } };
+export type Celebrate = { bonuses: { amount: number; tier: number; period: string }[] };
 export type Earnings = { today: EarningsBlock; week: EarningsBlock; all: EarningsBlock; commissionRate: number; rating: number };

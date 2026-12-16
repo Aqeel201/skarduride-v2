@@ -11,6 +11,10 @@ const RideSchema = new Schema({
   fare: Number,
   commission: { type: Number, default: null },        // PKR owed to SkarduRide, stamped when the ride completes
   commissionRatePct: Number,
+  // v2.3 P5 rewards. `fare` stays the FULL fare (what the captain earns and commission is taken on); the rider pays
+  // fare - discount. SkarduRide pays the discount out of its own share (see src/rewards.js, src/ledger.js).
+  discount: { type: Number, default: 0 },
+  reward: { kind: String, n: Number, of: Number },   // e.g. { kind: 'welcome', n: 2, of: 3 }: 2nd of 3 welcome rides
   status: { type: String, enum: ['searching', 'accepted', 'arriving', 'ontrip', 'completed', 'cancelled'], default: 'searching', index: true },
   cancelledBy: String,
   cancelReason: String,

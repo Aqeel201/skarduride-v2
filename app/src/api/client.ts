@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
 import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
-import type { CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { Celebrate, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -16,8 +16,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
       method,
-      // X-SR-Features: tells the server this app can chat + take in-app calls, so the other side knows (v2.3 P4).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // X-SR-Features: tells the server this app can chat + take in-app calls (v2.3 P4) and shows rewards (v2.3 P5:
+      // welcome discount is only applied for apps that can show the struck-through fare).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -123,7 +124,8 @@ export const api = {
     request<{ cars: { lat: number; lng: number; heading: number; type: VehicleType }[]; nearestEtaMin: number | null }>('GET', `/captains/nearby?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}${type ? `&type=${type}` : ''}`),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
-    request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),
+    request<{ ride: Ride; celebrate?: Celebrate }>('POST', `/captain/rides/${id}/status`, { status }),
+  rewards: () => request<Rewards>('GET', '/rewards'),
   earnings: () => request<Earnings>('GET', '/captain/earnings'),
   commission: () => request<CommissionSummary>('GET', '/captain/commission'),
   payEasypaisa: (tid: string, amount: number) => request<CommissionSummary & { ok: boolean }>('POST', '/captain/commission/easypaisa', { tid, amount }),

@@ -191,3 +191,17 @@ tr.ride-row.flagged td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
   .cl-msg.r { background: #0F4D3F; color: #E8FFF6; }
   .cl-who, .cl-time, .cl-sys { color: #8FB5A8; }
 }
+
+/* v2.3 P5 rewards */
+.rw-grid { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1.2fr); gap: 16px; margin: 16px 0; }
+@media (max-width: 900px) { .rw-grid { grid-template-columns: 1fr; } }
+.rw-section { border-top: 1px solid var(--line, #e4e7eb); padding-top: 12px; margin-top: 12px; }
+.rw-section h4 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; justify-content: space-between; }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.switch input { width: 38px; height: 20px; accent-color: var(--p); }
+.tier-row { display: grid; grid-template-columns: 1fr 1fr 32px; gap: 8px; margin-bottom: 6px; align-items: end; }
+.tier-row label { margin: 0; }
+.rw-prog { height: 8px; border-radius: 4px; background: var(--seg, #e9ecef); overflow: hidden; min-width: 90px; }
+.rw-prog i { display: block; height: 100%; background: var(--amber, #f5a524); }
+.rw-tag { display: inline-block; background: #fff4df; color: #b26b00; border-radius: 99px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+.pcard .rw { color: #b26b00; }

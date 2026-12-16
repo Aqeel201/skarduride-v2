@@ -110,7 +110,7 @@ t('push: messages use each phone\'s language, channel and high priority', () => 
   assert.deepStrictEqual(m[0].data, { kind: 'rideArriving', rideId: 'r1' });
 });
 t('push: every alert kind has English + Roman Urdu text', () => {
-  const p = { fare: 500, pickup: 'A', drop: 'B', captain: 'C', vehicle: 'White Corolla', plate: 'P', amount: 300, method: 'JazzCash', tid: 'X1', reason: 'wrong TID', owed: 100, daysLeft: 2, offset: 0 };
+  const p = { fare: 500, pickup: 'A', drop: 'B', captain: 'C', vehicle: 'White Corolla', plate: 'P', amount: 300, method: 'JazzCash', tid: 'X1', reason: 'wrong TID', owed: 100, daysLeft: 2, offset: 0, saved: 150, n: 1, of: 3, rides: 10, period: 'week' };
   for (const k of Object.keys(push.TEMPLATES)) { const x = push.TEMPLATES[k](p); assert.ok(x.en[0] && x.en[1] && x.ur[0] && x.ur[1] && x.channel, k); assert.ok(!/undefined|NaN/.test(x.en.join(' ') + x.ur.join(' ')), k); }
 });
 t('push: broadcast text is passed through unchanged on the news channel', () => {
@@ -364,6 +364,94 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.strictEqual(c.channelId, 'calls'); assert.strictEqual(c.ttl, 40); assert.strictEqual(c.priority, 'high'); assert.ok(c.body.includes('Ali'));
       const x = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'missedCall', { name: 'Ali' })[0];
       assert.ok(x.body.includes('call ki thi'));
+    });
+  }
+
+  // ---- v2.3 P5 rewards: pure math (src/rewards.js) ----
+  {
+    const R = require('../src/rewards');
+    const rp = require('../src/ridePayments');
+    const cfg = R.normalize({});
+    t('rewards: defaults Rs 150 x 3, min Rs 50, weekly 10/20/30 -> 200/300/500', () => {
+      assert.strictEqual(cfg.riderAmount, 150); assert.strictEqual(cfg.riderRides, 3); assert.strictEqual(cfg.minRiderPays, 50);
+      assert.deepStrictEqual(cfg.captainTiers, [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }]); assert.strictEqual(cfg.captainPeriod, 'week');
+    });
+    t('rewards: welcome discount = Rs 150 while rides are left, 0 after 3 or when off', () => {
+      assert.strictEqual(R.welcomeDiscount(520, cfg, 0), 150); assert.strictEqual(R.welcomeDiscount(520, cfg, 2), 150);
+      assert.strictEqual(R.welcomeDiscount(520, cfg, 3), 0); assert.strictEqual(R.welcomeDiscount(520, cfg, 9), 0);
+      assert.strictEqual(R.welcomeDiscount(520, { ...cfg, riderEnabled: false }, 0), 0); assert.strictEqual(R.welcomeDiscount(520, { ...cfg, riderAmount: 0 }, 0), 0);
+    });
+    t('rewards: discount never makes the fare go below the minimum the rider pays (never negative)', () => {
+      assert.strictEqual(R.welcomeDiscount(120, cfg, 0), 70);     // bike minimum fare 120 -> rider pays 50
+      assert.strictEqual(R.welcomeDiscount(40, cfg, 0), 0);       // fare below the minimum: no discount, never negative
+      assert.strictEqual(R.welcomeDiscount(200, { ...cfg, minRiderPays: 0 }, 0), 150);
+      assert.strictEqual(R.welcomeDiscount(100, { ...cfg, minRiderPays: 0 }, 0), 100);
+      assert.strictEqual(R.riderPays({ fare: 120, discount: 70 }), 50); assert.strictEqual(R.riderPays({ fare: 300 }), 300);
+    });
+    t('rewards ledger: cash discount is owed to the captain; online discount is not (share already full)', () => {
+      const cash = { fare: 500, discount: 150, status: 'completed', payment: { method: 'cash', status: 'paid' } };
+      const online = { fare: 500, discount: 150, status: 'completed', payment: { method: 'easypaisa', status: 'paid' } };
+      const unpaidOnline = { fare: 500, discount: 150, status: 'completed', payment: { method: 'easypaisa', status: 'unpaid' } };
+      assert.strictEqual(R.discountOwed(cash), 150); assert.strictEqual(R.discountOwed(online), 0); assert.strictEqual(R.discountOwed(unpaidOnline), 150);
+      assert.strictEqual(R.discountOwed({ ...cash, status: 'cancelled' }), 0); assert.strictEqual(R.discountOwed({ fare: 500, status: 'completed', payment: { method: 'cash', status: 'paid' } }), 0);
+    });
+    t('rewards ledger: captain earnings unchanged by a discount (cash: collects 350 + owed 150 - commission 50 = 450)', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', payment: { method: 'cash', status: 'unpaid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.payment.amount, 350); assert.strictEqual(ride.payment.collectedBy, 'captain');
+      const captainNet = ride.payment.amount + R.discountOwed(ride) - ride.commission;
+      assert.strictEqual(captainNet, 500 - 50);
+      const platform = ride.commission - ride.discount; assert.strictEqual(platform, -100); // SkarduRide absorbs it
+    });
+    t('rewards ledger: online-paid discounted ride keeps captain share = full fare - commission', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', payment: { method: 'jazzcash', status: 'paid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.captainShare, 450); assert.strictEqual(R.discountOwed(ride), 0);
+      assert.strictEqual(R.riderPays(ride) - ride.captainShare, -100); // SkarduRide received 350, pays the captain 450
+    });
+    t('rewards ledger: discount paid out as cash, then rider pays online -> share reduced by it, due again (no double pay)', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', captainShare: null, payout: 'P1', payment: { method: 'easypaisa', status: 'paid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.captainShare, 300); assert.strictEqual(ride.payout, null); // 150 already paid + 300 = 450
+    });
+    t('rewards: challenge counts only long-enough rides and max N per rider', () => {
+      const mk = (p, km, i) => ({ passenger: p, distanceKm: km, times: { completed: new Date(2026, 11, 14, 8, i) } });
+      const rides = [mk('a', 5, 1), mk('a', 5, 2), mk('a', 5, 3), mk('a', 5, 4), mk('b', 0.4, 5), mk('b', 3, 6), mk('c', 1, 7)];
+      assert.strictEqual(R.qualifyingCount(rides, cfg), 3 + 1 + 1); // a capped at 3, b's 0.4 km ride skipped
+      assert.strictEqual(R.qualifyingCount(rides, { ...cfg, captainMaxPerRider: 50, captainMinKm: 0 }), 7);
+    });
+    t('rewards: challenge progress, next tier, earned, done', () => {
+      const p0 = R.challengeProgress(0, cfg.captainTiers);
+      assert.deepStrictEqual(p0.next, { rides: 10, bonus: 200, left: 10 }); assert.strictEqual(p0.progress, 0); assert.strictEqual(p0.max, 1000);
+      const p7 = R.challengeProgress(7, cfg.captainTiers); assert.strictEqual(p7.progress, 0.7); assert.strictEqual(p7.earned, 0);
+      const p14 = R.challengeProgress(14, cfg.captainTiers); assert.strictEqual(p14.earned, 200); assert.strictEqual(p14.next.rides, 20); assert.strictEqual(p14.progress, 0.4);
+      const p31 = R.challengeProgress(31, cfg.captainTiers); assert.ok(p31.done && p31.next === null && p31.earned === 1000 && p31.progress === 1);
+    });
+    t('rewards: weekly window is Monday 00:00 to next Monday PKT', () => {
+      const pi = R.periodInfo('week', Date.parse('2026-12-16T10:00:00+05:00')); // a Wednesday
+      assert.strictEqual(pi.from.toISOString(), '2026-12-13T19:00:00.000Z'); assert.strictEqual(pi.to.toISOString(), '2026-12-20T19:00:00.000Z');
+      assert.strictEqual(pi.key, 'week:2026-12-14');
+      const m = R.periodInfo('month', Date.parse('2026-12-16T10:00:00+05:00')); assert.strictEqual(m.to.toISOString(), '2026-12-31T19:00:00.000Z');
+      const d = R.periodInfo('day', Date.parse('2026-12-16T01:00:00+05:00')); assert.strictEqual(d.key, 'day:2026-12-16');
+    });
+    t('rewards: admin config validation (ranges, tiers sorted, duplicates refused, partial edits keep the rest)', () => {
+      const n = R.validate({ riderAmount: '200', captainTiers: [{ rides: 20, bonus: 400 }, { rides: 5, bonus: 100 }] }, cfg);
+      assert.strictEqual(n.riderAmount, 200); assert.strictEqual(n.riderRides, 3); assert.deepStrictEqual(n.captainTiers.map(x => x.rides), [5, 20]);
+      assert.throws(() => R.validate({ riderAmount: -5 }, cfg), /between Rs 0/); assert.throws(() => R.validate({ riderAmount: 5000 }, cfg));
+      assert.throws(() => R.validate({ captainTiers: [{ rides: 10, bonus: 1 }, { rides: 10, bonus: 2 }] }, cfg), /same number/);
+      assert.throws(() => R.validate({ captainTiers: [] }, cfg)); assert.throws(() => R.validate({ captainPeriod: 'year' }, cfg));
+      assert.strictEqual(R.validate({ riderEnabled: false }, cfg).riderEnabled, false); assert.strictEqual(R.validate({ captainEnabled: 'true' }, { ...cfg, captainEnabled: false }).captainEnabled, true);
+    });
+    t('rewards: phone hash is keyed, stable and never the number', () => {
+      const a = R.phoneHash('03001234567'), b = R.phoneHash('0300-1234567');
+      assert.strictEqual(a, b); assert.ok(/^[0-9a-f]{64}$/.test(a) && !a.includes('03001234567')); assert.notStrictEqual(a, R.phoneHash('03001234568'));
+    });
+    t('push: reward used / bonus earned templates (en + ur)', () => {
+      const push = require('../src/push');
+      const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'rewardUsed', { fare: 350, saved: 150, n: 1, of: 3 })[0];
+      assert.ok(m.title.includes('Rs 150') && m.body.includes('1/3') && m.body.includes('Rs 350'));
+      const b = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'bonusEarned', { amount: 200, rides: 10, period: 'week' })[0];
+      assert.ok(b.title.includes('Rs 200') && b.body.includes('hafte') && b.channelId === 'payments');
     });
   }
   global.fetch = realFetch;

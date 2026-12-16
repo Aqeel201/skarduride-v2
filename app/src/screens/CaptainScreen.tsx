@@ -23,6 +23,8 @@ import { useComms } from '../chat/Comms';
 import { RideCommsButtons } from '../chat/RideComms';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
 import type { StringKey } from '../i18n/strings';
+import { BonusList, Celebration, ChallengeCard, useRewards, type CelebrationInfo } from '../rewards/Rewards';
+import { captainMoney } from '../rewards/logic';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -56,6 +58,10 @@ function CaptainDashboard() {
   // Earnings: live (tab focus, 30 s while visible, right after a trip completes or a payout/commission alert).
   const fetchEarnings = useCallback(() => api.earnings().then(setEarnings), []);
   const loadEarnings = useLive(fetchEarnings, { kind: 'list', keys: ['earnings'] });
+  // v2.3 P5: weekly challenge card + confetti when a bonus tier is unlocked
+  const { data: rewards, load: loadRewards } = useRewards();
+  const challenge = rewards?.captain?.challenge;
+  const [celebration, setCelebration] = useState<CelebrationInfo>(null);
   useEffect(() => { locate(); refresh().catch(() => {}); }, [locate]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentRef = useRef<Ride | null>(null);
   currentRef.current = current;
@@ -79,8 +85,8 @@ function CaptainDashboard() {
   const [pulling, setPulling] = useState(false);
   const pullRefresh = useCallback(async () => {
     setPulling(true);
-    try { await Promise.all([runPoll(), loadEarnings(), Promise.resolve(loadCommission()).catch(() => {})]); } finally { setPulling(false); }
-  }, [runPoll, loadEarnings, loadCommission]);
+    try { await Promise.all([runPoll(), loadEarnings(), loadRewards(), Promise.resolve(loadCommission()).catch(() => {})]); } finally { setPulling(false); }
+  }, [runPoll, loadEarnings, loadCommission, loadRewards]);
 
   useEffect(() => {
     setRoute(null);
@@ -148,10 +154,16 @@ function CaptainDashboard() {
     // Optimistic: "At pickup" / "Start trip" flip at once; completing waits for the server (it returns the payment state).
     if (next !== 'completed') setCurrent({ ...current, status: next });
     try {
-      const { ride } = await api.updateRideStatus(current.id, next);
+      const { ride, celebrate } = await api.updateRideStatus(current.id, next);
       if (ride.status === 'completed') {
         setCurrent(null);
-        liveBus.invalidate('earnings', 'commission', 'history');
+        liveBus.invalidate('earnings', 'commission', 'history', 'rewards');
+        const b = celebrate?.bonuses?.length ? celebrate.bonuses[celebrate.bonuses.length - 1] : null;
+        if (b) {
+          const total = celebrate!.bonuses.reduce((x, y) => x + y.amount, 0);
+          setCelebration({ emoji: '🏆', title: t('rw.cel.bonusTitle'), amount: pkr(total), sub: t('rw.cel.bonusSub', { n: b.tier }) });
+        }
+        const money = captainMoney(ride);
         const pay = ride.payment;
         const online = pay && pay.method !== 'cash';
         if (online && pay.status === 'paid') Alert.alert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
@@ -159,6 +171,7 @@ function CaptainDashboard() {
           { text: t('common.no'), style: 'cancel' },
           { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => liveBus.invalidate('earnings', 'commission', 'history')).catch((err: any) => Alert.alert(t('c.status'), err.message)); } },
         ]);
+        else if (money.topUp > 0) Alert.alert(t('c.tripComplete'), t('rw.cap.doneCash', { fare: pkr(money.collect), topUp: pkr(money.topUp), earn: pkr(money.earn) }));
         else Alert.alert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
       } else setCurrent(ride);
     } catch (e: any) {
@@ -257,7 +270,7 @@ function CaptainDashboard() {
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>
               <Chip text={captainStatusText(current.status, t)} />
-              <Text style={styles.fare}>{pkr(current.fare)}</Text>
+              <Text style={styles.fare}>{pkr(captainMoney(current).earn)}</Text>
             </Row>
             <Row style={{ gap: 12, marginTop: 10, marginBottom: 6 }}>
               <Avatar name={current.passenger?.name} uri={current.passenger?.avatarUrl} size={52} testID="rider-avatar" />
@@ -270,6 +283,9 @@ function CaptainDashboard() {
             <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
             <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
             {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
+            {captainMoney(current).topUp > 0 ? (
+              <View style={styles.topUp} testID="topup-line"><Text style={styles.topUpText}>🎁 {t('rw.cap.topUp', { earn: pkr(captainMoney(current).earn), topUp: pkr(captainMoney(current).topUp) })}</Text></View>
+            ) : null}
             {current.status === 'ontrip' && current.payment && current.payment.method !== 'cash' && current.payment.status !== 'paid' ? (
               <Button title={t('c.cashCollected')} variant="outline" style={{ marginTop: 8, height: 42 }}
                 onPress={() => api.cashCollected(current.id).then(r => setCurrent(r.ride)).catch((e: any) => Alert.alert(t('c.status'), e.message))} />
@@ -283,6 +299,7 @@ function CaptainDashboard() {
           <>
             <OverdueBanner data={commissionInfo} onPaid={setCommission} />
             {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
+            {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
             {earnings ? (
               <Row style={{ gap: 10, marginBottom: 14 }}>
                 <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />
@@ -306,6 +323,7 @@ function CaptainDashboard() {
                   </Row>
                   <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
                   <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
+                  {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
                   <Row style={{ gap: 10, marginTop: 10 }}>
                     <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
                     <View style={{ flex: 1 }}>
@@ -323,13 +341,16 @@ function CaptainDashboard() {
                 <EarnRow label={t('c.totalTrips')} value={String(earnings.all.trips)} />
                 <EarnRow label={t('c.gross')} value={pkr(earnings.all.gross)} />
                 <EarnRow label={t('c.commission', { pct: Math.round(earnings.commissionRate * 100) })} value={`- ${pkr(earnings.all.commission)}`} />
+                {earnings.all.bonus ? <EarnRow label={`🏆 ${t('c.bonus')}`} value={`+ ${pkr(earnings.all.bonus)}`} /> : null}
                 <EarnRow label={t('c.net')} value={pkr(earnings.all.net)} bold />
+                {rewards?.captain?.history?.length ? <BonusList items={rewards.captain.history} /> : null}
                 <EarnRow label={t('c.distance')} value={km(earnings.all.km)} />
               </Card>
             ) : null}
           </>
         )}
       </ScrollView>
+      <Celebration info={celebration} onClose={() => setCelebration(null)} />
     </View>
   );
 }
@@ -381,6 +402,9 @@ const useStyles = makeStyles((colors, shadow) => ({
   line: { fontSize: 15, color: colors.text, marginTop: 6 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 6 },
   payLine: { fontSize: 14, fontWeight: '800', marginTop: 8 },
+  topUp: { marginTop: 8, backgroundColor: colors.accentSoft, borderRadius: radius.md, paddingHorizontal: 10, paddingVertical: 8 },
+  topUpText: { color: colors.warning, fontWeight: '800', fontSize: 13 },
+  reqReward: { color: colors.warning, fontWeight: '800', fontSize: 13, marginTop: 6 },
   stat: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, ...shadow },
   statValue: { fontSize: 17, fontWeight: '800', color: colors.text },
   statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },

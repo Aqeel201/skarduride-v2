@@ -27,6 +27,12 @@ const mediaRoutes = require('./routes/media');
 const PushToken = require('./models/PushToken');
 const tracking = require('./tracking');
 const chatRoutes = require('./routes/chat');
+const rewards = require('./rewards');
+const CaptainBonus = require('./models/CaptainBonus');
+const rewardRoutes = require('./routes/rewards');
+const { peek } = require('./auth');
+// v2.3 P5: apps that show rewards (strikethrough fare, progress) send X-SR-Features: ...,rewards
+const wantsRewards = req => /(^|,)\s*rewards\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -120,7 +126,10 @@ async function rideView(r) {
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
   return {
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
-    distanceKm: r.distanceKm, durationMin: r.durationMin, fare: r.fare, rating: r.rating,
+    // v2.3 P5: `fare` is what the RIDER pays (so every app, old or new, collects / charges the right amount);
+    // fareFull is the full fare the captain earns, discount what SkarduRide pays from its share.
+    distanceKm: r.distanceKm, durationMin: r.durationMin, fare: rewards.riderPays(r), rating: r.rating,
+    fareFull: r.fare, discount: r.discount > 0 ? r.discount : undefined, reward: r.discount > 0 && r.reward && r.reward.kind ? { kind: r.reward.kind, n: r.reward.n, of: r.reward.of } : undefined,
     cancelledBy: r.cancelledBy, createdAt: r.createdAt, times: r.times,
     payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
@@ -345,7 +354,22 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   const { pickup, drop } = req.body;
   if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
   const r = await routeInfo(pickup, drop);
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options: estimates(r.km, r.min) });
+  const options = estimates(r.km, r.min);
+  // v2.3 P5: a signed-in rider on a rewards-aware app sees the welcome discount on every option (strikethrough fare).
+  let reward;
+  const tok = wantsRewards(req) ? peek(req) : null;
+  if (tok && tok.uid && !tok.admin) {
+    const u = await User.findById(tok.uid).select('phone blocked').lean().catch(() => null);
+    if (u && !u.blocked) {
+      const cfg = await rewards.getConfig();
+      const st = await rewards.riderStatus(u, cfg);
+      if (st.active) {
+        reward = { kind: 'welcome', amount: st.amount, n: st.used + 1, of: st.total, left: st.left };
+        options.forEach(o => { const d = rewards.welcomeDiscount(o.fare, cfg, st.used); if (d > 0) { o.discount = d; o.payable = o.fare - d; } });
+      }
+    }
+  }
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward });
 }));
 
 // ---------- passenger rides ----------
@@ -364,6 +388,7 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
     distanceKm: r.km, durationMin: r.min, fare: fareFor(vehicleType, r.km, r.min),
     payment: { method: paymentMethod, status: 'unpaid' },
   });
+  if (wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer
   await push.safe(() => alertCaptains(ride));
   res.status(201).json({ ride: await rideView(ride) });
 }));
@@ -513,7 +538,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const list = rides.map(r => ({
-    id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
+    id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
     passenger: r.passenger ? { name: r.passenger.name, rating: rating1(r.passenger), ratingCount: r.passenger.ratingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
@@ -546,11 +571,21 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   const data = { rideId: String(ride._id) };
   if (to === 'arriving') await push.notify(ride.passenger, 'customer', 'rideArriving', { captain: req.user.name, plate: req.user.vehicle && req.user.vehicle.plate }, data);
   if (to === 'ontrip') await push.notify(ride.passenger, 'customer', 'rideStarted', { drop: ride.drop.name }, data);
+  let celebrate;
   if (to === 'completed') {
-    await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: ride.fare }, data);
+    // v2.3 P5 rewards: count the welcome offer against the rider's phone, credit any challenge tier the captain reached.
+    const rider = ride.discount > 0 ? await User.findById(ride.passenger).select('phone').lean() : null;
+    if (rider) await rewards.consumeWelcome(ride, rider);
+    const cfg = await rewards.getConfig();
+    const newBonuses = await rewards.creditCaptain(req.user._id, ride, cfg).catch(e => { console.warn('bonus credit failed:', e.message); return []; });
+    if (ride.discount > 0 && ride.reward && ride.reward.kind === 'welcome') {
+      await push.notify(ride.passenger, 'customer', 'rewardUsed', { fare: rewards.riderPays(ride), saved: ride.discount, n: ride.reward.n, of: ride.reward.of }, { ...data, reward: 'welcome' });
+    } else await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: rewards.riderPays(ride) }, data);
+    for (const b of newBonuses) await push.notify(req.user._id, 'captain', 'bonusEarned', { amount: b.amount, rides: b.tier, period: b.period }, { bonusId: String(b._id) });
+    if (newBonuses.length) celebrate = { bonuses: newBonuses.map(b => ({ amount: b.amount, tier: b.tier, period: b.period })) };
     await push.safe(async () => overdueNudge(req.user, await overdueOf(req.user)));
   }
-  res.json({ ride: await rideView(ride) });
+  res.json({ ride: await rideView(ride), celebrate });
 }));
 app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, res) => {
   const PK = 5 * 3600e3; // midnight Pakistan time
@@ -562,7 +597,10 @@ app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, r
     const r = await Ride.aggregate([{ $match: { captain: req.user._id, status: 'completed', ...(since ? { 'times.completed': { $gte: since } } : {}) } },
       { $group: { _id: null, total: { $sum: '$fare' }, comm: { $sum: { $ifNull: ['$commission', 0] } }, trips: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
     const x = r[0] || { total: 0, comm: 0, trips: 0, km: 0 };
-    return { gross: x.total, commission: x.comm, net: x.total - x.comm, trips: x.trips, km: Math.round(x.km * 10) / 10 };
+    // v2.3 P5: challenge bonuses are part of what the captain earned (gross stays the full fares, discounts never reduce it)
+    const b = await CaptainBonus.aggregate([{ $match: { captain: req.user._id, ...(since ? { createdAt: { $gte: since } } : {}) } }, { $group: { _id: null, t: { $sum: '$amount' } } }]);
+    const bonus = (b[0] && b[0].t) || 0;
+    return { gross: x.total, commission: x.comm, net: x.total - x.comm + bonus, bonus, trips: x.trips, km: Math.round(x.km * 10) / 10 };
   };
   res.json({ today: await agg(startOfDay), week: await agg(weekAgo), all: await agg(null), commissionRate: ratePct / 100, rating: Math.round((req.user.rating || 5) * 10) / 10 });
 }));
@@ -787,6 +825,8 @@ app.use('/api', adminMoneyRoutes({ requireAdmin, wrap }));
 app.use('/api', pushRoutes({ requireUser, requireAdmin, wrap, limit }));
 app.use('/api', mediaRoutes({ requireUser, requireAdmin, wrap, limit, publicUser }));
 app.use('/api', chatRoutes({ requireUser, requireAdmin, wrap, limit, rideView }));
+// v2.3 P5: rewards (rider welcome offer, captain challenge) for the apps + admin config / report.
+app.use('/api', rewardRoutes({ requireUser, requireAdmin, wrap }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {

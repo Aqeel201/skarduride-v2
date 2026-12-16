@@ -30,6 +30,7 @@
         <button data-view="payments">Commission Payments <span id="payCount" class="count warn hidden" title="Payments waiting for review"></span></button>
         <button data-view="fares">Fare Payments <span id="fareCount" class="count warn hidden" title="Rider payments waiting for review"></span></button>
         <button data-view="kyc">Driver KYC <span id="kycCount" class="count hidden"></span></button>
+        <button data-view="rewards">Rewards 🎁</button>
         <button data-view="push">Notifications</button>
       </nav>
       <div class="right"><span id="updated"></span><button id="logout" class="ghost">Logout</button></div>
@@ -127,6 +128,26 @@
           </select>
         </div>
         <div class="table-wrap"><table id="kyc"></table></div>
+      </div>
+      <div id="view-rewards" class="view hidden">
+        <div class="toolbar">
+          <h2>Rewards</h2>
+          <div class="tools">
+            <div class="seg" id="rwPeriodSeg" role="tablist">
+              <button data-rwperiod="today">Today</button><button data-rwperiod="week">This week</button><button data-rwperiod="month" class="on">This month</button><button data-rwperiod="all">All time</button>
+            </div>
+          </div>
+        </div>
+        <p class="muted small">Rider welcome offer and captain challenge bonus. Both are paid from SkarduRide's commission: captains always earn the full fare minus the normal commission. On cash rides the rider pays less cash, so the discount is added to what you owe that captain (settled in Captain payouts with the bonuses).</p>
+        <div id="rwTotals" class="stats"></div>
+        <div class="rw-grid">
+          <div class="panel" id="rwConfig"></div>
+          <div class="panel"><h3>Live challenge <small class="muted" id="rwChWindow"></small></h3><div class="table-wrap"><table id="rwChallenge"></table></div></div>
+        </div>
+        <h2>Rider welcome offer usage <small class="muted" id="rwRiderPeriod"></small></h2>
+        <div class="table-wrap"><table id="rwRiders"></table></div>
+        <h2>Captain bonuses <small class="muted" id="rwCapPeriod"></small></h2>
+        <div class="table-wrap"><table id="rwCaptains"></table></div>
       </div>
       <div id="view-push" class="view hidden">
         <div class="toolbar"><h2>Push notifications</h2></div>

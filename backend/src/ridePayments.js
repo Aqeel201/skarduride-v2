@@ -8,6 +8,7 @@ const commission = require('./commission');
 const jazzcash = require('./jazzcash');
 const safepay = require('./safepay');
 const { ONLINE_METHODS, isOnlinePaid } = require('./ledger');
+const riderPays = r => Math.max(0, (r.fare || 0) - (r.discount || 0)); // v2.3 P5: what the rider pays after a discount
 const push = require('./push');
 
 const easypaisaOn = () => process.env.RIDER_EASYPAISA_ENABLED !== 'false';
@@ -28,9 +29,17 @@ function settle(ride) {
   if (ride.status !== 'completed') return ride;
   if (isOnlinePaid(ride)) {
     ride.payment.collectedBy = 'skarduride';
-    if (ride.commission != null) ride.captainShare = Math.max(0, (ride.fare || 0) - ride.commission);
+    if (ride.commission != null) {
+      // v2.3 P5: the captain's share is always the FULL fare - commission, even when the rider got a discount
+      // (SkarduRide received fare - discount and absorbs the discount).
+      let share = (ride.fare || 0) - ride.commission;
+      // Rare: the ride first counted as cash and its discount was already paid to the captain in a payout, then the
+      // rider paid online. The captain already has the discount, so the share is reduced by it and becomes due again.
+      if (ride.payout && ride.discount > 0 && ride.captainShare == null) { share -= ride.discount; ride.payout = null; }
+      ride.captainShare = Math.max(0, share);
+    }
   } else if ((ride.payment.method || 'cash') === 'cash' && ride.payment.status !== 'paid') {
-    ride.payment.status = 'paid'; ride.payment.collectedBy = 'captain'; ride.payment.amount = ride.fare; ride.payment.paidAt = new Date();
+    ride.payment.status = 'paid'; ride.payment.collectedBy = 'captain'; ride.payment.amount = riderPays(ride); ride.payment.paidAt = new Date();
   }
   return ride;
 }
@@ -102,4 +111,4 @@ const sigOk = (txnRef, sig) => { const a = Buffer.from(checkoutSig(txnRef)), b =
 const view = p => p && ({ id: p._id, method: p.method, mode: p.mode || undefined, amount: p.amount, status: p.status, tid: p.tid || undefined, txnRef: p.txnRef || undefined,
   reason: p.reason || undefined, responseCode: p.responseCode || undefined, createdAt: p.createdAt, reviewedAt: p.reviewedAt || undefined });
 
-module.exports = { methods, isAvailable, settle, markPaid, markFailed, applyJazzCash, attach, checkoutSig, sigOk, view, ONLINE_METHODS };
+module.exports = { riderPays, methods, isAvailable, settle, markPaid, markFailed, applyJazzCash, attach, checkoutSig, sigOk, view, ONLINE_METHODS };

@@ -60,7 +60,10 @@ export default function HistoryScreen() {
               <Row style={{ justifyContent: 'space-between', marginTop: 10, gap: 8 }}>
                 {otherP ? <Avatar name={otherP.name} uri={otherP.avatarUrl} size={28} /> : null}
                 <Text style={styles.meta} numberOfLines={1}>{VEHICLES[item.vehicleType].icon} {km(item.distanceKm)}{other ? ` · ${other}` : ''}{item.rating ? ` · ★${item.rating}` : ''}</Text>
-                <Text style={styles.fare}>{pkr(item.fare)}</Text>
+                {/* v2.3 P5: rider sees the struck-through full fare on discounted rides; captain sees the full fare he earns */}
+                {IS_CAPTAIN_APP ? <Text style={styles.fare}>{pkr(item.fareFull ?? item.fare)}</Text>
+                  : item.discount ? <View style={{ alignItems: 'flex-end' }}><Text style={styles.was}>{pkr(item.fareFull ?? item.fare + item.discount)}</Text><Text style={[styles.fare, { color: colors.success }]}>{pkr(item.fare)}</Text></View>
+                  : <Text style={styles.fare}>{pkr(item.fare)}</Text>}
               </Row>
               <RideChatChip ride={item} />
             </Card>
@@ -82,4 +85,5 @@ const useStyles = makeStyles((colors, shadow) => ({
   line: { fontSize: 15, color: colors.text, marginTop: 8 },
   meta: { fontSize: 13, color: colors.muted, flex: 1 },
   fare: { fontSize: 17, fontWeight: '800', color: colors.text },
+  was: { fontSize: 11, color: colors.subtle, textDecorationLine: 'line-through', fontWeight: '600' },
 }));

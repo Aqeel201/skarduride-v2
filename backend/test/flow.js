@@ -191,6 +191,8 @@ async function commissionAfter(C, fare) {
   await require('./v23p3')({ call, ok, P, C, pickup, drop });
   // v2.3 Phase 4: in-ride chat, ticks, typing, attachments, push, report, in-app call signalling, admin view (test/v23p4.js)
   await require('./v23p4')({ call, ok, BASE, P, C, pickup, drop });
+  // v2.3 Phase 5: rewards (welcome offer, captain challenge, ledger, payouts, admin config + report) (test/v23p5.js)
+  await require('./v23p5')({ ok, BASE, P, C, pickup, drop });
   // app version (update check)
   const ver = await call('GET', '/app/version');
   ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);

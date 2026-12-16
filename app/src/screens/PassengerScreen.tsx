@@ -21,6 +21,10 @@ import { liveBus, optimistic } from '../live/policy';
 import { useLive } from '../live/useLive';
 import { useComms } from '../chat/Comms';
 import { RideCommsButtons } from '../chat/RideComms';
+import { Celebration, PriceTag, RewardPill, WelcomeBanner, useRewards, type CelebrationInfo } from '../rewards/Rewards';
+import { onceTracker, optionPrice, ridePrice, showWelcome } from '../rewards/logic';
+
+const celebrateOnce = onceTracker(); // v2.3 P5: confetti once per discounted ride
 
 type Field = 'pickup' | 'drop';
 
@@ -52,6 +56,10 @@ export default function PassengerScreen() {
   useEffect(() => { if (!payMethods.some(m => m.id === payMethod)) setPayMethod('cash'); }, [payMethods, payMethod]);
 
   useEffect(() => { locate(); }, [locate]);
+  // v2.3 P5: welcome offer (home banner, struck-through fares, confetti when a discounted ride completes)
+  const { data: rewards } = useRewards();
+  const welcome = rewards?.rider;
+  const [celebration, setCelebration] = useState<CelebrationInfo>(null);
 
   // Route + fare whenever both points are set.
   useEffect(() => {
@@ -101,7 +109,15 @@ export default function PassengerScreen() {
     if (last.status !== 'completed' && last.status !== 'cancelled') { setRide(last); return; }
     setRide(null);
     liveBus.invalidate('history');
-    if (last.status === 'completed') { setFinished(last); setStars(5); }
+    if (last.status === 'completed') {
+      setFinished(last); setStars(5);
+      liveBus.invalidate('rewards');
+      if (last.discount && last.reward && celebrateOnce(last.id)) {
+        const left = Math.max(0, last.reward.of - last.reward.n);
+        setCelebration({ emoji: '🥳', title: t('rw.cel.riderTitle'), amount: pkr(last.discount),
+          sub: left > 0 ? t('rw.cel.riderSub', { n: last.reward.n, of: last.reward.of, left }) : t('rw.cel.riderLast') });
+      }
+    }
     else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
   }, [t, observeRide]);
   useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
@@ -278,11 +294,20 @@ export default function PassengerScreen() {
                       <Text style={styles.optTitle}>{VEHICLES[v].label}</Text>
                       <Text style={styles.optDesc}>{t(VEHICLES[v].descKey)}</Text>
                     </View>
-                    <Text style={styles.optFare}>{opt ? pkr(opt.fare) : estimating ? '…' : '—'}</Text>
+                    {opt ? <PriceTag {...optionPrice(opt)!} testID={`fare-${v}`} /> : <Text style={styles.optFare}>{estimating ? '…' : '—'}</Text>}
                   </Pressable>
                 );
               })}
               {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
+              {(() => {
+                const o = estimate?.options.find(x => x.type === vehicle);
+                return o?.discount && estimate?.reward ? (
+                  <View style={styles.appliedRow} testID="reward-applied">
+                    <Text style={styles.appliedText}>{t('rw.applied', { amount: pkr(o.discount) })}</Text>
+                    <Text style={styles.appliedCount}>{estimate.reward.n}/{estimate.reward.of}</Text>
+                  </View>
+                ) : null;
+              })()}
               <Button
                 title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
                 onPress={requestRide}
@@ -294,7 +319,8 @@ export default function PassengerScreen() {
             </ScrollView>
           ) : (
             <View>
-              <Text style={styles.h2}>{t('p.hello')}</Text>
+              {showWelcome(welcome) ? <WelcomeBanner amount={welcome!.amount} used={welcome!.used} total={welcome!.total} /> : null}
+              <Text style={[styles.h2, showWelcome(welcome) && { marginTop: 14 }]}>{t('p.hello')}</Text>
               <Text style={styles.meta}>{t('p.helloSub')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
                 {[
@@ -322,6 +348,7 @@ export default function PassengerScreen() {
         onPickOnMap={() => { setMapPick(picker); setPicker(null); }}
         onUseMyLocation={() => picker && useMyLocationFor(picker)}
       />
+      <Celebration info={celebration} onClose={() => setCelebration(null)} />
     </View>
   );
 }
@@ -374,8 +401,9 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel, eta }: { ride: Ride;
         <Text style={styles.tripLine} numberOfLines={1}>🔴  {ride.drop.name}</Text>
         <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
           <Chip text={`${VEHICLES[ride.vehicleType].icon} ${VEHICLES[ride.vehicleType].label}`} />
-          <Text style={styles.fare}>{pkr(ride.fare)}</Text>
+          <PriceTag {...ridePrice(ride)} size={20} testID="ride-fare" />
         </Row>
+        {ride.discount && ride.reward ? <RewardPill n={ride.reward.n} of={ride.reward.of} amount={ride.discount} style={{ marginTop: 6 }} /> : null}
       </View>
       {isOnline(ride.payment?.method) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
 
@@ -393,7 +421,9 @@ function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip 
     <View style={{ alignItems: 'center' }}>
       <Text style={{ fontSize: 40 }}>🎉</Text>
       <Text style={styles.h2}>{t('p.arrived')}</Text>
+      {ride.discount ? <Text style={styles.wasBig}>{pkr(ride.fareFull ?? ride.fare + ride.discount)}</Text> : null}
       <Text style={styles.fareBig}>{pkr(ride.fare)}</Text>
+      {ride.discount ? <View style={styles.savedChip}><Text style={styles.savedText}>{t('rw.saved', { amount: pkr(ride.discount) })}</Text></View> : null}
       {isOnline(ride.payment?.method)
         ? <View style={{ alignSelf: 'stretch' }}><RidePaymentBox ride={ride} methods={methods} onRide={onRide} /></View>
         : <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>}
@@ -450,4 +480,10 @@ const useStyles = makeStyles((colors, shadow) => ({
   tripLine: { fontSize: 15, color: colors.text, fontWeight: '500' },
   fare: { fontSize: 20, fontWeight: '800', color: colors.text },
   fareBig: { fontSize: 34, fontWeight: '800', color: colors.primary, marginTop: 6 },
+  wasBig: { fontSize: 16, fontWeight: '700', color: colors.subtle, textDecorationLine: 'line-through', marginTop: 6, marginBottom: -6 },
+  savedChip: { backgroundColor: colors.accentSoft, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 5, marginTop: 6, marginBottom: 4 },
+  savedText: { color: colors.warning, fontWeight: '900', fontSize: 13 },
+  appliedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.accentSoft, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 9, marginTop: 8 },
+  appliedText: { color: colors.warning, fontWeight: '800', fontSize: 13, flex: 1 },
+  appliedCount: { color: colors.warning, fontWeight: '900', fontSize: 12 },
 }));
