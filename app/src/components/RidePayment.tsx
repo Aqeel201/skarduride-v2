@@ -1,7 +1,9 @@
-// Rider fare payment: choose Cash / Easypaisa / JazzCash / Card when booking, then pay from the ride screen.
+// Rider fare payment: choose Cash / Pay online (transfer) / Easypaisa / JazzCash / Card when booking, then pay from the ride screen.
+// "Pay online (transfer)" (2026-12-16): send to a SkarduRide bank / Raast / wallet account (admin-set, from the server),
+// enter the TID, optionally attach a screenshot; an admin verifies it. Riders can switch from cash to it during the ride.
 // Online payments go to SkarduRide (commission kept automatically, the captain's share is paid out to them later).
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, Text, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { copyText, launchApp } from '../../modules/skarduride-utils';
@@ -9,7 +11,9 @@ import { api } from '../api/client';
 import { useT } from '../i18n/LanguageContext';
 import type { StringKey } from '../i18n/strings';
 import { makeStyles, radius, useTheme } from '../theme';
-import type { PaymentMethod, PaymentOption, Ride } from '../types';
+import type { ManualAccount, PaymentMethod, PaymentOption, Ride, RidePaymentInfo, TransferChannel } from '../types';
+import { pickChatPhoto, type PickedChatPhoto } from '../chat/attach';
+import { APP_NAME, CHANNEL_COLOR, accountFields, normTid, usableAccounts } from './manualPayLogic';
 import { pkr } from '../utils/format';
 import { KeyboardAwareScrollView } from './KeyboardAware';
 import { Button, Card, Input, Row } from './ui';
@@ -21,9 +25,19 @@ const BRAND: Record<PaymentMethod, { badge: string; color: string }> = {
   easypaisa: { badge: 'ep', color: '#1FA34A' },
   jazzcash: { badge: 'JC', color: '#E2231A' },
   safepay: { badge: '▭', color: '#3E63DD' },
+  manual: { badge: '⇄', color: '#0E7C86' },
 };
-const ONLINE: PaymentMethod[] = ['easypaisa', 'jazzcash', 'safepay'];
+const brand = (m: PaymentMethod) => BRAND[m] ?? BRAND.cash; // unknown future ids never crash the badge
+const ONLINE: PaymentMethod[] = ['easypaisa', 'jazzcash', 'safepay', 'manual'];
 export const isOnline = (m?: PaymentMethod) => !!m && ONLINE.includes(m);
+type T = ReturnType<typeof useT>['t'];
+/** "Bank / Raast", "Easypaisa"... for a manual transfer, else the method's own name. Used by rider + captain screens. */
+export const methodName = (p: Pick<RidePaymentInfo, 'method' | 'channel'>, t: T) =>
+  p.method === 'manual' ? (p.channel ? t(`mp.ch.${p.channel}` as StringKey) : t('mp.method')) : t(`pay.${p.method}` as StringKey);
+/** Can this ride still switch from cash to "Pay online (transfer)"? (only before the captain completes it) */
+export const canSwitchToTransfer = (ride: Ride, methods: PaymentOption[]) =>
+  (ride.payment?.method ?? 'cash') === 'cash' && ['accepted', 'arriving', 'ontrip'].includes(ride.status)
+  && ride.payment?.status !== 'paid' && usableAccounts(methods.find(m => m.id === 'manual')?.accounts).length > 0;
 
 /** Loads which payment methods the server has switched on (always at least Cash). */
 export function usePaymentMethods() {
@@ -34,8 +48,8 @@ export function usePaymentMethods() {
 
 function Badge({ m, size = 34 }: { m: PaymentMethod; size?: number }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: BRAND[m].color, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontWeight: '900', fontSize: size * 0.38 }}>{BRAND[m].badge}</Text>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: brand(m).color, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: '#fff', fontWeight: '900', fontSize: size * 0.38 }}>{brand(m).badge}</Text>
     </View>
   );
 }
@@ -79,6 +93,13 @@ export function RidePaymentBox({ ride, methods, onRide }: { ride: Ride; methods:
   const tone = p.status === 'paid' ? { c: colors.success, bg: colors.successSoft } : p.status === 'failed' ? { c: colors.danger, bg: colors.dangerSoft }
     : p.status === 'pending' ? { c: colors.info, bg: colors.primarySoft } : { c: colors.warning, bg: colors.accentSoft };
   const option = methods.find(m => m.id === method);
+  const switchable = canSwitchToTransfer(ride, methods);
+  const [switching, setSwitching] = useState(false);
+  const payOnline = async () => {
+    setSwitching(true);
+    try { onRide((await api.setRidePayment(ride.id, 'manual')).ride); setOpen(true); }
+    catch (e: any) { showAlert(t('pay.title'), e.message); } finally { setSwitching(false); }
+  };
 
   const check = async () => {
     setChecking(true);
@@ -94,7 +115,7 @@ export function RidePaymentBox({ ride, methods, onRide }: { ride: Ride; methods:
       <Row style={{ gap: 10 }}>
         <Badge m={method} size={30} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.boxTitle}>{method === 'cash' ? t('pay.payCash', { fare: pkr(ride.fare) }) : p.status === 'paid' ? t('pay.paidOnline', { method: t(`pay.${method}` as StringKey) }) : `${t(`pay.${method}` as StringKey)} · ${pkr(ride.fare)}`}</Text>
+          <Text style={styles.boxTitle}>{method === 'cash' ? t('pay.payCash', { fare: pkr(ride.fare) }) : p.status === 'paid' ? t('pay.paidOnline', { method: methodName(p, t) }) : `${method === 'manual' ? t('pay.manual') : methodName(p, t)} · ${pkr(ride.fare)}`}</Text>
           {method !== 'cash' ? <Text style={styles.boxSub}>{p.status === 'pending' ? t('pay.pendingSub') : p.status === 'failed' ? t('pay.failedSub') : ride.status === 'searching' ? t('pay.payAfter') : ''}</Text> : null}
         </View>
         {method !== 'cash' ? <Text style={[styles.pill, { color: tone.c, backgroundColor: tone.bg }]}>{t(`pay.st.${p.status}` as StringKey)}</Text> : null}
@@ -102,10 +123,11 @@ export function RidePaymentBox({ ride, methods, onRide }: { ride: Ride; methods:
       {canPay ? (
         // Stacked (v2.3): side by side, the Roman Urdu labels wrapped to 3 lines and got cut off on small phones.
         <View style={{ gap: 8, marginTop: 10 }}>
-          <Button title={t('pay.payNow', { fare: pkr(ride.fare) })} style={{ height: 46, backgroundColor: BRAND[method].color }} onPress={() => setOpen(true)} />
+          <Button title={t('pay.payNow', { fare: pkr(ride.fare) })} style={{ height: 46, backgroundColor: brand(method).color }} onPress={() => setOpen(true)} />
           <Button title={t('pay.useCash')} variant="outline" style={{ height: 44 }} onPress={useCash} />
         </View>
       ) : null}
+      {switchable ? <Button title={t('mp.payOnline')} icon="⇄" variant="outline" loading={switching} style={{ marginTop: 10, height: 44 }} onPress={payOnline} testID="pay-online-instead" /> : null}
       {p.status === 'pending' ? <Button title={t('pay.check')} variant="outline" loading={checking} style={{ marginTop: 10, height: 44 }} onPress={check} /> : null}
       {option ? <PayModal visible={open} ride={ride} option={option} onClose={() => setOpen(false)} onRide={r => { onRide(r); }} /> : null}
     </View>
@@ -158,7 +180,7 @@ function PayModal({ visible, ride, option, onClose, onRide }: { visible: boolean
     if (await launchApp(pkg)) return;
     Linking.openURL(`https://play.google.com/store/apps/details?id=${pkg}`).catch(() => {});
   };
-  const title = option.id === 'easypaisa' ? t('pay.ep.title') : option.id === 'jazzcash' ? t('pay.jc.title') : t('sp.title');
+  const title = option.id === 'easypaisa' ? t('pay.ep.title') : option.id === 'jazzcash' ? t('pay.jc.title') : option.id === 'manual' ? t('mp.title') : t('sp.title');
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -169,7 +191,7 @@ function PayModal({ visible, ride, option, onClose, onRide }: { visible: boolean
         </View>
         {web ? <Checkout url={web.url} returnPrefix={web.returnPrefix} onDone={finish} /> : (
           <KeyboardAwareScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }}>
-            <View style={[styles.hero, { backgroundColor: BRAND[option.id].color }]}>
+            <View style={[styles.hero, { backgroundColor: brand(option.id).color }]}>
               <Text style={styles.heroLabel}>{ride.pickup.name} → {ride.drop.name}</Text>
               <Text style={styles.heroAmount}>{pkr(ride.fare)}</Text>
               {option.env === 'sandbox' ? <Text style={styles.heroLabel}>{t('pay.test')}</Text> : null}
@@ -216,12 +238,106 @@ function PayModal({ visible, ride, option, onClose, onRide }: { visible: boolean
               </>
             ) : null}
 
+            {option.id === 'manual' ? <ManualTransfer ride={ride} option={option} onDone={r => { onRide(r); onClose(); showAlert(t('mp.sentTitle'), t('mp.sentMsg'), undefined, { icon: '⏳' }); }} /> : null}
+
             {option.id === 'safepay' ? <Button title={t('pay.payNow', { fare: pkr(ride.fare) })} icon="💳" style={{ marginTop: 14 }} loading={busy} onPress={startCard} /> : null}
             <Button title={t('common.cancel')} variant="ghost" style={{ marginTop: 6, height: 44 }} onPress={onClose} />
           </KeyboardAwareScrollView>
         )}
       </View>
     </Modal>
+  );
+}
+
+/** "Pay online (transfer)": pick the account, copy IBAN / Raast ID / number, open the wallet app, enter the TID,
+ *  optionally attach a screenshot, submit for verification. Accounts come from the server (admin settings). */
+function ManualTransfer({ ride, option, onDone }: { ride: Ride; option: PaymentOption; onDone: (r: Ride) => void }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const { t } = useT();
+  const accounts = usableAccounts(option.accounts);
+  const [channel, setChannel] = useState<TransferChannel | null>(accounts[0]?.channel ?? null);
+  const [tid, setTid] = useState('');
+  const [shot, setShot] = useState<PickedChatPhoto | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const acct: ManualAccount | undefined = accounts.find(a => a.channel === channel);
+  if (!acct) return <Card style={{ marginTop: 14 }}><Text style={styles.hint}>{t('mp.noAccounts')}</Text></Card>;
+  const color = CHANNEL_COLOR[acct.channel];
+  const copy = async (key: string, value: string) => { if (await copyText(value)) { setCopied(key); setTimeout(() => setCopied(c => (c === key ? null : c)), 2500); } };
+  const openApp = async () => {
+    const pkg = acct.androidPackage; if (!pkg) return;
+    if (await launchApp(pkg)) return;
+    Linking.openURL(`https://play.google.com/store/apps/details?id=${pkg}`).catch(() => {});
+  };
+  const pick = async () => {
+    try { const p = await pickChatPhoto('gallery'); if (p) setShot(p); }
+    catch { showAlert(t('mp.title'), t('mp.proofFail')); }
+  };
+  const submit = async () => {
+    setBusy(true);
+    try {
+      let proofMediaId: string | undefined;
+      if (shot) {
+        try { proofMediaId = (await api.uploadMedia({ kind: 'payProof', base64: shot.base64, contentType: 'image/jpeg', filename: 'payment.jpg' })).id; }
+        catch { showAlert(t('mp.title'), t('mp.proofFail')); setShot(null); return; }
+      }
+      const r = await api.payRideManual(ride.id, { channel: acct.channel, tid: normTid(tid), proofMediaId });
+      onDone(r.ride);
+    } catch (e: any) { showAlert(t('pay.title'), e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Card style={{ marginTop: 14 }}>
+      {accounts.length > 1 ? (
+        <>
+          <Text style={styles.label}>{t('mp.via')}</Text>
+          <Row style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+            {accounts.map(a => {
+              const on = a.channel === acct.channel;
+              return (
+                <Pressable key={a.channel} onPress={() => setChannel(a.channel)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                  style={[styles.chip, on && { borderColor: CHANNEL_COLOR[a.channel], backgroundColor: CHANNEL_COLOR[a.channel] }]}>
+                  <Text style={[styles.chipText, on && { color: '#fff' }]}>{t(`mp.ch.${a.channel}` as StringKey)}</Text>
+                </Pressable>
+              );
+            })}
+          </Row>
+        </>
+      ) : null}
+      <Text style={styles.step}>1 · {t('mp.step1', { fare: pkr(ride.fare) })}</Text>
+      <View style={styles.acct}>
+        {accountFields(acct).map((f, i) => (
+          <View key={f.key} style={i ? { marginTop: 8 } : undefined}>
+            <Text style={styles.acctLabel}>{f.key === 'number' ? t('mp.number', { app: APP_NAME[acct.channel] }) : t(`mp.${f.key}` as StringKey)}</Text>
+            {f.copy ? (
+              <Row style={{ justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[styles.acctNumber, f.key === 'iban' && { fontSize: 16, letterSpacing: 0.5 }, { flex: 1 }]} selectable>{f.display}</Text>
+                <Pressable onPress={() => copy(f.key, f.value)} style={[styles.copyBtn, { borderColor: color }]} accessibilityLabel={`${t('ep.copy')} ${f.key}`}>
+                  <Text style={[styles.copyText, { color }]}>{copied === f.key ? `✓ ${t('ep.copied')}` : t('ep.copy')}</Text>
+                </Pressable>
+              </Row>
+            ) : <Text style={styles.acctValue} selectable>{f.display}</Text>}
+          </View>
+        ))}
+      </View>
+      <Text style={[styles.hint, { marginTop: 8 }]}>{acct.channel === 'bank' ? t('mp.bankHint') : t('mp.walletHint', { app: APP_NAME[acct.channel] })}</Text>
+      {option.note ? <Text style={[styles.hint, { marginTop: 6 }]}>ℹ️ {option.note}</Text> : null}
+      {acct.androidPackage ? <Button title={t('mp.openApp', { app: APP_NAME[acct.channel] })} icon="📲" style={{ marginTop: 12, backgroundColor: color }} onPress={openApp} /> : null}
+
+      <Text style={[styles.step, { marginTop: 18 }]}>2 · {t('mp.step2')}</Text>
+      <Input label={t('ep.tidLabel')} value={tid} onChangeText={setTid} placeholder={t('mp.tidPlaceholder')} autoCapitalize="characters" autoCorrect={false} maxLength={34} testID="manual-tid" />
+      <Text style={styles.hint}>{t('mp.tidHint')}</Text>
+      {shot ? (
+        <Row style={{ gap: 10, marginTop: 12 }}>
+          <Image source={{ uri: shot.uri }} style={{ width: 56, height: 74, borderRadius: 8, backgroundColor: colors.bg }} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Pressable onPress={pick}><Text style={[styles.copyText, { color }]}>{t('mp.proofChange')}</Text></Pressable>
+            <Pressable onPress={() => setShot(null)}><Text style={[styles.copyText, { color: colors.danger }]}>{t('mp.proofRemove')}</Text></Pressable>
+          </View>
+        </Row>
+      ) : <Button title={t('mp.proof')} icon="🖼️" variant="outline" style={{ marginTop: 12, height: 44 }} onPress={pick} />}
+      <Button title={t('mp.submit')} style={{ marginTop: 14 }} loading={busy} disabled={!normTid(tid)} onPress={submit} testID="manual-submit" />
+    </Card>
   );
 }
 
@@ -271,5 +387,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   copyBtn: { borderWidth: 1.5, borderColor: '#1FA34A', borderRadius: 99, paddingHorizontal: 14, paddingVertical: 6 },
   copyText: { color: '#1FA34A', fontWeight: '800', fontSize: 13 },
   hint: { fontSize: 12, color: colors.muted, lineHeight: 17 },
+  chip: { borderWidth: 1.5, borderColor: colors.border, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: colors.card },
+  chipText: { fontWeight: '800', fontSize: 13, color: colors.text },
   or: { textAlign: 'center', color: colors.muted, marginVertical: 12, fontWeight: '700' },
 }));

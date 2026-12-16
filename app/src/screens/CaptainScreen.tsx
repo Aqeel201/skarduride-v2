@@ -22,6 +22,7 @@ import DriverKycScreen from './DriverKycScreen';
 import { useComms } from '../chat/Comms';
 import { RideCommsButtons } from '../chat/RideComms';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
+import { methodName } from '../components/RidePayment';
 import type { StringKey } from '../i18n/strings';
 import { BonusList, Celebration, ChallengeCard, useRewards, type CelebrationInfo } from '../rewards/Rewards';
 import { captainMoney } from '../rewards/logic';
@@ -178,6 +179,7 @@ function CaptainDashboard() {
         const pay = ride.payment;
         const online = pay && pay.method !== 'cash';
         if (online && pay.status === 'paid') showAlert(t('c.tripComplete'), t('c.paidOnlineDone', { share: pkr(ride.captainShare ?? ride.fare) }));
+        else if (online && pay.status === 'pending') showAlert(t('c.tripComplete'), t('c.payPending')); // rider's transfer is being verified: no cash
         else if (online) showAlert(t('c.tripComplete'), t('c.notPaidDone', { fare: pkr(ride.fare) }), [
           { text: t('common.no'), style: 'cancel' },
           { text: t('c.cashCollected'), onPress: () => { api.cashCollected(ride.id).then(() => liveBus.invalidate('earnings', 'commission', 'history')).catch((err: any) => showAlert(t('c.status'), err.message)); } },
@@ -219,7 +221,7 @@ function CaptainDashboard() {
   const payLine = (() => {
     const p = current?.payment;
     if (!current || !p || p.method === 'cash') return current ? { text: t('c.payCash', { fare: pkr(current.fare) }), color: colors.text } : null;
-    const m = t(`pay.${p.method}` as StringKey);
+    const m = methodName(p, t);
     if (p.status === 'paid') return { text: t('c.payOnline', { method: m }), color: colors.success };
     if (p.status === 'pending') return { text: t('c.payPending'), color: colors.info };
     return { text: t('c.payUnpaid', { method: m }), color: colors.warning };

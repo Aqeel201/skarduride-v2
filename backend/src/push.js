@@ -23,7 +23,9 @@ const T = {
   rideCancelledByRider: (p) => ({ channel: 'rides', en: ['Ride cancelled by rider', `The rider cancelled the trip from ${p.pickup}. You can take new requests now.`], ur: ['Rider ne ride cancel kar di', `${p.pickup} wali ride cancel ho gayi. Ab nayi requests le sakte hain.`] }),
   rideRequeued: () => ({ channel: 'rides', en: ['Finding you another captain', 'Your captain had to leave the ride. We are looking for another one.'], ur: ['Doosra captain dhoonda ja raha hai', 'Captain ride chhor gaya. Hum doosra captain dhoond rahe hain.'] }),
   paymentReceived: (p) => ({ channel: 'payments', en: ['Payment received ✅', `${pkr(p.amount)} via ${p.method} for your ride is confirmed.`], ur: ['Payment mil gayi ✅', `Aap ki ride ke ${pkr(p.amount)} (${p.method}) confirm ho gaye.`] }),
-  paymentApproved: (p) => ({ channel: 'payments', en: ['Payment approved ✅', `Your Easypaisa payment of ${pkr(p.amount)} (TID ${p.tid}) was approved.`], ur: ['Payment approve ✅', `Aap ki Easypaisa payment ${pkr(p.amount)} (TID ${p.tid}) approve ho gayi.`] }),
+  paymentApproved: (p) => ({ channel: 'payments', en: ['Payment approved ✅', `Your ${p.method || 'Easypaisa'} payment of ${pkr(p.amount)} (TID ${p.tid}) was approved.`], ur: ['Payment approve ✅', `Aap ki ${p.method || 'Easypaisa'} payment ${pkr(p.amount)} (TID ${p.tid}) approve ho gayi.`] }),
+  // Manual transfer (2026-12-16): rider sent the fare by bank / Raast / wallet and typed the TID; an admin checks it.
+  riderPaymentSubmitted: (p) => ({ channel: 'payments', en: ['Rider paid by transfer ⏳', `${pkr(p.amount)} via ${p.method} is being verified by SkarduRide. Don't collect cash for this ride.`], ur: ['Rider ne transfer se pay kiya ⏳', `${pkr(p.amount)} (${p.method}) SkarduRide check kar raha hai. Is ride ka cash na lein.`] }),
   paymentRejected: (p) => ({ channel: 'payments', en: ['Payment not approved', `Your payment of ${pkr(p.amount)} was rejected: ${p.reason}`], ur: ['Payment approve nahi hui', `Aap ki ${pkr(p.amount)} ki payment reject hui: ${p.reason}`] }),
   riderPaidOnline: (p) => ({ channel: 'payments', en: ['Rider paid online 💳', `${pkr(p.amount)} via ${p.method}. Don't collect cash for this ride.`], ur: ['Rider ne online pay kar diya 💳', `${pkr(p.amount)} (${p.method}). Is ride ka cash na lein.`] }),
   commissionApproved: (p) => ({ channel: 'payments', en: ['Commission payment approved ✅', `${pkr(p.amount)} received. ${p.owed > 0 ? `Still owed: ${pkr(p.owed)}.` : 'Nothing due now.'}`], ur: ['Commission payment approve ✅', `${pkr(p.amount)} mil gaye. ${p.owed > 0 ? `Baqi: ${pkr(p.owed)}.` : 'Ab kuch baqi nahi.'}`] }),
@@ -41,7 +43,7 @@ const T = {
 };
 // Alerts that are useless once old (a ride request is taken or expires within minutes): Expo/FCM drop them after ttl seconds.
 const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600 };
-const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer' };
+const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer', manual: 'online transfer' };
 
 /** Build Expo messages for these token rows; text in each phone's language. */
 function buildMessages(rows, kind, params = {}, data = {}) {

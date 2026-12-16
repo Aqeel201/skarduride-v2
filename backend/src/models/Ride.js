@@ -25,7 +25,8 @@ const RideSchema = new Schema({
   // easypaisa / jazzcash / safepay = rider pays SkarduRide online: commission is kept automatically and the
   // captain's share (fare - commission) becomes a payout SkarduRide owes the captain.
   payment: {
-    method: { type: String, enum: ['cash', 'easypaisa', 'jazzcash', 'safepay'], default: 'cash' },
+    method: { type: String, enum: ['cash', 'easypaisa', 'jazzcash', 'safepay', 'manual'], default: 'cash' },
+    channel: { type: String, enum: ['bank', 'easypaisa', 'jazzcash'] }, // manual transfer: which SkarduRide account
     status: { type: String, enum: ['unpaid', 'pending', 'paid', 'failed'], default: 'unpaid' },
     collectedBy: { type: String, enum: ['captain', 'skarduride'] },
     amount: Number,

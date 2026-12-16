@@ -474,7 +474,10 @@
 
   // ---------- rider fare payments (Easypaisa TIDs to review) ----------
   let fares = [];
-  const FARE_METHOD = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'Card (Safepay)' };
+  const FARE_METHOD = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'Card (Safepay)', manual: 'Online transfer' };
+  const CHANNEL = { bank: 'Bank / Raast', easypaisa: 'Easypaisa', jazzcash: 'JazzCash' };
+  const fareMethod = p => p.method === 'manual' ? `${FARE_METHOD.manual} · ${CHANNEL[p.channel] || p.channel || ''}` : (FARE_METHOD[p.method] || p.method);
+  const payToLine = t => !t ? '' : [t.bankName, t.title, t.iban, t.raast ? 'Raast ' + t.raast : '', t.number].filter(Boolean).map(esc).join(' · ');
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -557,23 +560,58 @@
   function setFareCount(n) { const el = $('fareCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
   function renderFares(r, cfg) {
     fares = r.payments; setFareCount(r.counts.pending);
-    $('gatewayInfo').innerHTML = `<span>Easypaisa (TID): <b>${cfg.easypaisa.enabled ? 'ON' : 'OFF'}</b></span> · <span>JazzCash: <b>${cfg.jazzcash.enabled ? 'ON (' + esc(cfg.jazzcash.env) + ')' : 'OFF'}</b></span> · <span>Card (Safepay): <b>${cfg.safepay.enabled ? 'ON (' + esc(cfg.safepay.env) + ')' : 'OFF'}</b></span> · <span><b>${r.counts.pending}</b> to review</span>`;
+    $('gatewayInfo').innerHTML = `<span>Online transfer: <b>${cfg.manual && cfg.manual.enabled ? 'ON' : 'OFF'}</b></span> · <span>Easypaisa (TID): <b>${cfg.easypaisa.enabled ? 'ON' : 'OFF'}</b></span> · <span>JazzCash: <b>${cfg.jazzcash.enabled ? 'ON (' + esc(cfg.jazzcash.env) + ')' : 'OFF'}</b></span> · <span>Card (Safepay): <b>${cfg.safepay.enabled ? 'ON (' + esc(cfg.safepay.env) + ')' : 'OFF'}</b></span> · <span><b>${r.counts.pending}</b> to review</span>`;
     $('fares').innerHTML = fares.length ? `
       <tr><th>Submitted</th><th>Rider</th><th>Ride</th><th class="num">Amount</th><th>Method</th><th>TID / ref</th><th>Status</th><th></th></tr>
       ${fares.map(p => `<tr>
         <td>${when(p.createdAt)}</td><td>${esc(p.passenger?.name)}<br><small>${esc(p.passenger?.phone)}</small></td>
         <td class="wrap">${esc(p.ride?.pickup)} → ${esc(p.ride?.drop)}<br><small>${esc(p.ride?.status || '')}</small></td>
-        <td class="num"><b>${pkr(p.amount)}</b></td><td>${esc(FARE_METHOD[p.method] || p.method)}${p.mode ? ` <small>(${esc(p.mode)})</small>` : ''}${p.env === 'sandbox' ? ' <small>(sandbox)</small>' : ''}</td>
-        <td><b>${esc(p.tid || p.txnRef || '—')}</b>${p.responseCode ? `<br><small>code ${esc(p.responseCode)}</small>` : ''}</td>
+        <td class="num"><b>${pkr(p.amount)}</b></td><td class="wrap">${esc(fareMethod(p))}${p.mode ? ` <small>(${esc(p.mode)})</small>` : ''}${p.env === 'sandbox' ? ' <small>(sandbox)</small>' : ''}${p.payTo ? `<br><small>to ${payToLine(p.payTo)}</small>` : ''}</td>
+        <td><b>${esc(p.tid || p.txnRef || '—')}</b>${p.responseCode ? `<br><small>code ${esc(p.responseCode)}</small>` : ''}${p.proofUrl ? `<br><a href="${esc(p.proofUrl)}" target="_blank" rel="noopener"><img src="${esc(p.proofUrl)}" alt="screenshot" style="max-width:72px;max-height:96px;border-radius:6px;margin-top:4px;border:1px solid var(--border)"></a>` : ''}</td>
         <td>${badge(p.status)}${p.reason ? `<br><small class="wrap">${esc(p.reason)}</small>` : ''}${p.reviewedAt ? `<br><small>${when(p.reviewedAt)}${p.reviewedBy && p.reviewedBy !== 'admin' ? ' · ' + esc(p.reviewedBy) : ''}</small>` : ''}</td>
-        <td>${p.status === 'pending' && p.method === 'easypaisa' ? `<button class="mini ok" data-fare-approve="${p.id}">Approve</button><button class="mini danger" data-fare-reject="${p.id}">Reject</button>` : ''}</td>
+        <td>${p.reviewable || (p.status === 'pending' && p.method === 'easypaisa') ? `<button class="mini ok" data-fare-approve="${p.id}">${p.method === 'manual' ? 'Verify' : 'Approve'}</button><button class="mini danger" data-fare-reject="${p.id}">Reject</button>` : ''}</td>
       </tr>`).join('')}` : `<tr><td class="empty">${$('fareStatus').value === 'pending' ? 'No rider payments waiting for review' : 'Nothing here yet'}</td></tr>`;
   }
+  // Receiving accounts for "Pay online (manual transfer)": shown to riders in the app, nothing hardcoded there.
+  async function openManualPay() {
+    openPayModal('<p>Loading…</p>');
+    try {
+      const { settings: s } = await api('/admin/manual-pay/settings');
+      openPayModal(`
+        <h3>Receiving accounts (online transfer)</h3>
+        <p class="muted">Riders see these in the app when they choose <b>Pay online</b>. Leave a number empty to hide that option. Changes show in the app right away.</p>
+        <form id="mpForm" class="form">
+          <label class="full"><span><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''} style="height:auto;width:auto;margin-right:8px">Show "Pay online (transfer)" to riders</span></label>
+          <label>Bank name<input name="bankName" maxlength="40" value="${esc(s.bank.bankName)}" placeholder="e.g. MCB" /></label>
+          <label>Account title<input name="bankTitle" maxlength="60" value="${esc(s.bank.title)}" placeholder="Name on the account" /></label>
+          <label>IBAN<input name="iban" maxlength="34" value="${esc(s.bank.iban)}" placeholder="PK00XXXX0000000000000000" /></label>
+          <label>Raast ID<input name="raast" maxlength="34" value="${esc(s.bank.raast)}" placeholder="03XXXXXXXXX (optional)" /><span class="hint">Mobile number linked to Raast, or empty.</span></label>
+          <label>Easypaisa account name<input name="epTitle" maxlength="60" value="${esc(s.easypaisa.title)}" /></label>
+          <label>Easypaisa number<input name="epNumber" maxlength="13" value="${esc(s.easypaisa.number)}" placeholder="03XXXXXXXXX (empty = hidden)" /></label>
+          <label>JazzCash account name<input name="jcTitle" maxlength="60" value="${esc(s.jazzcash.title)}" /></label>
+          <label>JazzCash number<input name="jcNumber" maxlength="13" value="${esc(s.jazzcash.number)}" placeholder="03XXXXXXXXX (empty = hidden)" /></label>
+          <label class="full">Note for riders (optional)<input name="note" maxlength="200" value="${esc(s.note)}" placeholder="e.g. Payments are checked 9am-11pm" /></label>
+        </form>
+        ${s.envEnabled === false ? '<p class="error small">RIDER_MANUAL_PAY_ENABLED=false is set in the server env, so riders do not see this option.</p>' : ''}
+        <div class="form-actions"><span id="mpErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn" id="mpSave">Save</button></div>`);
+      $('mpSave').onclick = async () => {
+        const f = $('mpForm');
+        const body = { enabled: f.enabled.checked, note: f.note.value,
+          bank: { bankName: f.bankName.value, title: f.bankTitle.value, iban: f.iban.value, raast: f.raast.value },
+          easypaisa: { title: f.epTitle.value, number: f.epNumber.value }, jazzcash: { title: f.jcTitle.value, number: f.jcNumber.value } };
+        try { await api('/admin/manual-pay/settings', { method: 'PUT', body: JSON.stringify(body) }); closePay(); load(); }
+        catch (err) { $('mpErr').textContent = err.message; }
+      };
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
+  }
+  $('manualPayBtn').onclick = openManualPay;
   document.addEventListener('click', async e => {
     const ap = e.target.closest('[data-fare-approve]');
     if (ap) {
       const p = fares.find(x => x.id === ap.dataset.fareApprove);
-      if (!p || !confirm(`Approve ${pkr(p.amount)} from ${p.passenger?.name || 'rider'}?\nTID ${p.tid}\n\nOnly approve after you see this payment in your Easypaisa account.`)) return;
+      if (!p) return;
+      const where = p.method === 'manual' ? `your ${CHANNEL[p.channel] || 'bank / wallet'} account${p.payTo ? ' (' + [p.payTo.iban, p.payTo.raast, p.payTo.number].filter(Boolean).join(' / ') + ')' : ''}` : 'your Easypaisa account';
+      if (!confirm(`${p.method === 'manual' ? 'Verify' : 'Approve'} ${pkr(p.amount)} from ${p.passenger?.name || 'rider'}?\nTID ${p.tid}\n\nOnly approve after you see this payment in ${where}.`)) return;
       try { const r = await api(`/admin/ride-payments/${p.id}/approve`, { method: 'POST' }); load(); if (r.duplicate) alert('Approved, but this ride was already paid another way. Refund this amount to the rider.'); }
       catch (err) { alert(err.message); }
       return;
@@ -582,7 +620,7 @@
     if (rj) {
       const p = fares.find(x => x.id === rj.dataset.fareReject); if (!p) return;
       openPayModal(`<h3>Reject rider payment</h3><p class="muted">${esc(p.passenger?.name)} · ${pkr(p.amount)} · TID <b>${esc(p.tid)}</b></p>
-        <form id="fareRej" class="form"><label class="full">Reason (the rider sees this)<input name="reason" maxlength="300" placeholder="e.g. TID not found in Easypaisa" /></label></form>
+        <form id="fareRej" class="form"><label class="full">Reason (the rider sees this)<input name="reason" maxlength="300" placeholder="e.g. TID not found / amount does not match" /></label></form>
         <div class="form-actions"><span id="fareRejErr" class="error"></span><button class="ghost" data-pay-cancel>Cancel</button><button class="btn danger" id="fareRejSave">Reject</button></div>`);
       $('fareRejSave').onclick = async () => {
         try { await api(`/admin/ride-payments/${p.id}/reject`, { method: 'POST', body: JSON.stringify({ reason: $('fareRej').reason.value }) }); closePay(); load(); }

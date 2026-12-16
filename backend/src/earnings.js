@@ -10,11 +10,11 @@ const CaptainPayout = require('./models/CaptainPayout');
 const commission = require('./commission');
 const rewards = require('./rewards');
 const CaptainBonus = require('./models/CaptainBonus');
-const { isOnlinePaid, allocate, overdueStatus, completedAt, periodRange, pkDayKey, pkMonthKey, lastDays, lastMonths, toCsv } = require('./ledger');
+const { ONLINE_METHODS, isOnlinePaid, allocate, overdueStatus, completedAt, periodRange, pkDayKey, pkMonthKey, lastDays, lastMonths, toCsv } = require('./ledger');
 
 const PERIODS = ['today', 'week', 'month', 'all'];
 const METHOD_LABELS = {
-  online_jazzcash: 'Rider paid online · JazzCash', online_easypaisa: 'Rider paid online · Easypaisa', online_safepay: 'Rider paid online · Card (Safepay)',
+  online_jazzcash: 'Rider paid online · JazzCash', online_easypaisa: 'Rider paid online · Easypaisa', online_safepay: 'Rider paid online · Card (Safepay)', online_manual: 'Rider paid online · Bank / wallet transfer',
   captain_easypaisa: 'Captain paid · Easypaisa', captain_safepay: 'Captain paid · Card (Safepay)', captain_offset: 'Deducted from captain payout',
 };
 // v2.3 P5: discounts = rider welcome discounts SkarduRide absorbed, bonuses = captain challenge bonuses; net = earned - both.
@@ -133,7 +133,7 @@ async function exportCsv(period = 'month', type = 'rides', now = Date.now()) {
 
 // ---------- captain payouts (online-paid rides: SkarduRide owes the captain fare - commission) ----------
 // v2.3 P5: what is due also includes rider discounts on cash rides and challenge bonuses (paid from SkarduRide's share).
-const ONLINE_DUE = { status: 'completed', payout: null, captainShare: { $gt: 0 }, 'payment.status': 'paid', 'payment.method': { $in: ['easypaisa', 'jazzcash', 'safepay'] } };
+const ONLINE_DUE = { status: 'completed', payout: null, captainShare: { $gt: 0 }, 'payment.status': 'paid', 'payment.method': { $in: ONLINE_METHODS } };
 async function dueItems(captainId) {
   const [online, disc, bonuses] = await Promise.all([
     Ride.find({ ...ONLINE_DUE, captain: captainId }).select('_id captainShare fare times').lean(),
