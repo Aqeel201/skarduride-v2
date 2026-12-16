@@ -26,8 +26,8 @@ The script sets `APP_VARIANT`, checks the resolved channel and then runs
 `eas update --channel <app>-production --platform android --input-dir dist-ota` (dist-ota, because `dist/` holds the locally built APKs). The same commands work by hand:
 
 ```bash
-APP_VARIANT=customer npx eas-cli update --channel rider-production   --platform android --input-dir dist-ota --message "..."
-APP_VARIANT=captain  npx eas-cli update --channel captain-production --platform android --input-dir dist-ota --message "..."
+APP_VARIANT=customer npx eas-cli update --channel rider-production   --platform android --input-dir dist-ota --environment production --message "..."
+APP_VARIANT=captain  npx eas-cli update --channel captain-production --platform android --input-dir dist-ota --environment production --message "..."
 ```
 
 Rollback: `npx eas-cli update:republish` an earlier update to the same channel (or `eas update:rollback`), done per app with the right `APP_VARIANT`.

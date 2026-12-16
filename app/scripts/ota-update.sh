@@ -20,4 +20,4 @@ GOT=$(npx expo config --type public --json | node -e "let s='';process.stdin.on(
 echo "config: $GOT"
 case "$GOT" in "$CHANNEL "*) ;; *) echo "channel mismatch, refusing"; exit 1 ;; esac
 # Export into dist-ota/ (dist/ holds the locally built APKs and must not be wiped by expo export).
-npx --yes eas-cli@latest update --channel "$CHANNEL" --platform android --message "$MSG" --input-dir dist-ota --non-interactive
+npx --yes eas-cli@latest update --channel "$CHANNEL" --platform android --message "$MSG" --input-dir dist-ota --environment production --non-interactive
