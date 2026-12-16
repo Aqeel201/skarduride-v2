@@ -6,9 +6,22 @@ type Native = {
   isAppInstalled(pkg: string): boolean;
   launchApp(pkg: string): Promise<boolean>;
   copyText(text: string): Promise<boolean>;
+  setCallAudio?(active: boolean, speaker: boolean): Promise<boolean>;
+  startRingtone?(): Promise<boolean>;
+  stopRingtone?(): Promise<boolean>;
+  startRingback?(): Promise<boolean>;
+  stopRingback?(): Promise<boolean>;
 };
 const native = requireOptionalNativeModule<Native>('SkardurideUtils');
 
 export const isAppInstalled = (pkg: string) => { try { return native ? native.isAppInstalled(pkg) : false; } catch { return false; } };
 export const launchApp = async (pkg: string) => { try { return native ? await native.launchApp(pkg) : false; } catch { return false; } };
 export const copyText = async (text: string) => { try { return native ? await native.copyText(text) : false; } catch { return false; } };
+
+// v2.3 P4 in-app call audio. Missing module (web, Expo Go, an older native build) = silent no-op.
+const safe = async (f?: () => Promise<boolean>) => { try { return f ? await f() : false; } catch { return false; } };
+export const setCallAudio = (active: boolean, speaker: boolean) => safe(native?.setCallAudio && (() => native!.setCallAudio!(active, speaker)));
+export const startRingtone = () => safe(native?.startRingtone && (() => native!.startRingtone!()));
+export const stopRingtone = () => safe(native?.stopRingtone && (() => native!.stopRingtone!()));
+export const startRingback = () => safe(native?.startRingback && (() => native!.startRingback!()));
+export const stopRingback = () => safe(native?.stopRingback && (() => native!.stopRingback!()));

@@ -57,9 +57,20 @@ module.exports = async function phase3({ call, ok, P, C, pickup, drop }) {
   ok(kinds(i, tP).join() === 'rideArriving', 'rider gets "captain arrived"');
   i = mark();
   await call('POST', `/captain/rides/${ride.id}/status`, { status: 'ontrip' }, C.token);
-  ok(since(i, tP).length === 0, 'no alert for trip start (rider is in the car)');
+  ok(kinds(i, tP).join() === 'rideStarted' && since(i, tP)[0].body.includes(drop.name), 'rider gets "trip started" (v2.3)');
+  i = mark();
   await call('POST', `/captain/rides/${ride.id}/status`, { status: 'completed' }, C.token);
   ok(kinds(i, tP).join() === 'rideCompleted', 'rider gets "trip completed"');
+
+  // rider cancels after a captain accepted -> captain told (v2.3)
+  const rideX = (await call('POST', '/rides', { pickup, drop, vehicleType: 'car' }, P.token)).ride;
+  await call('POST', `/captain/rides/${rideX.id}/accept`, null, C.token);
+  i = mark();
+  await call('POST', `/rides/${rideX.id}/cancel`, { reason: 'changed plans' }, P.token);
+  ok(rideX.status === 'searching' && kinds(i, tC).join() === 'rideCancelledByRider' && since(i, tC)[0].body.includes(pickup.name), 'captain gets "ride cancelled by rider"');
+  ok(since(i, tP).length === 0, 'rider gets no alert for own cancel');
+  const reqTtl = mock.seen.find(m => m.data && m.data.kind === 'rideRequest');
+  ok(reqTtl && reqTtl.ttl === 120, 'ride request push carries ttl 120 s');
 
   // captain leaves a ride -> rider told we are finding another
   const ride2 = (await call('POST', '/rides', { pickup, drop, vehicleType: 'car', paymentMethod: 'easypaisa' }, P.token)).ride;
@@ -67,6 +78,7 @@ module.exports = async function phase3({ call, ok, P, C, pickup, drop }) {
   i = mark();
   await call('POST', `/rides/${ride2.id}/cancel`, {}, C.token);
   ok(kinds(i, tP).join() === 'rideRequeued', 'rider told when captain leaves the ride');
+  ok(!kinds(i, tC).includes('rideRequest'), 'captain who left is not re-alerted for the same ride');
   await call('POST', `/captain/rides/${ride2.id}/accept`, null, C.token);
 
   // ---- rider payment rejected / approved ----
@@ -166,3 +178,4 @@ module.exports = async function phase3({ call, ok, P, C, pickup, drop }) {
   ok(!leak, 'push payloads carry no codes or secrets');
   mock.srv.close();
 };
+module.exports.startExpoMock = startExpoMock;

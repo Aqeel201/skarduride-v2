@@ -22,6 +22,17 @@ const paymentRoutes = require('./routes/payments');
 const adminMoneyRoutes = require('./routes/admin');
 const pushRoutes = require('./routes/push');
 const push = require('./push');
+const media = require('./media');
+const mediaRoutes = require('./routes/media');
+const PushToken = require('./models/PushToken');
+const tracking = require('./tracking');
+const chatRoutes = require('./routes/chat');
+const rewards = require('./rewards');
+const CaptainBonus = require('./models/CaptainBonus');
+const rewardRoutes = require('./routes/rewards');
+const { peek } = require('./auth');
+// v2.3 P5: apps that show rewards (strikethrough fare, progress) send X-SR-Features: ...,rewards
+const wantsRewards = req => /(^|,)\s*rewards\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://skarduride-v2.vercel.app').replace(/\/$/, '');
 
 // Google Sign-In: the app sends a Google ID token whose audience is our Web OAuth client ID.
@@ -41,14 +52,16 @@ const app = express();
 app.disable('x-powered-by');
 app.use(cors());
 // KYC photo uploads are compressed in the app (~1000px JPEG); each request stays far below Vercel's 4.5 MB body limit.
-const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' });
+// v2.3 media uploads: one request carries at most 2.5 MB of file (≈3.4 MB base64); bigger files are chunked (src/media.js).
+const jsonSmall = express.json({ limit: '100kb' }), jsonUpload = express.json({ limit: '3mb' }), jsonMedia = express.json({ limit: '3600kb' });
+const isMediaUpload = p => p === '/api/media' || p.startsWith('/api/media/uploads') || p === '/api/me/avatar' || p === '/api/me/vehicle-photo';
 const rawWebhook = express.text({ type: '*/*', limit: '100kb' });
 // JazzCash posts its result as an HTML form (application/x-www-form-urlencoded).
 const formSmall = express.urlencoded({ extended: false, limit: '50kb' });
 app.use((req, res, next) => {
   if (req.path === '/api/pay/safepay/webhook') return rawWebhook(req, res, next);
   if (req.path.startsWith('/api/pay/jazzcash/')) return formSmall(req, res, err => (err ? next(err) : jsonSmall(req, res, next)));
-  return (req.path === '/api/kyc/image' ? jsonUpload : jsonSmall)(req, res, next);
+  return (req.path === '/api/kyc/image' ? jsonUpload : isMediaUpload(req.path) ? jsonMedia : jsonSmall)(req, res, next);
 });
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -81,28 +94,49 @@ const validPlace = p => p && typeof p.lat === 'number' && typeof p.lng === 'numb
 const cleanPlace = p => ({ name: String(p.name || 'Pinned location').slice(0, 120), lat: +p.lat, lng: +p.lng });
 
 const kycStatus = u => (u && u.kyc && u.kyc.status) || 'not_submitted';
+// v2.3: photo URLs are signed (see src/media.js); fields are new, so v2.1.5 / v2.2 apps simply ignore them.
+const avatarUrl = u => (u && u.photo && u.photo.avatar ? media.signedPath(u.photo.avatar) : undefined);
+const vehiclePhotoUrl = u => (u && u.isCaptain && u.photo && u.photo.vehicle ? media.signedPath(u.photo.vehicle) : undefined);
+const rating1 = u => Math.round(((u && u.rating) || 5) * 10) / 10;
 function publicUser(u) {
   if (!u) return null;
+  const ec = u.emergencyContact || {};
   return {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
-    online: u.online, rating: Math.round((u.rating || 5) * 10) / 10, ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
+    online: u.online, rating: rating1(u), ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
     kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
+    avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
+    emergencyContact: ec.phone ? { name: ec.name || '', phone: ec.phone } : undefined,
   };
 }
-function captainCard(u) {
+const LIVE_STATES = ['accepted', 'arriving', 'ontrip'];
+// v2.3 P3: the captain's position is shared with the rider only while the ride is live (it used to be in every
+// history row too). heading / locationAt are new fields; older apps only read `location` on the live ride.
+function captainCard(u, live = true) {
   if (!u) return null;
-  return { id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: Math.round((u.rating || 5) * 10) / 10, location: u.location };
+  return {
+    id: u._id, name: u.name, phone: u.phone, vehicle: u.vehicle, rating: rating1(u), ratingCount: u.ratingCount || 0,
+    location: live ? u.location : undefined,
+    heading: live && u.live && u.live.heading != null ? u.live.heading : undefined,
+    locationAt: live && u.live && u.live.at ? u.live.at : undefined,
+    avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
+  };
 }
 async function rideView(r) {
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
   return {
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
-    distanceKm: r.distanceKm, durationMin: r.durationMin, fare: r.fare, rating: r.rating,
+    // v2.3 P5: `fare` is what the RIDER pays (so every app, old or new, collects / charges the right amount);
+    // fareFull is the full fare the captain earns, discount what SkarduRide pays from its share.
+    distanceKm: r.distanceKm, durationMin: r.durationMin, fare: rewards.riderPays(r), rating: r.rating,
+    fareFull: r.fare, discount: r.discount > 0 ? r.discount : undefined, reward: r.discount > 0 && r.reward && r.reward.kind ? { kind: r.reward.kind, n: r.reward.n, of: r.reward.of } : undefined,
     cancelledBy: r.cancelledBy, createdAt: r.createdAt, times: r.times,
     payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
-    captain: captainCard(r.captain),
-    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: Math.round((r.passenger.rating || 5) * 10) / 10 } : null,
+    captain: captainCard(r.captain, LIVE_STATES.includes(r.status)),
+    tracking: LIVE_STATES.includes(r.status) ? tracking.tracking(r, r.captain) : undefined, // v2.3 P3: live distance / ETA to pickup or drop
+    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
+    chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
   };
 }
 
@@ -193,7 +227,21 @@ app.post('/api/auth/google', limit(20, 10 * 60 * 1000), wrap(async (req, res) =>
 app.get('/api/me', requireUser, wrap(async (req, res) => res.json({ user: publicUser(req.user) })));
 app.patch('/api/me', requireUser, wrap(async (req, res) => {
   const u = req.user;
-  if (req.body.name) u.name = String(req.body.name).trim().slice(0, 60);
+  if (req.body.name !== undefined) {
+    const name = String(req.body.name || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2) return res.status(400).json({ error: 'Please enter your name' });
+    u.name = name.slice(0, 60);
+  }
+  if (req.body.emergencyContact !== undefined) { // v2.3: { name, phone } or null to remove
+    const ec = req.body.emergencyContact || {};
+    if (!ec.phone) u.emergencyContact = { name: '', phone: '' };
+    else {
+      const phone = normPhone(ec.phone);
+      if (!phone) return res.status(400).json({ error: 'Enter a valid mobile number for your emergency contact' });
+      if (phone === u.phone) return res.status(400).json({ error: 'Emergency contact must be someone else\'s number' });
+      u.emergencyContact = { name: String(ec.name || '').trim().slice(0, 40), phone };
+    }
+  }
   if (req.body.vehicle && !kycLocked(u)) { // vehicle is part of driver verification; locked while pending/approved
     const v = req.body.vehicle;
     if (v.type && RATES[v.type]) u.vehicle.type = v.type;
@@ -201,6 +249,36 @@ app.patch('/api/me', requireUser, wrap(async (req, res) => {
   }
   await u.save();
   res.json({ user: publicUser(u) });
+}));
+// v2.3 profile summary: completed rides on each side, km, member since.
+app.get('/api/me/stats', requireUser, wrap(async (req, res) => {
+  const u = req.user;
+  const agg = side => Ride.aggregate([{ $match: { [side]: u._id, status: 'completed' } }, { $group: { _id: null, n: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
+  const [p, c] = await Promise.all([agg('passenger'), u.isCaptain ? agg('captain') : []]);
+  res.json({
+    ridesTaken: (p[0] && p[0].n) || 0, kmRidden: Math.round(((p[0] && p[0].km) || 0) * 10) / 10,
+    tripsDriven: (c[0] && c[0].n) || 0, kmDriven: Math.round(((c[0] && c[0].km) || 0) * 10) / 10,
+    rating: rating1(u), ratingCount: u.ratingCount || 0, memberSince: u.createdAt,
+  });
+}));
+// v2.3 account deletion (Google Play requires it). Rides stay for the captain's / rider's records and money
+// ledgers, but the account is anonymised: name, phone, email, photos, emergency contact, KYC photos, push tokens.
+app.post('/api/me/delete', requireUser, limit(5, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = req.user;
+  if (req.body.confirm !== 'DELETE') return res.status(400).json({ error: 'Please confirm account deletion' });
+  const active = await Ride.exists({ $or: [{ passenger: u._id }, { captain: u._id }], status: { $in: ACTIVE } });
+  if (active) return res.status(409).json({ error: 'Finish or cancel your current ride before deleting your account' });
+  if (u.isCaptain) {
+    const s = await commission.summary(u._id);
+    if (s.commission.owed > 0) return res.status(409).json({ error: 'Please pay your pending commission before deleting your account', owed: s.commission.owed });
+  }
+  await media.removeOwned(u._id);
+  await Promise.all([KycImage.deleteMany({ user: u._id }), PushToken.deleteMany({ user: u._id })]);
+  u.name = 'Deleted user'; u.phone = `deleted-${u._id}`; u.email = undefined; u.googleId = undefined;
+  u.photo = {}; u.emergencyContact = { name: '', phone: '' }; u.online = false; u.blocked = true; u.deletedAt = new Date();
+  if (u.kyc) { u.kyc.cnic = ''; u.kyc.fullName = ''; }
+  await u.save();
+  res.json({ ok: true });
 }));
 app.post('/api/me/captain', requireUser, wrap(async (req, res) => {
   const v = req.body.vehicle || {};
@@ -276,7 +354,22 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   const { pickup, drop } = req.body;
   if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
   const r = await routeInfo(pickup, drop);
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options: estimates(r.km, r.min) });
+  const options = estimates(r.km, r.min);
+  // v2.3 P5: a signed-in rider on a rewards-aware app sees the welcome discount on every option (strikethrough fare).
+  let reward;
+  const tok = wantsRewards(req) ? peek(req) : null;
+  if (tok && tok.uid && !tok.admin) {
+    const u = await User.findById(tok.uid).select('phone blocked').lean().catch(() => null);
+    if (u && !u.blocked) {
+      const cfg = await rewards.getConfig();
+      const st = await rewards.riderStatus(u, cfg);
+      if (st.active) {
+        reward = { kind: 'welcome', amount: st.amount, n: st.used + 1, of: st.total, left: st.left };
+        options.forEach(o => { const d = rewards.welcomeDiscount(o.fare, cfg, st.used); if (d > 0) { o.discount = d; o.payable = o.fare - d; } });
+      }
+    }
+  }
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward });
 }));
 
 // ---------- passenger rides ----------
@@ -295,19 +388,36 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
     distanceKm: r.km, durationMin: r.min, fare: fareFor(vehicleType, r.km, r.min),
     payment: { method: paymentMethod, status: 'unpaid' },
   });
+  if (wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer
   await push.safe(() => alertCaptains(ride));
   res.status(201).json({ ride: await rideView(ride) });
 }));
 // Push "New ride request" to approved captains who are online nearby with the right vehicle.
-async function alertCaptains(ride) {
+async function alertCaptains(ride, exclude = []) {
   const caps = await User.find({ isCaptain: true, online: true, blocked: { $ne: true }, 'kyc.status': 'approved', 'vehicle.type': ride.vehicleType,
-    lastSeen: { $gte: new Date(Date.now() - 30 * 60e3) }, _id: { $ne: ride.passenger } }).select('location').limit(200).lean();
-  const near = caps.filter(c => !c.location || c.location.lat == null || haversineKm(c.location, ride.pickup) <= SEARCH_RADIUS_KM).map(c => c._id);
+    lastSeen: { $gte: new Date(Date.now() - push.PUSH_ONLINE_WINDOW_MS) }, _id: { $ne: ride.passenger } }).select('location lastSeen').limit(200).lean();
+  const near = push.pickCaptains(caps, ride, { radiusKm: SEARCH_RADIUS_KM, distKm: haversineKm, exclude });
   return push.toUsers(near, 'captain', 'rideRequest', { fare: ride.fare, pickup: ride.pickup.name, drop: ride.drop.name }, { rideId: String(ride._id) });
 }
+// v2.3 P3: approximate online captains for the rider's home map. Anonymous (no id / name / plate), snapped to a
+// ~150 m grid, max 10, only captains seen in the last 2 min and not on a ride. Cached 10 s per user.
+app.get('/api/captains/nearby', requireUser, wrap(async (req, res) => {
+  const at = tracking.cleanFix(req.query);
+  if (!at) return res.status(400).json({ error: 'lat and lng required' });
+  const type = ['bike', 'car', 'mini'].includes(req.query.type) ? req.query.type : undefined;
+  const since = new Date(Date.now() - tracking.NEARBY.freshMs);
+  const caps = await User.find({ isCaptain: true, online: true, blocked: { $ne: true }, deletedAt: null, 'kyc.status': 'approved',
+    lastSeen: { $gte: since }, _id: { $ne: req.user._id }, 'location.lat': { $ne: null } }).select('location live vehicle lastSeen').limit(300).lean();
+  const busy = new Set((await Ride.distinct('captain', { status: { $in: LIVE_STATES }, captain: { $in: caps.map(c => c._id) } })).map(String));
+  const out = tracking.nearbyCars(caps.filter(c => !busy.has(String(c._id))), at, { type });
+  res.set('Cache-Control', 'private, max-age=10');
+  res.json(out);
+}));
 const vehicleLine = v => (v ? [v.color, v.model].filter(Boolean).join(' ') + (v.plate ? ` · ${v.plate}` : '') : '');
 app.get('/api/rides/active', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: -1 });
+  await chatRoutes.stampFeatures(req);
+  if (ride && ride.captain) { await chatRoutes.settleStaleCall(ride); await chatRoutes.markDelivered(ride, 'rider'); } // v2.3 P4
   if (ride && ride.status === 'searching' && Date.now() - ride.createdAt.getTime() > 15 * 60 * 1000) {
     ride.status = 'cancelled'; ride.cancelledBy = 'system'; ride.cancelReason = 'No captain found'; ride.times.cancelled = new Date(); await ride.save();
     return res.json({ ride: await rideView(ride), expired: true });
@@ -330,13 +440,20 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   const isP = String(ride.passenger) === String(req.user._id), isC = ride.captain && String(ride.captain) === String(req.user._id);
   if (!isP && !isC) return res.status(403).json({ error: 'Not your ride' });
   if (!['searching', 'accepted', 'arriving'].includes(ride.status)) return res.status(400).json({ error: 'The trip has already started and can no longer be cancelled' });
+  const prevCaptain = ride.captain;
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
+    ride.set('chat', { count: 0, unread: { rider: 0, captain: 0 }, reports: ride.chat && ride.chat.reports ? ride.chat.reports : 0 }); ride.liveCall = undefined; // v2.3 P4: next captain starts a fresh chat
   } else {
     ride.status = 'cancelled'; ride.cancelledBy = 'passenger'; ride.cancelReason = String(req.body.reason || '').slice(0, 100); ride.times.cancelled = new Date();
   }
   await ride.save();
-  if (isC) await push.notify(ride.passenger, 'customer', 'rideRequeued', {}, { rideId: String(ride._id) });
+  if (isC) {
+    await push.notify(ride.passenger, 'customer', 'rideRequeued', {}, { rideId: String(ride._id) });
+    await push.safe(() => alertCaptains(ride, [req.user._id])); // the ride is open again: tell other nearby captains
+  } else if (prevCaptain) {
+    await push.notify(prevCaptain, 'captain', 'rideCancelledByRider', { pickup: ride.pickup.name }, { rideId: String(ride._id) });
+  }
   res.json({ ride: await rideView(ride) });
 }));
 app.post('/api/rides/:id/rate', requireUser, wrap(async (req, res) => {
@@ -394,15 +511,24 @@ app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) =>
   u.lastSeen = new Date(); await u.save();
   res.json({ user: publicUser(u) });
 }));
+// Body: { location: { lat, lng, heading?, speed?, accuracy? } } (v2.1.5 / v2.2 apps send only lat / lng).
 app.post('/api/captain/location', requireUser, requireCaptain, wrap(async (req, res) => {
   if (!validPlace(req.body.location)) return res.status(400).json({ error: 'bad location' });
-  req.user.location = { lat: req.body.location.lat, lng: req.body.location.lng }; req.user.lastSeen = new Date();
-  await req.user.save(); res.json({ ok: true });
+  const fix = tracking.cleanFix(req.body.location);
+  if (!fix) return res.status(400).json({ error: 'bad location' });
+  const heading = tracking.applyFix(req.user, fix); req.user.lastSeen = new Date();
+  await req.user.save(); res.json({ ok: true, heading });
 }));
+// v2.3 P3: the Captain app piggybacks its GPS fix on this poll (?lat=&lng=&hd=&sp=&acc=), so live tracking costs
+// no extra request: it already runs every 2.5 s on a ride. Without the query nothing changes for older apps.
 app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, res) => {
   const u = req.user;
+  const fix = req.query.lat != null ? tracking.cleanFix(req.query) : null;
+  if (fix) tracking.applyFix(u, fix);
   u.lastSeen = new Date(); await u.save();
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
+  await chatRoutes.stampFeatures(req);
+  if (current) { await chatRoutes.settleStaleCall(current); await chatRoutes.markDelivered(current, 'captain'); } // v2.3 P4
   if (current) return res.json({ current: await rideView(current), requests: [] });
   if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [] });
   const overdue = await overdueOf(u);
@@ -412,8 +538,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const list = rides.map(r => ({
-    id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
-    passenger: r.passenger ? { name: r.passenger.name, rating: Math.round((r.passenger.rating || 5) * 10) / 10 } : null,
+    id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
+    passenger: r.passenger ? { name: r.passenger.name, rating: rating1(r.passenger), ratingCount: r.passenger.ratingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list });
@@ -444,11 +570,22 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   await ride.save();
   const data = { rideId: String(ride._id) };
   if (to === 'arriving') await push.notify(ride.passenger, 'customer', 'rideArriving', { captain: req.user.name, plate: req.user.vehicle && req.user.vehicle.plate }, data);
+  if (to === 'ontrip') await push.notify(ride.passenger, 'customer', 'rideStarted', { drop: ride.drop.name }, data);
+  let celebrate;
   if (to === 'completed') {
-    await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: ride.fare }, data);
+    // v2.3 P5 rewards: count the welcome offer against the rider's phone, credit any challenge tier the captain reached.
+    const rider = ride.discount > 0 ? await User.findById(ride.passenger).select('phone').lean() : null;
+    if (rider) await rewards.consumeWelcome(ride, rider);
+    const cfg = await rewards.getConfig();
+    const newBonuses = await rewards.creditCaptain(req.user._id, ride, cfg).catch(e => { console.warn('bonus credit failed:', e.message); return []; });
+    if (ride.discount > 0 && ride.reward && ride.reward.kind === 'welcome') {
+      await push.notify(ride.passenger, 'customer', 'rewardUsed', { fare: rewards.riderPays(ride), saved: ride.discount, n: ride.reward.n, of: ride.reward.of }, { ...data, reward: 'welcome' });
+    } else await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: rewards.riderPays(ride) }, data);
+    for (const b of newBonuses) await push.notify(req.user._id, 'captain', 'bonusEarned', { amount: b.amount, rides: b.tier, period: b.period }, { bonusId: String(b._id) });
+    if (newBonuses.length) celebrate = { bonuses: newBonuses.map(b => ({ amount: b.amount, tier: b.tier, period: b.period })) };
     await push.safe(async () => overdueNudge(req.user, await overdueOf(req.user)));
   }
-  res.json({ ride: await rideView(ride) });
+  res.json({ ride: await rideView(ride), celebrate });
 }));
 app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, res) => {
   const PK = 5 * 3600e3; // midnight Pakistan time
@@ -460,7 +597,10 @@ app.get('/api/captain/earnings', requireUser, requireCaptain, wrap(async (req, r
     const r = await Ride.aggregate([{ $match: { captain: req.user._id, status: 'completed', ...(since ? { 'times.completed': { $gte: since } } : {}) } },
       { $group: { _id: null, total: { $sum: '$fare' }, comm: { $sum: { $ifNull: ['$commission', 0] } }, trips: { $sum: 1 }, km: { $sum: '$distanceKm' } } }]);
     const x = r[0] || { total: 0, comm: 0, trips: 0, km: 0 };
-    return { gross: x.total, commission: x.comm, net: x.total - x.comm, trips: x.trips, km: Math.round(x.km * 10) / 10 };
+    // v2.3 P5: challenge bonuses are part of what the captain earned (gross stays the full fares, discounts never reduce it)
+    const b = await CaptainBonus.aggregate([{ $match: { captain: req.user._id, ...(since ? { createdAt: { $gte: since } } : {}) } }, { $group: { _id: null, t: { $sum: '$amount' } } }]);
+    const bonus = (b[0] && b[0].t) || 0;
+    return { gross: x.total, commission: x.comm, net: x.total - x.comm + bonus, bonus, trips: x.trips, km: Math.round(x.km * 10) / 10 };
   };
   res.json({ today: await agg(startOfDay), week: await agg(weekAgo), all: await agg(null), commissionRate: ratePct / 100, rating: Math.round((req.user.rating || 5) * 10) / 10 });
 }));
@@ -586,6 +726,15 @@ app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {
   res.json({ users: users.map(u => ({ ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen })) });
 }));
 
+// v2.3: one user's profile for the admin panel (photos, stats, emergency contact).
+app.get('/api/admin/users/:id', requireAdmin, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  const count = q => Ride.countDocuments(q);
+  const [ridesTaken, tripsDriven, cancelled] = await Promise.all([count({ passenger: u._id, status: 'completed' }), count({ captain: u._id, status: 'completed' }), count({ passenger: u._id, status: 'cancelled', cancelledBy: 'passenger' })]);
+  res.json({ user: { ...publicUser(u), blocked: u.blocked, lastSeen: u.lastSeen, deletedAt: u.deletedAt, kycStatus: kycStatus(u), emergencyContact: u.emergencyContact && u.emergencyContact.phone ? u.emergencyContact : undefined }, stats: { ridesTaken, tripsDriven, cancelledByRider: cancelled } });
+}));
+
 // ---------- admin: commission payments ----------
 app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
 app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {
@@ -674,10 +823,14 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
 app.use('/api', paymentRoutes({ requireUser, requireCaptain, wrap, limit, rideView, publicBaseUrl: () => (process.env.PUBLIC_BASE_URL || PUBLIC_BASE_URL).replace(/\/$/, '') }));
 app.use('/api', adminMoneyRoutes({ requireAdmin, wrap }));
 app.use('/api', pushRoutes({ requireUser, requireAdmin, wrap, limit }));
+app.use('/api', mediaRoutes({ requireUser, requireAdmin, wrap, limit, publicUser }));
+app.use('/api', chatRoutes({ requireUser, requireAdmin, wrap, limit, rideView }));
+// v2.3 P5: rewards (rider welcome offer, captain challenge) for the apps + admin config / report.
+app.use('/api', rewardRoutes({ requireUser, requireAdmin, wrap }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {
-  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: req.path === '/api/kyc/image' ? 'Photo is too large' : 'Request is too large' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: req.path === '/api/kyc/image' || /^\/api\/me\/(avatar|vehicle-photo)$/.test(req.path) ? 'Photo is too large' : isMediaUpload(req.path) ? 'File is too large' : 'Request is too large' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request' });
   console.error(err);
   res.status(500).json({ error: err.message && err.message.includes('configured') ? err.message : 'Server error, please try again' });

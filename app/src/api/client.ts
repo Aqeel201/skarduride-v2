@@ -1,6 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
-import type { AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
+import type { Celebrate, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -15,7 +16,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // X-SR-Features: tells the server this app can chat + take in-app calls (v2.3 P4) and shows rewards (v2.3 P5:
+      // welcome discount is only applied for apps that can show the struck-through fare).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -30,6 +33,40 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   }
 }
 
+/**
+ * Generic file upload (v2.3, used by Phase 4 chat): files up to 2.5 MB go in one request,
+ * bigger ones (documents up to 5 MB) in 1.5 MB chunks so no request passes Vercel's 4.5 MB limit.
+ */
+async function uploadMedia(f: { kind: MediaKind; base64: string; contentType: string; filename?: string; rideId?: string }, onProgress?: (done: number) => void): Promise<MediaFile> {
+  const size = base64Bytes(f.base64);
+  if (size <= SINGLE_MAX_BYTES) {
+    const r = await request<{ media: MediaFile }>('POST', '/media', { kind: f.kind, data: f.base64, contentType: f.contentType, filename: f.filename, rideId: f.rideId }, 90000);
+    onProgress?.(1); return r.media;
+  }
+  const start = await request<{ uploadId: string; chunks: number }>('POST', '/media/uploads', { kind: f.kind, size, contentType: f.contentType, filename: f.filename, rideId: f.rideId });
+  const parts = base64Chunks(f.base64);
+  for (let i = 0; i < parts.length; i++) {
+    let tries = 0;
+    for (;;) { // one retry per chunk on a flaky connection
+      try { await request('POST', `/media/uploads/${start.uploadId}/chunks/${i}`, { data: parts[i] }, 90000); break; }
+      catch (e) { if (++tries > 1 || (e instanceof ApiError && e.status >= 400 && e.status < 500)) throw e; }
+    }
+    onProgress?.((i + 1) / (parts.length + 1));
+  }
+  const r = await request<{ media: MediaFile }>('POST', `/media/uploads/${start.uploadId}/complete`, {}, 60000);
+  onProgress?.(1); return r.media;
+}
+
+/** ?lat=&lng=&hd=&sp=&acc= for the captain poll (rounded: ~1 m is plenty, keeps URLs short). */
+export function fixQuery(f?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null): string {
+  if (!f || !Number.isFinite(f.lat) || !Number.isFinite(f.lng)) return '';
+  let q = `?lat=${f.lat.toFixed(6)}&lng=${f.lng.toFixed(6)}`;
+  if (f.heading != null && f.heading >= 0) q += `&hd=${Math.round(f.heading)}`;
+  if (f.speed != null && f.speed >= 0) q += `&sp=${f.speed.toFixed(1)}`;
+  if (f.accuracy != null && f.accuracy >= 0) q += `&acc=${Math.round(f.accuracy)}`;
+  return q;
+}
+
 export const api = {
   requestOtp: (phone: string) =>
     request<{ ok: boolean; phone: string; isNewUser: boolean; demo: boolean; demoCode?: string }>('POST', '/auth/request-otp', { phone }),
@@ -42,7 +79,15 @@ export const api = {
   registerPush: (b: { token: string; app: 'customer' | 'captain'; platform: string; enabled: boolean; lang?: string }) =>
     request<{ ok: boolean; enabled: boolean }>('POST', '/push/register', b),
   unregisterPush: (token: string) => request<{ ok: boolean }>('POST', '/push/unregister', { token }),
-  updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle> }) => request<{ user: User }>('PATCH', '/me', patch),
+  updateMe: (patch: { name?: string; vehicle?: Partial<Vehicle>; emergencyContact?: EmergencyContact | null }) => request<{ user: User }>('PATCH', '/me', patch),
+  // v2.3 profile: photos (base64 JPEG from src/media/photo.ts), stats, account deletion
+  setAvatar: (base64: string) => request<{ user: User }>('PUT', '/me/avatar', { data: base64, contentType: 'image/jpeg' }, 60000),
+  removeAvatar: () => request<{ user: User }>('DELETE', '/me/avatar'),
+  setVehiclePhoto: (base64: string) => request<{ user: User }>('PUT', '/me/vehicle-photo', { data: base64, contentType: 'image/jpeg' }, 60000),
+  removeVehiclePhoto: () => request<{ user: User }>('DELETE', '/me/vehicle-photo'),
+  meStats: () => request<ProfileStats>('GET', '/me/stats'),
+  deleteAccount: () => request<{ ok: boolean }>('POST', '/me/delete', { confirm: 'DELETE' }),
+  uploadMedia,
   becomeCaptain: (vehicle: Vehicle) => request<{ user: User }>('POST', '/me/captain', { vehicle }),
   kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),
   uploadKycImage: (kind: KycKind, base64: string) =>
@@ -72,14 +117,34 @@ export const api = {
 
   setOnline: (online: boolean, location?: LatLng) => request<{ user: User }>('POST', '/captain/status', { online, location }),
   sendLocation: (location: LatLng) => request<{ ok: boolean }>('POST', '/captain/location', { location }),
-  captainRequests: () => request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests'),
+  // v2.3 P3: the GPS fix rides along on the poll (no extra request); older servers ignore the query.
+  captainRequests: (fix?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null) =>
+    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests' + fixQuery(fix)),
+  nearbyCaptains: (p: LatLng, type?: VehicleType) =>
+    request<{ cars: { lat: number; lng: number; heading: number; type: VehicleType }[]; nearestEtaMin: number | null }>('GET', `/captains/nearby?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}${type ? `&type=${type}` : ''}`),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
-    request<{ ride: Ride }>('POST', `/captain/rides/${id}/status`, { status }),
+    request<{ ride: Ride; celebrate?: Celebrate }>('POST', `/captain/rides/${id}/status`, { status }),
+  rewards: () => request<Rewards>('GET', '/rewards'),
   earnings: () => request<Earnings>('GET', '/captain/earnings'),
   commission: () => request<CommissionSummary>('GET', '/captain/commission'),
   payEasypaisa: (tid: string, amount: number) => request<CommissionSummary & { ok: boolean }>('POST', '/captain/commission/easypaisa', { tid, amount }),
   startSafepay: (amount?: number) => request<{ paymentId: string; url: string; returnPrefix: string; env: string }>('POST', '/captain/commission/safepay', { amount }, 30000),
+  // v2.3 P4: in-ride chat
+  chat: (rideId: string, opts: { after?: string; open?: boolean } = {}) =>
+    request<ChatResponse>('GET', `/rides/${rideId}/chat?${opts.after ? `after=${encodeURIComponent(opts.after)}&` : ''}${opts.open ? 'open=1' : ''}`, undefined, 15000),
+  sendChat: (rideId: string, body: { clientId: string; type: 'text' | 'photo' | 'doc' | 'location'; text?: string; mediaId?: string; location?: { lat: number; lng: number; name: string }; quick?: string }) =>
+    request<{ message: ChatMessage; duplicate?: boolean }>('POST', `/rides/${rideId}/chat`, body),
+  chatTyping: (rideId: string, typing = true) => request<{ ok: boolean }>('POST', `/rides/${rideId}/chat/typing`, { typing }, 8000),
+  reportChat: (rideId: string, reason: string, messageId?: string) => request<{ ok: boolean }>('POST', `/rides/${rideId}/chat/report`, { reason, messageId }),
+  // v2.3 P4: in-app voice call signalling (WebRTC offer / answer / ICE through the server)
+  startCall: (rideId: string, offer: { type: string; sdp: string }) =>
+    request<{ call: CallInfo; iceServers: IceServer[] }>('POST', `/rides/${rideId}/calls`, { offer }),
+  getCall: (id: string, iceFrom = 0, servers = false) => request<{ call: CallInfo; iceServers?: IceServer[] }>('GET', `/calls/${id}?ice=${iceFrom}${servers ? '&servers=1' : ''}`, undefined, 10000),
+  answerCall: (id: string, answer: { type: string; sdp: string }) => request<{ call: CallInfo }>('POST', `/calls/${id}/answer`, { answer }),
+  sendIce: (id: string, candidates: object[]) => request<{ ok: boolean }>('POST', `/calls/${id}/ice`, { candidates }, 10000),
+  endCall: (id: string, reason?: 'failed' | 'busy') => request<{ call: CallInfo }>('POST', `/calls/${id}/end`, { reason }, 10000),
+  iceServers: () => request<{ iceServers: IceServer[] }>('GET', '/calls/ice-servers'),
   checkSafepay: (id: string, cancelled?: boolean) =>
     request<CommissionSummary & { payment: CommissionPayment }>('POST', `/captain/commission/safepay/${id}/check`, { cancelled }, 30000),
 };

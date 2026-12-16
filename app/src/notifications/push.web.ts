@@ -7,3 +7,4 @@ export async function registerForPush(): Promise<PushStatus> { return pref ? 'un
 export async function setNotificationsEnabled(on: boolean): Promise<PushStatus> { pref = on; return on ? 'unavailable' : 'off'; }
 export async function unregisterPush() {}
 export function onNotificationTap(_fn: (data: Record<string, unknown>) => void) { return () => {}; }
+export function onNotificationReceived(_fn: (data: Record<string, unknown>) => void) { return () => {}; }

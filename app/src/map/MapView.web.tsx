@@ -7,7 +7,7 @@ import { useT } from '../i18n/LanguageContext';
 import { mapHtml } from './mapHtml';
 
 // Web build (used for previews/tests): same MapLibre page inside an iframe.
-const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }>(function MapView({ onTap, ...state }, ref) {
+const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; onFollow?: (on: boolean) => void }>(function MapView({ onTap, onFollow, ...state }, ref) {
   const { colors, isDark } = useTheme();
   const styles = useStyles();
   const frame = useRef<HTMLIFrameElement | null>(null);
@@ -19,6 +19,8 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }
   useEffect(() => { setReady(false); return () => URL.revokeObjectURL(src); }, [src]);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
+  const followRef = useRef(onFollow);
+  followRef.current = onFollow;
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -27,6 +29,8 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void }
         const m = JSON.parse(e.data);
         if (m.type === 'ready') setReady(true);
         else if (m.type === 'tap') tapRef.current?.({ lat: m.lat, lng: m.lng });
+        else if (m.type === 'follow') followRef.current?.(!!m.on);
+        else if (m.type === 'link' && /^https:\/\//.test(m.url)) window.open(m.url, '_blank', 'noopener');
       } catch {}
     };
     window.addEventListener('message', onMessage);

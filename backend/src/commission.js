@@ -76,7 +76,7 @@ const paymentView = (p, admin) => ({
   createdAt: p.createdAt, reviewedAt: p.reviewedAt || undefined,
   ...(admin ? { reviewedBy: p.reviewedBy || undefined, owedAtSubmit: p.owedAtSubmit, tracker: p.tracker || undefined, safepayEnv: p.safepayEnv || undefined } : {}),
 });
-const payoutView = p => ({ id: p._id, share: p.share, offset: p.offset || 0, amount: p.amount, method: p.method, tid: p.tid || undefined, note: p.note || undefined, rides: (p.rides || []).length, paidAt: p.paidAt });
+const payoutView = p => ({ id: p._id, share: p.share, offset: p.offset || 0, discounts: p.discounts || 0, bonuses: p.bonuses || 0, amount: p.amount, method: p.method, tid: p.tid || undefined, note: p.note || undefined, rides: (p.rides || []).length, paidAt: p.paidAt });
 const payAt = p => p.reviewedAt || p.createdAt;
 
 // Full picture for one captain. Approved payments cover the oldest cash rides first.
@@ -109,15 +109,21 @@ async function summary(captainId, opts = {}) {
   // For the overdue clock, payments under review also count (the captain already paid, the admin hasn't checked yet).
   const withPending = allocate(cash, [...counted, ...pendingList.map(p => ({ amount: p.amount, method: p.method, at: p.createdAt }))]).rows;
   const oldest = cash.find(r => withPending.get(String(r._id)).due > 0);
-  const shareDue = online.filter(r => !r.payout).reduce((s, r) => s + (r.captainShare || 0), 0);
+  const rideShareDue = online.filter(r => !r.payout).reduce((s, r) => s + (r.captainShare || 0), 0);
+  // v2.3 P5: rider discounts on cash rides + challenge bonuses are also money SkarduRide owes the captain.
+  const rw = await require('./rewards').captainRewardsDue(captainId);
+  const shareDue = rideShareDue + rw.due;
   const overdue = overdueStatus({ payable, shareDue, oldestDueAt: oldest ? completedAt(oldest) : null }, { maxPkr: set.overdueMaxPkr, maxDays: set.overdueMaxDays });
 
   return {
     ratePct: set.ratePct,
-    earnings: { gross, trips: rides.length, net: gross - total - kept, cashTrips: cash.length, onlineTrips: online.length },
+    // gross = FULL fares (rider discounts never reduce what the captain earns); net adds challenge bonuses.
+    earnings: { gross, trips: rides.length, net: gross - total - kept + rw.bonusesTotal, cashTrips: cash.length, onlineTrips: online.length, bonuses: rw.bonusesTotal },
     commission: { total, paid: approved, pending, owed, payable, credit: Math.max(0, approved - total), kept },
-    online: { trips: online.length, kept, shareDue, paidOut: payouts.reduce((s, p) => s + (p.share || 0), 0), payouts: payouts.map(payoutView) },
+    // shareDue (shown as "SkarduRide owes you", also by Captain 1.0) = online-ride shares + rewards owed; rideShareDue = online shares only.
+    online: { trips: online.length, kept, shareDue, rideShareDue, rewardsDue: rw.due, paidOut: payouts.reduce((s, p) => s + (p.share || 0), 0), payouts: payouts.map(payoutView) },
     overdue,
+    rewards: rw,
     unpaidRides: unpaid.slice(0, 50), unpaidCount: unpaid.length,
     payments: payments.filter(p => p.status !== 'initiated').slice(0, 30).map(p => paymentView(p, false)),
     payTo: { easypaisaName: set.easypaisaName, easypaisaNumber: set.easypaisaNumber, androidPackage: 'pk.com.telenor.phoenix' },
@@ -141,10 +147,12 @@ async function overview(User) {
   byPay.forEach(x => { const k = String(x._id.c); pay[k] = pay[k] || { approved: 0, pending: 0 }; pay[k][x._id.s] = x.sum; });
   const users = await User.find({ _id: { $in: byRide.map(r => r._id) } }).select('name phone vehicle').lean();
   const um = Object.fromEntries(users.map(u => [String(u._id), u]));
+  const rwDue = await require('./rewards').rewardsDueByCaptain(); // v2.3 P5: discounts on cash rides + bonuses owed
   const rows = byRide.map(r => {
     const p = pay[String(r._id)] || { approved: 0, pending: 0 };
     const u = um[String(r._id)] || {};
-    return { id: r._id, name: u.name || '(deleted)', phone: u.phone || '', vehicle: u.vehicle, trips: r.trips, gross: r.gross, total: r.total, kept: r.kept, shareDue: r.shareDue, paid: p.approved, pending: p.pending, owed: Math.max(0, r.total - p.approved) };
+    const rw = rwDue.get(String(r._id));
+    return { id: r._id, name: u.name || '(deleted)', phone: u.phone || '', vehicle: u.vehicle, trips: r.trips, gross: r.gross, total: r.total, kept: r.kept, shareDue: r.shareDue + (rw ? rw.due : 0), rewardsDue: rw ? rw.due : 0, paid: p.approved, pending: p.pending, owed: Math.max(0, r.total - p.approved) };
   }).sort((a, b) => b.owed - a.owed);
   return { ratePct: set.ratePct, captains: rows, totals: rows.reduce((t, r) => ({ owed: t.owed + r.owed, paid: t.paid + r.paid, pending: t.pending + r.pending, total: t.total + r.total, kept: t.kept + r.kept, shareDue: t.shareDue + r.shareDue }), { owed: 0, paid: 0, pending: 0, total: 0, kept: 0, shareDue: 0 }) };
 }

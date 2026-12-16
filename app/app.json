@@ -2,7 +2,7 @@
   "expo": {
     "name": "SkarduRide",
     "slug": "skarduride",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "ios": {
@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.skarduride.app",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#0E7C66",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -21,10 +21,13 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "CAMERA"
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "VIBRATE"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize"
@@ -51,9 +54,14 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "SkarduRide needs your photos to upload driver verification documents.",
-          "cameraPermission": "SkarduRide uses the camera to take photos of your driver verification documents.",
-          "microphonePermission": false
+          "photosPermission": "SkarduRide uses your photos for your profile photo, vehicle photo and driver verification documents.",
+          "cameraPermission": "SkarduRide uses the camera for your profile photo, vehicle photo and driver verification documents."
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "SkarduRide uses the microphone for free voice calls between you and your captain or rider during a ride."
         }
       ],
       "./plugins/withReleaseSigning",

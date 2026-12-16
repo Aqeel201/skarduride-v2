@@ -165,3 +165,16 @@ const useStyles = makeStyles((colors, shadow) => ({
   segText: { fontWeight: '700', color: colors.muted, fontSize: 14 },
   segTextActive: { color: colors.primary },
 }));
+
+/** Map "recenter / my location" button (v2.3 P3): a drawn crosshair, so it looks the same on every phone font. */
+export function LocateIcon({ color, size = 20, active }: { color: string; size?: number; active?: boolean }) {
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ position: 'absolute', width: 2, height: size, backgroundColor: color, borderRadius: 1 }} />
+      <View style={{ position: 'absolute', height: 2, width: size, backgroundColor: color, borderRadius: 1 }} />
+      <View style={{ width: size * 0.7, height: size * 0.7, borderRadius: size, borderWidth: 2, borderColor: color, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: size * 0.26, height: size * 0.26, borderRadius: size, backgroundColor: active ? color : 'transparent' }} />
+      </View>
+    </View>
+  );
+}

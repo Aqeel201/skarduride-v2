@@ -110,12 +110,39 @@ t('push: messages use each phone\'s language, channel and high priority', () => 
   assert.deepStrictEqual(m[0].data, { kind: 'rideArriving', rideId: 'r1' });
 });
 t('push: every alert kind has English + Roman Urdu text', () => {
-  const p = { fare: 500, pickup: 'A', drop: 'B', captain: 'C', vehicle: 'White Corolla', plate: 'P', amount: 300, method: 'JazzCash', tid: 'X1', reason: 'wrong TID', owed: 100, daysLeft: 2, offset: 0 };
+  const p = { fare: 500, pickup: 'A', drop: 'B', captain: 'C', vehicle: 'White Corolla', plate: 'P', amount: 300, method: 'JazzCash', tid: 'X1', reason: 'wrong TID', owed: 100, daysLeft: 2, offset: 0, saved: 150, n: 1, of: 3, rides: 10, period: 'week' };
   for (const k of Object.keys(push.TEMPLATES)) { const x = push.TEMPLATES[k](p); assert.ok(x.en[0] && x.en[1] && x.ur[0] && x.ur[1] && x.channel, k); assert.ok(!/undefined|NaN/.test(x.en.join(' ') + x.ur.join(' ')), k); }
 });
 t('push: broadcast text is passed through unchanged on the news channel', () => {
   const [m] = push.buildMessages([{ token: 'T', lang: 'ur' }], 'custom', { title: 'Eid Mubarak', body: 'Hello' });
   assert.strictEqual(m.title, 'Eid Mubarak'); assert.strictEqual(m.body, 'Hello'); assert.strictEqual(m.channelId, 'news');
+});
+
+// ---- v2.3 Phase 1: push audit ----
+t('push v2.3: trip started (rider) and rider cancelled (captain) alerts exist in both languages', () => {
+  const a = push.buildMessages([{ token: 'T', lang: 'en' }, { token: 'U', lang: 'ur' }], 'rideStarted', { drop: 'Satpara Lake' }, { rideId: 'r' });
+  assert.ok(/started/i.test(a[0].title) && a[0].body.includes('Satpara Lake') && /shuru/.test(a[1].title) && a[0].channelId === 'rides');
+  const b = push.buildMessages([{ token: 'T', lang: 'en' }], 'rideCancelledByRider', { pickup: 'Yadgar Chowk' });
+  assert.ok(/cancelled/i.test(b[0].title) && b[0].body.includes('Yadgar Chowk'));
+});
+t('push v2.3: ride request alerts expire after 120 s, others have no ttl', () => {
+  assert.strictEqual(push.buildMessages([{ token: 'T' }], 'rideRequest', { fare: 1, pickup: 'a', drop: 'b' })[0].ttl, 120);
+  assert.strictEqual(push.buildMessages([{ token: 'T' }], 'rideAccepted', { captain: 'c' })[0].ttl, undefined);
+});
+t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen captains; keeps unknown location', () => {
+  const now = Date.parse('2026-12-16T00:00:00Z');
+  const dist = (a, b) => Math.abs(a.lat - b.lat) * 111; // km, enough for a test
+  const ride = { passenger: 'P', pickup: { lat: 35.3, lng: 75.6 } };
+  const caps = [
+    { _id: 'near', location: { lat: 35.31, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'far', location: { lat: 36.0, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'noLoc', lastSeen: new Date(now - 60e3) },
+    { _id: 'bg2h', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 2 * 3600e3) }, // app in background 2 h: still alerted
+    { _id: 'stale', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 9 * 3600e3) },
+    { _id: 'left', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now - 60e3) },
+    { _id: 'P', location: { lat: 35.3, lng: 75.6 }, lastSeen: new Date(now) },
+  ];
+  assert.deepStrictEqual(push.pickCaptains(caps, ride, { radiusKm: 25, distKm: dist, exclude: ['left'], now }), ['near', 'noLoc', 'bg2h']);
 });
 
 (async () => {
@@ -144,6 +171,289 @@ t('push: broadcast text is passed through unchanged on the news channel', () => 
     const r = await push.toUsers(['u1'], 'customer', 'rideCompleted', { fare: 1 });
     assert.strictEqual(r.tokens, 0); delete process.env.PUSH_ENABLED;
   });
+
+  // ---- v2.3 media storage (src/media.js): sniffing, size limits, signed URLs ----
+  {
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-secret';
+    const media = require('../src/media');
+    const jpg = n => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 1)]);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(10)]);
+    const pdf = Buffer.from('%PDF-1.7 hello');
+    t('media: sniffs jpeg / png / webp / pdf, refuses unknown bytes', () => {
+      assert.strictEqual(media.sniff(jpg(10)), 'image/jpeg'); assert.strictEqual(media.sniff(png), 'image/png');
+      assert.strictEqual(media.sniff(webp), 'image/webp'); assert.strictEqual(media.sniff(pdf), 'application/pdf');
+      assert.strictEqual(media.sniff(Buffer.from('<html>')), null);
+      assert.strictEqual(media.sniff(Buffer.from('<html>'), 'image/jpeg'), null); // declared type alone is not trusted
+    });
+    t('media: avatar must be an image <= 1 MB', () => {
+      assert.strictEqual(media.validate('avatar', jpg(100 * 1024)).contentType, 'image/jpeg');
+      assert.strictEqual(media.validate('avatar', jpg(1024 * 1024 + 1)).status, 413);
+      assert.strictEqual(media.validate('avatar', pdf).status, 400);
+      assert.strictEqual(media.validate('avatar', Buffer.alloc(0)).status, 400);
+      assert.strictEqual(media.validate('selfie', jpg(10)).status, 400);
+    });
+    t('media: chat documents allow pdf / docx / text up to 5 MB, not html or exe', () => {
+      assert.strictEqual(media.validate('chatDoc', pdf).contentType, 'application/pdf');
+      const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      assert.strictEqual(media.validate('chatDoc', Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.alloc(10)]), docx).contentType, docx);
+      assert.strictEqual(media.validate('chatDoc', Buffer.from('plain words'), 'text/plain').contentType, 'text/plain');
+      assert.strictEqual(media.validate('chatDoc', Buffer.from('MZ\0\0'), 'text/plain').status, 400);
+      assert.strictEqual(media.validate('chatDoc', Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(5 * 1024 * 1024)])).status, 413);
+      assert.strictEqual(media.validate('chatPhoto', pdf).status, 400);
+    });
+    t('media: signed URL verifies, is stable within a week, rejects tampering and expiry', () => {
+      const id = '65a000000000000000000001', now = 1_800_000_000;
+      const u = new URL('http://x' + media.signedPath(id, now));
+      const e = u.searchParams.get('e'), s = u.searchParams.get('s');
+      assert.ok(media.verifySig(id, e, s, now));
+      assert.strictEqual(media.signedPath(id, now + 3600), media.signedPath(id, now)); // same URL an hour later -> cache hits
+      assert.ok(Number(e) - now >= 7 * 86400 && Number(e) - now <= 14 * 86400);
+      assert.ok(!media.verifySig('65a000000000000000000002', e, s, now));             // other file
+      assert.ok(!media.verifySig(id, String(Number(e) + 1), s, now));                 // changed expiry
+      assert.ok(!media.verifySig(id, e, s, Number(e) + 1));                           // expired
+      assert.ok(!media.verifySig(id, e, '', now));
+    });
+    t('media: one request stays under Vercel 4.5 MB (single 2.5 MB, chunk 1.5 MB as base64 + JSON)', () => {
+      const b64 = n => Math.ceil(n / 3) * 4;
+      assert.ok(b64(media.SINGLE_MAX) + 200 < 3600 * 1024 && 3600 * 1024 < 4.5 * 1000 * 1000);
+      assert.ok(b64(media.CHUNK_SIZE) + 200 < 3600 * 1024);
+      assert.ok(Math.ceil(media.KINDS.chatDoc.max / media.CHUNK_SIZE) === 4);
+    });
+  }
+  // ---- v2.3 Phase 3: live tracking (src/tracking.js) ----
+  {
+    const tr = require('../src/tracking');
+    const Y = { lat: 35.2975, lng: 75.6335 }, A = { lat: 35.3355, lng: 75.5361 };
+    t('tracking: bearing north/east/south/west', () => {
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat + 0.01, lng: Y.lng }) - 0) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat, lng: Y.lng + 0.01 }) - 90) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat - 0.01, lng: Y.lng }) - 180) < 0.5);
+      assert.ok(Math.abs(tr.bearing(Y, { lat: Y.lat, lng: Y.lng - 0.01 }) - 270) < 0.5);
+    });
+    t('tracking: cleanFix accepts POST body and poll query, drops junk extras', () => {
+      assert.deepStrictEqual(tr.cleanFix({ lat: 35.3, lng: 75.6 }), { lat: 35.3, lng: 75.6 });
+      assert.deepStrictEqual(tr.cleanFix({ lat: '35.30001234', lng: '75.6', hd: '370', sp: '8.26', acc: '12.4' }), { lat: 35.300012, lng: 75.6, heading: 10, speed: 8.3, accuracy: 12 });
+      assert.deepStrictEqual(tr.cleanFix({ lat: 35.3, lng: 75.6, heading: -1, speed: -1, accuracy: 'x' }), { lat: 35.3, lng: 75.6 });
+      for (const bad of [null, {}, { lat: 'a', lng: 1 }, { lat: 91, lng: 1 }, { lat: 1, lng: 181 }, { lat: 0, lng: 0 }, { lat: '', lng: '' }]) assert.strictEqual(tr.cleanFix(bad), null);
+    });
+    t('tracking: applyFix derives heading from movement, ignores GPS jitter, keeps last heading when still', () => {
+      const u = { location: { ...Y } };
+      assert.strictEqual(tr.applyFix(u, { lat: Y.lat + 0.001, lng: Y.lng }), 0);           // ~111 m north
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng + 0.00002 }), 0); // 2 m: jitter, keep 0
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng + 0.001 }), 90);
+      assert.strictEqual(tr.applyFix(u, { lat: u.location.lat, lng: u.location.lng, heading: 200 }), 200); // phone heading wins
+      assert.ok(u.live.at instanceof Date && u.location.lng > Y.lng);
+      const fresh = {}; assert.strictEqual(tr.applyFix(fresh, { lat: 35.3, lng: 75.6 }), undefined);
+    });
+    t('tracking: ETA from road distance (min 1 min), 0 when already at pickup', () => {
+      assert.strictEqual(tr.etaMin(0), 1); assert.strictEqual(tr.etaMin(11), 30); assert.strictEqual(tr.etaMin(null), null);
+      const ride = { status: 'accepted', pickup: Y, drop: A };
+      const cap = { location: { lat: Y.lat + 0.01, lng: Y.lng }, live: { heading: 180, at: new Date() } };
+      const x = tr.tracking(ride, cap);
+      assert.strictEqual(x.target, 'pickup'); assert.ok(x.distanceKm > 1.4 && x.distanceKm < 1.6, x.distanceKm); // 1.11 km x 1.35
+      assert.strictEqual(x.etaMin, 4); assert.strictEqual(x.heading, 180); assert.strictEqual(x.stale, false);
+      assert.strictEqual(tr.tracking({ ...ride, status: 'arriving' }, { location: { lat: Y.lat + 0.0005, lng: Y.lng } }).etaMin, 0);
+      const trip = tr.tracking({ ...ride, status: 'ontrip' }, { location: Y, live: { at: new Date(Date.now() - 120000) } });
+      assert.strictEqual(trip.target, 'drop'); assert.strictEqual(trip.stale, true); assert.ok(trip.etaMin > 20);
+      assert.strictEqual(tr.tracking({ ...ride, status: 'completed' }, cap), undefined);
+      assert.strictEqual(tr.tracking(ride, { location: {} }), undefined);
+    });
+    t('tracking: road factor is in line with the OSRM route Yadgar Chowk -> Airport (~12-14 km)', () => {
+      const km = tr.roadKm(Y, A); assert.ok(km > 11 && km < 15, km);
+    });
+    t('tracking: nearby cars are anonymous, snapped to a grid, fresh, in radius, right type, capped, deduped', () => {
+      const now = Date.now(), seen = new Date(now - 5000);
+      const mk = (dLat, extra = {}) => ({ _id: 'x', name: 'Ali', phone: '0300', location: { lat: Y.lat + dLat, lng: Y.lng + 0.00031 }, live: { heading: 100 }, vehicle: { type: 'car', plate: 'GLT-1' }, lastSeen: seen, ...extra });
+      const caps = [mk(0.004), mk(0.002), mk(0.0021), mk(0.01, { vehicle: { type: 'bike' } }), mk(0.02, { lastSeen: new Date(now - 10 * 60000) }), mk(0.2), mk(0.003, { location: null })];
+      const r = tr.nearbyCars(caps, Y, { now });
+      assert.strictEqual(r.cars.length, 3); // stale, far (22 km), no-location dropped; 0.002 & 0.0021 share a cell
+      assert.deepStrictEqual(Object.keys(r.cars[0]).sort(), ['heading', 'lat', 'lng', 'type']);
+      assert.strictEqual(r.cars[0].heading, 90); // rounded to 45 degrees
+      for (const c of r.cars) { const k = c.lat / tr.NEARBY.cell; assert.ok(Math.abs(k - Math.round(k)) < 1e-6); }
+      assert.ok(r.cars[0].lat < r.cars[1].lat); // nearest first
+      assert.strictEqual(tr.nearbyCars(caps, Y, { now, type: 'bike' }).cars.length, 1);
+      assert.strictEqual(tr.nearbyCars(caps, Y, { now, max: 1 }).cars.length, 1);
+      assert.ok(r.nearestEtaMin >= 1);
+      assert.deepStrictEqual(tr.nearbyCars([], Y, { now }), { cars: [], nearestEtaMin: null });
+    });
+  }
+
+  // ---- v2.3 P4: in-ride chat + call rules (src/chat.js) ----
+  {
+    const CH = require('../src/chat');
+    const now = Date.parse('2026-12-16T10:00:00Z');
+    t('chat: rider / captain roles, strangers get none', () => {
+      const ride = { passenger: 'p1', captain: { _id: 'c1' } };
+      assert.strictEqual(CH.roleOf(ride, 'p1'), 'rider'); assert.strictEqual(CH.roleOf(ride, 'c1'), 'captain');
+      assert.strictEqual(CH.roleOf(ride, 'x'), null); assert.strictEqual(CH.roleOf({ passenger: 'p1' }, 'c1'), null);
+      assert.strictEqual(CH.peerOf('rider'), 'captain'); assert.strictEqual(CH.appOf('captain'), 'captain'); assert.strictEqual(CH.appOf('rider'), 'customer');
+    });
+    t('chat: open from accept until 1 h after the trip ends, then read-only; none while searching', () => {
+      assert.strictEqual(CH.chatState({ status: 'searching' }, now).status, 'none');
+      for (const s of ['accepted', 'arriving', 'ontrip']) assert.strictEqual(CH.chatState({ status: s, captain: 'c' }, now).status, 'open');
+      const done = { status: 'completed', captain: 'c', times: { completed: new Date(now - 59 * 60000) } };
+      const st = CH.chatState(done, now);
+      assert.strictEqual(st.status, 'open'); assert.strictEqual(st.closesAt.getTime(), now + 60000);
+      assert.strictEqual(CH.chatState({ ...done, times: { completed: new Date(now - 61 * 60000) } }, now).status, 'readonly');
+      assert.strictEqual(CH.chatState({ status: 'cancelled', captain: 'c', times: { cancelled: new Date(now - 2 * 3600e3) } }, now).status, 'readonly');
+      assert.strictEqual(CH.chatState({ status: 'cancelled', times: { cancelled: new Date(now) } }, now).status, 'none'); // cancelled before accept
+    });
+    t('chat: message validation (text length, empty, location, media id, quick keys, control chars)', () => {
+      assert.strictEqual(CH.validateMessage({ text: '  hi  ' }).msg.text, 'hi');
+      assert.strictEqual(CH.validateMessage({ text: '   ' }).status, 400);
+      assert.strictEqual(CH.validateMessage({ text: 'x'.repeat(1001) }).status, 413);
+      assert.strictEqual(CH.validateMessage({ text: 'x'.repeat(1000) }).msg.text.length, 1000);
+      assert.strictEqual(CH.validateMessage({ text: 'a\n\n\n\n\nb\u0007' }).msg.text, 'a\n\nb');
+      assert.strictEqual(CH.validateMessage({ type: 'video', text: 'x' }).status, 400);
+      assert.strictEqual(CH.validateMessage({ type: 'location', location: { lat: 95, lng: 1 } }).status, 400);
+      assert.strictEqual(CH.validateMessage({ type: 'location', location: { lat: 0, lng: 0 } }).status, 400);
+      const l = CH.validateMessage({ type: 'location', location: { lat: 35.29712345, lng: '75.6333', name: 'Yadgar Chowk' } }).msg.location;
+      assert.deepStrictEqual(l, { lat: 35.297123, lng: 75.6333, name: 'Yadgar Chowk' });
+      assert.strictEqual(CH.validateMessage({ type: 'photo', mediaId: 'nope' }).status, 400);
+      assert.strictEqual(CH.validateMessage({ type: 'doc', mediaId: 'a'.repeat(24) }).msg.mediaId, 'a'.repeat(24));
+      assert.strictEqual(CH.validateMessage({ text: "I'm here", quick: 'here' }).msg.quick, 'here');
+      assert.strictEqual(CH.validateMessage({ text: 'x', quick: 'evil' }).msg.quick, undefined);
+    });
+    t('chat: previews in English + Roman Urdu, call lines + durations', () => {
+      assert.strictEqual(CH.preview({ type: 'photo' }), '📷 Photo'); assert.strictEqual(CH.preview({ type: 'photo' }, 'ur'), '📷 Tasveer');
+      assert.ok(CH.preview({ type: 'location', location: { name: 'Bazaar' } }).endsWith('Bazaar'));
+      assert.strictEqual(CH.preview({ type: 'doc', media: { name: 'receipt.pdf' } }), '📄 receipt.pdf');
+      assert.strictEqual(CH.preview({ type: 'call', call: { status: 'ended', durationS: 125 } }), '📞 Voice call · 2:05');
+      assert.strictEqual(CH.preview({ type: 'call', call: { status: 'missed' } }, 'ur'), '📞 Missed call');
+      assert.strictEqual(CH.fmtDuration(3599), '59:59');
+    });
+    t('chat: push only when the chat is not open and not more than every 10 s; typing expires', () => {
+      assert.ok(CH.shouldPush({}, 'rider', now));
+      assert.ok(!CH.shouldPush({ active: { rider: new Date(now - 3000) } }, 'rider', now));
+      assert.ok(CH.shouldPush({ active: { rider: new Date(now - 20000) } }, 'rider', now));
+      assert.ok(!CH.shouldPush({ pushedAt: { captain: new Date(now - 4000) } }, 'captain', now));
+      assert.ok(CH.isTyping({ typing: { rider: new Date(now - 2000) } }, 'rider', now));
+      assert.ok(!CH.isTyping({ typing: { rider: new Date(now - 9000) } }, 'rider', now));
+      assert.ok(!CH.tooFast(19) && CH.tooFast(20));
+    });
+    t('call: ringing goes stale after 40 s; end status by who hangs up', () => {
+      assert.strictEqual(CH.liveCallState(null), null);
+      assert.strictEqual(CH.liveCallState({ callId: 'x', status: 'ringing', at: new Date(now - 10000) }, now).stale, false);
+      assert.strictEqual(CH.liveCallState({ callId: 'x', status: 'ringing', at: new Date(now - 41000) }, now).stale, true);
+      assert.strictEqual(CH.liveCallState({ callId: 'x', status: 'accepted', at: new Date(now - 600000) }, now).stale, false);
+      assert.strictEqual(CH.liveCallState({ callId: 'x', status: 'ended', at: new Date(now) }, now), null);
+      assert.strictEqual(CH.endStatus({ status: 'ringing' }, 'callee'), 'declined');
+      assert.strictEqual(CH.endStatus({ status: 'ringing' }, 'caller'), 'cancelled');
+      assert.strictEqual(CH.endStatus({ status: 'ringing' }, 'system', 'timeout'), 'missed');
+      assert.strictEqual(CH.endStatus({ status: 'accepted' }, 'caller'), 'ended');
+      assert.strictEqual(CH.endStatus({ status: 'accepted' }, 'callee', 'failed'), 'failed');
+    });
+    t('call: SDP / ICE sanitising; STUN by default, TURN only from env', () => {
+      assert.ok(CH.cleanSdp({ type: 'offer', sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1' }, 'offer'));
+      assert.strictEqual(CH.cleanSdp({ type: 'answer', sdp: 'v=0' }, 'offer'), null);
+      assert.strictEqual(CH.cleanSdp({ type: 'offer', sdp: 'hello' }, 'offer'), null);
+      assert.strictEqual(CH.cleanSdp({ type: 'offer', sdp: 'v=0' + 'x'.repeat(20001) }, 'offer'), null);
+      const ice = CH.cleanIce([{ candidate: 'candidate:1 1 udp 2122260223 10.0.0.2 5000 typ host', sdpMid: '0', sdpMLineIndex: 0 }, { candidate: 5 }, null, { candidate: 'x'.repeat(2000) }]);
+      assert.strictEqual(ice.length, 1); assert.strictEqual(ice[0].sdpMLineIndex, 0);
+      assert.strictEqual(CH.cleanIce('nope').length, 0);
+      const s = CH.iceServers({});
+      assert.strictEqual(s.length, 1); assert.ok(s[0].urls.every(u => u.startsWith('stun:')));
+      const t2 = CH.iceServers({ TURN_URLS: 'turn:turn.example.com:3478, bogus', TURN_USERNAME: 'u', TURN_CREDENTIAL: 'p' });
+      assert.strictEqual(t2.length, 2); assert.deepStrictEqual(t2[1].urls, ['turn:turn.example.com:3478']);
+    });
+    t('push: chat message / incoming call / missed call templates (en + ur, channels, ttl)', () => {
+      const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'chatMessage', { name: 'Ali', en: 'Hello', ur: 'Hello', unread: 3 }, { rideId: 'r1' })[0];
+      assert.strictEqual(m.channelId, 'chat'); assert.strictEqual(m.title, '💬 Ali (3 naye)'); assert.strictEqual(m.data.kind, 'chatMessage');
+      const c = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'incomingCall', { name: 'Ali' }, { callId: 'k' })[0];
+      assert.strictEqual(c.channelId, 'calls'); assert.strictEqual(c.ttl, 40); assert.strictEqual(c.priority, 'high'); assert.ok(c.body.includes('Ali'));
+      const x = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'missedCall', { name: 'Ali' })[0];
+      assert.ok(x.body.includes('call ki thi'));
+    });
+  }
+
+  // ---- v2.3 P5 rewards: pure math (src/rewards.js) ----
+  {
+    const R = require('../src/rewards');
+    const rp = require('../src/ridePayments');
+    const cfg = R.normalize({});
+    t('rewards: defaults Rs 150 x 3, min Rs 50, weekly 10/20/30 -> 200/300/500', () => {
+      assert.strictEqual(cfg.riderAmount, 150); assert.strictEqual(cfg.riderRides, 3); assert.strictEqual(cfg.minRiderPays, 50);
+      assert.deepStrictEqual(cfg.captainTiers, [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }]); assert.strictEqual(cfg.captainPeriod, 'week');
+    });
+    t('rewards: welcome discount = Rs 150 while rides are left, 0 after 3 or when off', () => {
+      assert.strictEqual(R.welcomeDiscount(520, cfg, 0), 150); assert.strictEqual(R.welcomeDiscount(520, cfg, 2), 150);
+      assert.strictEqual(R.welcomeDiscount(520, cfg, 3), 0); assert.strictEqual(R.welcomeDiscount(520, cfg, 9), 0);
+      assert.strictEqual(R.welcomeDiscount(520, { ...cfg, riderEnabled: false }, 0), 0); assert.strictEqual(R.welcomeDiscount(520, { ...cfg, riderAmount: 0 }, 0), 0);
+    });
+    t('rewards: discount never makes the fare go below the minimum the rider pays (never negative)', () => {
+      assert.strictEqual(R.welcomeDiscount(120, cfg, 0), 70);     // bike minimum fare 120 -> rider pays 50
+      assert.strictEqual(R.welcomeDiscount(40, cfg, 0), 0);       // fare below the minimum: no discount, never negative
+      assert.strictEqual(R.welcomeDiscount(200, { ...cfg, minRiderPays: 0 }, 0), 150);
+      assert.strictEqual(R.welcomeDiscount(100, { ...cfg, minRiderPays: 0 }, 0), 100);
+      assert.strictEqual(R.riderPays({ fare: 120, discount: 70 }), 50); assert.strictEqual(R.riderPays({ fare: 300 }), 300);
+    });
+    t('rewards ledger: cash discount is owed to the captain; online discount is not (share already full)', () => {
+      const cash = { fare: 500, discount: 150, status: 'completed', payment: { method: 'cash', status: 'paid' } };
+      const online = { fare: 500, discount: 150, status: 'completed', payment: { method: 'easypaisa', status: 'paid' } };
+      const unpaidOnline = { fare: 500, discount: 150, status: 'completed', payment: { method: 'easypaisa', status: 'unpaid' } };
+      assert.strictEqual(R.discountOwed(cash), 150); assert.strictEqual(R.discountOwed(online), 0); assert.strictEqual(R.discountOwed(unpaidOnline), 150);
+      assert.strictEqual(R.discountOwed({ ...cash, status: 'cancelled' }), 0); assert.strictEqual(R.discountOwed({ fare: 500, status: 'completed', payment: { method: 'cash', status: 'paid' } }), 0);
+    });
+    t('rewards ledger: captain earnings unchanged by a discount (cash: collects 350 + owed 150 - commission 50 = 450)', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', payment: { method: 'cash', status: 'unpaid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.payment.amount, 350); assert.strictEqual(ride.payment.collectedBy, 'captain');
+      const captainNet = ride.payment.amount + R.discountOwed(ride) - ride.commission;
+      assert.strictEqual(captainNet, 500 - 50);
+      const platform = ride.commission - ride.discount; assert.strictEqual(platform, -100); // SkarduRide absorbs it
+    });
+    t('rewards ledger: online-paid discounted ride keeps captain share = full fare - commission', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', payment: { method: 'jazzcash', status: 'paid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.captainShare, 450); assert.strictEqual(R.discountOwed(ride), 0);
+      assert.strictEqual(R.riderPays(ride) - ride.captainShare, -100); // SkarduRide received 350, pays the captain 450
+    });
+    t('rewards ledger: discount paid out as cash, then rider pays online -> share reduced by it, due again (no double pay)', () => {
+      const ride = { fare: 500, discount: 150, commission: 50, status: 'completed', captainShare: null, payout: 'P1', payment: { method: 'easypaisa', status: 'paid' } };
+      rp.settle(ride);
+      assert.strictEqual(ride.captainShare, 300); assert.strictEqual(ride.payout, null); // 150 already paid + 300 = 450
+    });
+    t('rewards: challenge counts only long-enough rides and max N per rider', () => {
+      const mk = (p, km, i) => ({ passenger: p, distanceKm: km, times: { completed: new Date(2026, 11, 14, 8, i) } });
+      const rides = [mk('a', 5, 1), mk('a', 5, 2), mk('a', 5, 3), mk('a', 5, 4), mk('b', 0.4, 5), mk('b', 3, 6), mk('c', 1, 7)];
+      assert.strictEqual(R.qualifyingCount(rides, cfg), 3 + 1 + 1); // a capped at 3, b's 0.4 km ride skipped
+      assert.strictEqual(R.qualifyingCount(rides, { ...cfg, captainMaxPerRider: 50, captainMinKm: 0 }), 7);
+    });
+    t('rewards: challenge progress, next tier, earned, done', () => {
+      const p0 = R.challengeProgress(0, cfg.captainTiers);
+      assert.deepStrictEqual(p0.next, { rides: 10, bonus: 200, left: 10 }); assert.strictEqual(p0.progress, 0); assert.strictEqual(p0.max, 1000);
+      const p7 = R.challengeProgress(7, cfg.captainTiers); assert.strictEqual(p7.progress, 0.7); assert.strictEqual(p7.earned, 0);
+      const p14 = R.challengeProgress(14, cfg.captainTiers); assert.strictEqual(p14.earned, 200); assert.strictEqual(p14.next.rides, 20); assert.strictEqual(p14.progress, 0.4);
+      const p31 = R.challengeProgress(31, cfg.captainTiers); assert.ok(p31.done && p31.next === null && p31.earned === 1000 && p31.progress === 1);
+    });
+    t('rewards: weekly window is Monday 00:00 to next Monday PKT', () => {
+      const pi = R.periodInfo('week', Date.parse('2026-12-16T10:00:00+05:00')); // a Wednesday
+      assert.strictEqual(pi.from.toISOString(), '2026-12-13T19:00:00.000Z'); assert.strictEqual(pi.to.toISOString(), '2026-12-20T19:00:00.000Z');
+      assert.strictEqual(pi.key, 'week:2026-12-14');
+      const m = R.periodInfo('month', Date.parse('2026-12-16T10:00:00+05:00')); assert.strictEqual(m.to.toISOString(), '2026-12-31T19:00:00.000Z');
+      const d = R.periodInfo('day', Date.parse('2026-12-16T01:00:00+05:00')); assert.strictEqual(d.key, 'day:2026-12-16');
+    });
+    t('rewards: admin config validation (ranges, tiers sorted, duplicates refused, partial edits keep the rest)', () => {
+      const n = R.validate({ riderAmount: '200', captainTiers: [{ rides: 20, bonus: 400 }, { rides: 5, bonus: 100 }] }, cfg);
+      assert.strictEqual(n.riderAmount, 200); assert.strictEqual(n.riderRides, 3); assert.deepStrictEqual(n.captainTiers.map(x => x.rides), [5, 20]);
+      assert.throws(() => R.validate({ riderAmount: -5 }, cfg), /between Rs 0/); assert.throws(() => R.validate({ riderAmount: 5000 }, cfg));
+      assert.throws(() => R.validate({ captainTiers: [{ rides: 10, bonus: 1 }, { rides: 10, bonus: 2 }] }, cfg), /same number/);
+      assert.throws(() => R.validate({ captainTiers: [] }, cfg)); assert.throws(() => R.validate({ captainPeriod: 'year' }, cfg));
+      assert.strictEqual(R.validate({ riderEnabled: false }, cfg).riderEnabled, false); assert.strictEqual(R.validate({ captainEnabled: 'true' }, { ...cfg, captainEnabled: false }).captainEnabled, true);
+    });
+    t('rewards: phone hash is keyed, stable and never the number', () => {
+      const a = R.phoneHash('03001234567'), b = R.phoneHash('0300-1234567');
+      assert.strictEqual(a, b); assert.ok(/^[0-9a-f]{64}$/.test(a) && !a.includes('03001234567')); assert.notStrictEqual(a, R.phoneHash('03001234568'));
+    });
+    t('push: reward used / bonus earned templates (en + ur)', () => {
+      const push = require('../src/push');
+      const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'rewardUsed', { fare: 350, saved: 150, n: 1, of: 3 })[0];
+      assert.ok(m.title.includes('Rs 150') && m.body.includes('1/3') && m.body.includes('Rs 350'));
+      const b = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'bonusEarned', { amount: 200, rides: 10, period: 'week' })[0];
+      assert.ok(b.title.includes('Rs 200') && b.body.includes('hafte') && b.channelId === 'payments');
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

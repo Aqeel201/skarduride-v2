@@ -1,6 +1,7 @@
 // Captain commission: what they owe SkarduRide on completed rides (nothing else, no monthly fee),
 // and paying it from the app with Easypaisa (TID reviewed by an admin) or, when enabled, Safepay card checkout.
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useLive } from '../live/useLive';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,15 +33,17 @@ const payStatus = (colors: Palette): Record<string, { key: StringKey; color: str
 });
 
 /** Loads the captain's commission summary; reloads when `key` changes. */
-export function useCommission(key = '') {
+/** Loads the captain's commission summary and keeps it live (screen focus, light polling, 'commission' invalidation). */
+export function useCommission() {
   const [data, setData] = useState<CommissionSummary | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setData(await api.commission()); setError(false); } catch { setError(true); } finally { setLoading(false); }
+  const fetchIt = useCallback(async () => {
+    try { setData(await api.commission()); setError(false); } catch { setError(true); }
   }, []);
-  useEffect(() => { load(); }, [load, key]);
+  const run = useLive(fetchIt, { kind: 'list', keys: ['commission'] });
+  // Manual refresh (button / pull): shows a spinner; background refreshes don't.
+  const load = useCallback(async () => { setLoading(true); try { await run(); } finally { setLoading(false); } }, [run]);
   return { data, setData, error, loading, load };
 }
 
@@ -177,10 +180,19 @@ export function CommissionCard() {
             <Stat label={t('cm.yourNet')} value={pkr(data.earnings.net)} strong />
             <Stat label={t('cm.trips')} value={String(data.earnings.trips)} />
           </View>
-          {data.online && data.online.trips > 0 ? (
+          {data.online && (data.online.trips > 0 || (data.rewards?.due ?? 0) > 0) ? (
             <View style={styles.onlineBox}>
-              <Text style={styles.sub}>{t('cm.onlineTitle')}</Text>
-              <Text style={styles.muted}>{t('cm.onlineSub', { kept: pkr(data.online.kept), n: data.online.trips })}</Text>
+              {data.online.trips > 0 ? <Text style={styles.sub}>{t('cm.onlineTitle')}</Text> : null}
+              {data.online.trips > 0 ? <Text style={styles.muted}>{t('cm.onlineSub', { kept: pkr(data.online.kept), n: data.online.trips })}</Text> : null}
+              {/* v2.3 P5: rider discounts on cash rides + challenge bonuses, paid from SkarduRide's share */}
+              {data.rewards && data.rewards.due > 0 ? (
+                <View style={{ marginTop: data.online.trips > 0 ? 8 : 0 }} testID="rewards-due">
+                  <Text style={styles.sub}>🎁 {t('cm.rewardsTitle')}</Text>
+                  {data.rewards.discountDue > 0 ? <Row style={{ justifyContent: 'space-between' }}><Text style={styles.muted}>{t('cm.discountDue')} ({data.rewards.discountRides})</Text><Text style={styles.strong}>{pkr(data.rewards.discountDue)}</Text></Row> : null}
+                  {data.rewards.bonusDue > 0 ? <Row style={{ justifyContent: 'space-between' }}><Text style={styles.muted}>{t('cm.bonusDue')}</Text><Text style={styles.strong}>{pkr(data.rewards.bonusDue)}</Text></Row> : null}
+                  <Text style={[styles.muted, { fontSize: 12 }]}>{t('cm.rewardsSub')}</Text>
+                </View>
+              ) : null}
               <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
                 <Text style={styles.listMain}>{t('cm.shareDue')}</Text>
                 <Text style={[styles.listAmt, { color: data.online.shareDue > 0 ? colors.success : colors.text }]}>{pkr(data.online.shareDue)}</Text>

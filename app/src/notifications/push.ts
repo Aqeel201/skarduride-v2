@@ -39,6 +39,14 @@ async function ensureChannels() {
     name: 'Rides', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 250, 250, 250], lightColor: '#0E7C66',
   });
   await Notifications.setNotificationChannelAsync('payments', { name: 'Payments', importance: Notifications.AndroidImportance.HIGH, sound: 'default' });
+  // v2.3 P4: in-ride chat messages / missed calls, and incoming in-app voice calls (ringtone-like, loud).
+  await Notifications.setNotificationChannelAsync('chat', {
+    name: 'Chat messages', importance: Notifications.AndroidImportance.HIGH, sound: 'default', vibrationPattern: [0, 180, 120, 180], lightColor: '#0E7C66',
+  });
+  await Notifications.setNotificationChannelAsync('calls', {
+    name: 'Calls', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 800, 400, 800, 400, 800], lightColor: '#0E7C66',
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
+  });
   await Notifications.setNotificationChannelAsync('news', { name: 'News from SkarduRide', importance: Notifications.AndroidImportance.DEFAULT });
 }
 
@@ -82,6 +90,12 @@ export async function unregisterPush() {
   const token = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
   if (token) await api.unregisterPush(token).catch(() => {});
   await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
+}
+
+/** An alert arrived while the app is open (shown as a banner): screens reload right away too. */
+export function onNotificationReceived(fn: (data: Record<string, unknown>) => void) {
+  const sub = Notifications.addNotificationReceivedListener(n => fn((n.request.content.data ?? {}) as Record<string, unknown>));
+  return () => sub.remove();
 }
 
 /** Tapping a notification opens the app; listeners let screens refresh right away. */

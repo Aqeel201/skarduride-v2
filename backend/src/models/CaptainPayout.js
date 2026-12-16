@@ -6,6 +6,10 @@ const CaptainPayoutSchema = new Schema({
   rides: [{ type: Schema.Types.ObjectId, ref: 'Ride' }],
   share: { type: Number, required: true },
   offset: { type: Number, default: 0 },
+  // v2.3 P5: share also includes rider discounts on cash rides + challenge bonuses (both paid from SkarduRide's share)
+  discounts: { type: Number, default: 0 },
+  bonuses: { type: Number, default: 0 },
+  bonusIds: [{ type: Schema.Types.ObjectId, ref: 'CaptainBonus' }],
   amount: { type: Number, required: true },
   method: { type: String, enum: ['easypaisa', 'jazzcash', 'bank', 'cash'], required: true },
   tid: { type: String, trim: true, default: '' },

@@ -88,15 +88,99 @@
       : '<tr><td class="empty">No announcements sent yet</td></tr>';
   }
 
+  // v2.3 profile photos: signed media URLs from the API (same origin), initials when there is no photo.
+  const AV_COLORS = ['#0E7C66', '#3E63DD', '#8E4EC6', '#D6409F', '#E5484D', '#C2410C', '#0D74CE', '#2F7D4F', '#6E56CF', '#AD5700'];
+  const avColor = n => { let h = 0; for (const ch of String(n || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+  const initials = n => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
+  const av = (u, size = 34) => u && u.avatarUrl
+    ? `<img class="av" src="${esc(u.avatarUrl)}" alt="" loading="lazy" style="width:${size}px;height:${size}px" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av ini',textContent:'${esc(initials(u && u.name))}',style:'width:${size}px;height:${size}px;background:${avColor(u && u.name)}'}))" />`
+    : `<span class="av ini" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px;background:${avColor(u && u.name)}">${esc(initials(u && u.name))}</span>`;
+  const person = (u, sub) => `<div class="who">${av(u)}<div>${esc(u && u.name)}${sub ? `<br><small>${sub}</small>` : ''}</div></div>`;
+  const mb = b => (b / 1048576).toFixed(b >= 10 * 1048576 ? 0 : 1) + ' MB';
+  function storageCard(st) {
+    if (!st) return '';
+    const pct = st.usedPct == null ? null : Math.min(100, st.usedPct);
+    const k = st.kinds || {};
+    const n = x => (k[x] ? k[x].count : 0);
+    return `<div class="storage">
+      <div class="storage-head"><b>Database storage</b><span>${st.dbBytes == null ? 'usage unknown' : `${mb(st.dbBytes)} of ${mb(st.limitBytes)} (${st.usedPct}%)`}</span></div>
+      <div class="bar"><div style="width:${pct || 0}%;background:${pct >= st.quotaPct ? 'var(--danger)' : pct >= 70 ? 'var(--amber)' : 'var(--p)'}"></div></div>
+      <div class="storage-foot">Photos & files ${mb(st.mediaBytes)} · ${n('avatar')} profile · ${n('vehicle')} vehicle · ${n('chatPhoto') + n('chatDoc')} chat · KYC photos ${mb(st.kycBytes)} (${st.kycCount})${pct != null && pct >= st.quotaPct ? ' · <b>uploads paused: storage almost full</b>' : ` · uploads stop at ${st.quotaPct}%`}</div>
+    </div>`;
+  }
+  async function openUser(id) {
+    openPayModal('<p>Loading…</p>');
+    try {
+      const { user: u, stats } = await api('/admin/users/' + id);
+      const v = u.vehicle || {};
+      openPayModal(`
+        <div class="user-head">${av(u, 84)}<div><h3>${esc(u.name)}</h3><div class="muted">${esc(u.phone)}${u.email ? ' · ' + esc(u.email) : ''}</div>
+          <div style="margin-top:6px">${u.isCaptain ? badge(u.kycStatus) : ''} ${u.blocked && !u.deletedAt ? badge('blocked') : ''} ${u.deletedAt ? '<span class="badge s-cancelled">deleted</span>' : ''}</div></div></div>
+        <div class="kv">
+          <div>Rating</div><div>★ ${u.rating} (${u.ratingCount} ratings)</div>
+          <div>Rides taken</div><div>${stats.ridesTaken}${stats.cancelledByRider ? ` · ${stats.cancelledByRider} cancelled by them` : ''}</div>
+          ${u.isCaptain ? `<div>Trips driven</div><div>${stats.tripsDriven}</div>
+          <div>Vehicle</div><div>${esc(v.type)} · ${esc(v.color)} ${esc(v.model)} · <b>${esc(v.plate) || '—'}</b></div>` : ''}
+          <div>Emergency contact</div><div>${u.emergencyContact ? `${esc(u.emergencyContact.name || '—')} · ${esc(u.emergencyContact.phone)}` : '—'}</div>
+          <div>Joined</div><div>${when(u.createdAt)}</div>
+          <div>Last seen</div><div>${when(u.lastSeen)}</div>
+          ${u.deletedAt ? `<div>Deleted</div><div>${when(u.deletedAt)}</div>` : ''}
+        </div>
+        ${u.isCaptain ? `<div class="docs"><div class="doc"><div class="t">Vehicle photo</div>${u.vehiclePhotoUrl ? `<img src="${esc(u.vehiclePhotoUrl)}" alt="Vehicle" onclick="window.open(this.src,'_blank')" />` : '<div class="missing">Not added</div>'}</div>
+          <div class="doc"><div class="t">Profile photo</div>${u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="Profile" onclick="window.open(this.src,'_blank')" />` : '<div class="missing">Not added</div>'}</div></div>` : ''}`);
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
+  }
+
+  // v2.3 P4: chat count + report flag in the list; a click opens the ride with its chat transcript, reports and call log.
+  const chatCell = c => !c || !c.count ? '<span class="muted">—</span>'
+    : `💬 ${c.count}${c.reports ? ` <span class="badge s-cancelled" title="Reported">⚑ ${c.reports}</span>` : ''}`;
   const rideRows = rides => rides.length ? `
-    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th></tr>
-    ${rides.map(r => `<tr>
+    <tr><th>Time</th><th>Status</th><th>Passenger</th><th>Captain</th><th>Route</th><th>Type</th><th>Km</th><th>Fare</th><th>Payment</th><th>Rating</th><th>Chat</th></tr>
+    ${rides.map(r => `<tr class="ride-row${r.chat && r.chat.reports ? ' flagged' : ''}" data-ride-open="${esc(r.id)}" title="Open ride details">
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
-      <td>${esc(r.passenger?.name)}<br><small>${esc(r.passenger?.phone)}</small></td>
-      <td>${r.captain ? `${esc(r.captain.name)}<br><small>${esc(r.captain.vehicle?.plate)}</small>` : '—'}</td>
+      <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
+      <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
+
+  const dur = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const CALL_TXT = { ended: 'Answered', declined: 'Declined', missed: 'Missed (no answer)', cancelled: 'Cancelled by caller', failed: 'Could not connect', ringing: 'Ringing', accepted: 'In progress' };
+  function chatBubble(m, ride) {
+    if (m.from === 'system') return `<div class="cl-sys">${esc(m.text)} · ${when(m.createdAt)}</div>`;
+    const side = m.from === 'rider' ? 'l' : 'r';
+    const who = m.senderName || (m.from === 'rider' ? ride.passenger?.name : ride.captain?.name) || m.from;
+    let body = '';
+    if (m.type === 'photo' && m.media) body = `<a href="${esc(m.media.url)}" target="_blank"><img src="${esc(m.media.url)}" alt="Photo" loading="lazy" /></a>${m.text ? `<div>${esc(m.text)}</div>` : ''}`;
+    else if (m.type === 'doc' && m.media) body = `📄 <a href="${esc(m.media.url)}" target="_blank">${esc(m.media.name || 'Document')}</a> <small>(${Math.round((m.media.size || 0) / 1024)} KB)</small>`;
+    else if (m.type === 'location' && m.location) body = `📍 <a href="https://www.google.com/maps/search/?api=1&query=${m.location.lat},${m.location.lng}" target="_blank">${esc(m.location.name || `${m.location.lat.toFixed(5)}, ${m.location.lng.toFixed(5)}`)}</a>`;
+    else if (m.type === 'call' && m.call) body = `📞 ${esc(CALL_TXT[m.call.status] || m.call.status)}${m.call.status === 'ended' ? ' · ' + dur(m.call.durationS) : ''}`;
+    else body = esc(m.text);
+    const rep = (m.reports || []).length ? `<div class="cl-rep">⚑ Reported: ${m.reports.map(r => esc(r.reason)).join(', ')}</div>` : '';
+    return `<div class="cl-msg ${side}${rep ? ' rep' : ''}"><div class="cl-who">${esc(who)} · ${m.from}${m.otherCaptain ? ' (earlier captain)' : ''}${m.quick ? ' · quick reply' : ''}</div><div class="cl-body">${body}</div>${rep}<div class="cl-time">${when(m.createdAt)}</div></div>`;
+  }
+  async function openRide(id) {
+    openPayModal('<p>Loading…</p>');
+    try {
+      const { ride: r, messages, calls } = await api('/admin/rides/' + id + '/chat');
+      const c = r.chat || {};
+      const reported = messages.filter(m => (m.reports || []).length);
+      openPayModal(`
+        <h3>Ride ${badge(r.status)}</h3>
+        <div class="muted">${when(r.createdAt)} · ${esc(r.pickup?.name)} → ${esc(r.drop?.name)} · ${pkr(r.fare)} · ${esc(r.payment?.method || 'cash')}</div>
+        <div class="kv" style="margin-top:12px">
+          <div>Rider</div><div>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</div>
+          <div>Captain</div><div>${r.captain ? person(r.captain, `${esc(r.captain.phone || '')} · ${esc(r.captain.vehicle?.plate || '')}`) : '—'}</div>
+          <div>Chat</div><div>${messages.length} message(s) · ${c.status === 'open' ? 'open' : c.status === 'readonly' ? 'closed (read-only)' : 'none'}${c.reports ? ` · <b class="error">⚑ ${c.reports} report(s)</b>` : ''}</div>
+        </div>
+        ${reported.length || c.reports ? `<h4>Reports</h4><ul class="cl-reports">${reported.map(m => (m.reports || []).map(x => `<li><b>${esc(x.reason)}</b> · ${when(x.at)} · on ${m.from}'s message “${esc((m.text || m.type).slice(0, 80))}”</li>`).join('')).join('') || '<li>Whole chat reported (no single message)</li>'}</ul>` : ''}
+        <h4>Calls</h4>
+        ${calls.length ? `<table class="cl-calls"><tr><th>Time</th><th>From</th><th>Result</th><th>Length</th></tr>${calls.map(k => `<tr><td>${when(k.createdAt)}</td><td>${esc(k.from)}</td><td>${esc(CALL_TXT[k.status] || k.status)}${k.reason ? ` <small>(${esc(k.reason)})</small>` : ''}</td><td>${k.status === 'ended' ? dur(k.durationS) : '—'}</td></tr>`).join('')}</table>` : '<p class="muted">No in-app calls. Calls are audio only, peer-to-peer and never recorded.</p>'}
+        <h4>Chat transcript</h4>
+        <div class="chatlog">${messages.length ? messages.map(m => chatBubble(m, r)).join('') : '<p class="muted">No messages on this ride.</p>'}</div>`);
+    } catch (err) { openPayModal(`<p class="error">${esc(err.message)}</p>`); }
+  }
 
   function renderUsers() {
     const q = $('userSearch').value.trim().toLowerCase();
@@ -104,8 +188,8 @@
     $('users').innerHTML = list.length ? `
       <tr><th>Name</th><th>Phone</th><th>Role</th><th>Rating</th><th>Joined</th><th></th></tr>
       ${list.map(u => `<tr>
-        <td>${esc(u.name)}</td><td>${esc(u.phone)}</td>
-        <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.blocked ? badge('blocked') : ''}</td>
+        <td><a href="#" class="userlink" data-user-open="${u.id}">${person(u)}</a></td><td>${esc(u.phone.startsWith('deleted-') ? '—' : u.phone)}</td>
+        <td>${u.isCaptain ? 'Captain' : 'Passenger'} ${u.phone.startsWith('deleted-') ? '<span class="badge s-cancelled">deleted</span>' : u.blocked ? badge('blocked') : ''}</td>
         <td>★ ${u.rating} (${u.ratingCount})</td><td>${when(u.createdAt)}</td>
         <td><button class="mini ${u.blocked ? '' : 'danger'}" data-block="${u.id}" data-to="${!u.blocked}">${u.blocked ? 'Unblock' : 'Block'}</button></td>
       </tr>`).join('')}` : '<tr><td class="empty">No users found</td></tr>';
@@ -165,6 +249,10 @@
   }
 
   document.addEventListener('click', async e => {
+    const uo = e.target.closest('[data-user-open]');
+    if (uo) { e.preventDefault(); return openUser(uo.dataset.userOpen); }
+    const ro = e.target.closest('[data-ride-open]');
+    if (ro && !e.target.closest('a')) return openRide(ro.dataset.rideOpen);
     const open = e.target.closest('[data-kyc-open]');
     if (open) return openKyc(open.dataset.kycOpen);
     const ap = e.target.closest('[data-kyc-approve]');
@@ -316,7 +404,8 @@
         <div class="row"><span>Collected</span><b>${pkr(p.collected)}</b></div>
         <div class="row"><span>Outstanding</span><b style="color:${p.outstanding ? 'var(--warn)' : 'inherit'}">${pkr(p.outstanding)}</b></div>
         <div class="bar"><i style="width:${col}%;background:var(--p)"></i><i style="width:${p.earned ? 100 - col : 0}%;background:var(--amber)"></i></div>
-        <div class="row"><span>${p.trips} rides · ${p.onlineTrips} online</span><span>${pkr(p.gross)} fares</span></div></button>`;
+        <div class="row"><span>${p.trips} rides · ${p.onlineTrips} online</span><span>${pkr(p.gross)} fares</span></div>
+        ${(p.discounts || p.bonuses) ? `<div class="row rw"><span>🎁 Rewards</span><b>− ${pkr((p.discounts || 0) + (p.bonuses || 0))}</b></div><div class="row"><span>Net after rewards</span><b>${pkr(p.net)}</b></div>` : ''}</button>`;
     }).join('');
     document.querySelectorAll('[data-pcard]').forEach(b => b.onclick = () => { period = b.dataset.pcard; load(); });
     const n = d.now;
@@ -346,15 +435,16 @@
       </tr>`).join('')}` : '<tr><td class="empty">No completed rides in this period</td></tr>';
     payoutRows = payouts.captains;
     $('payoutTable').innerHTML = payouts.captains.length ? `
-      <tr><th>Captain</th><th class="num">Online rides</th><th class="num">Fares you hold</th><th class="num">Their share</th><th class="num">They owe you</th><th class="num">Send if you deduct</th><th>Waiting since</th><th></th></tr>
+      <tr><th>Captain</th><th class="num">Online rides</th><th class="num">Fares you hold</th><th class="num">Rewards 🎁</th><th class="num">You owe them</th><th class="num">They owe you</th><th class="num">Send if you deduct</th><th>Waiting since</th><th></th></tr>
       ${payouts.captains.map(c => `<tr>
         <td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.rides}</td><td class="num">${pkr(c.fares)}</td>
+        <td class="num">${(c.discounts || c.bonuses) ? `${c.discounts ? `<small>discounts</small> ${pkr(c.discounts)}<br>` : ''}${c.bonuses ? `<small>bonuses</small> ${pkr(c.bonuses)}` : ''}` : '—'}</td>
         <td class="num"><b>${pkr(c.share)}</b></td><td class="num">${c.commissionOwed ? pkr(c.commissionOwed) : '—'}</td><td class="num">${pkr(c.netIfOffset)}</td>
         <td>${when(c.oldest)}</td><td><button class="mini ok" data-payout="${c.id}">Mark paid</button></td></tr>`).join('')}
-      <tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${pkr(payouts.totals.share)}</b></td><td colspan="4"></td></tr>` : '<tr><td class="empty">No payouts due. When riders pay online, each captain\'s share (fare − commission) shows here.</td></tr>';
+      <tr><td><b>Total</b></td><td></td><td></td><td></td><td class="num"><b>${pkr(payouts.totals.share)}</b></td><td colspan="4"></td></tr>` : '<tr><td class="empty">No payouts due. When riders pay online, each captain\'s share (fare − commission) shows here, plus rider discounts on cash rides and challenge bonuses.</td></tr>';
     $('payoutHistory').innerHTML = history.length ? `
-      <tr><th>Paid</th><th>Captain</th><th class="num">Rides</th><th class="num">Share</th><th class="num">Deducted</th><th class="num">Sent</th><th>Method</th><th>TID</th><th>Note</th></tr>
-      ${history.slice(0, 50).map(p => `<tr><td>${when(p.paidAt)}</td><td>${esc(p.captain?.name)}</td><td class="num">${p.rides}</td><td class="num">${pkr(p.share)}</td>
+      <tr><th>Paid</th><th>Captain</th><th class="num">Rides</th><th class="num">Share (incl. rewards)</th><th class="num">Deducted</th><th class="num">Sent</th><th>Method</th><th>TID</th><th>Note</th></tr>
+      ${history.slice(0, 50).map(p => `<tr><td>${when(p.paidAt)}</td><td>${esc(p.captain?.name)}</td><td class="num">${p.rides}</td><td class="num">${pkr(p.share)}${(p.discounts || p.bonuses) ? `<br><small>🎁 ${pkr((p.discounts || 0) + (p.bonuses || 0))}</small>` : ''}</td>
         <td class="num">${p.offset ? pkr(p.offset) : '—'}</td><td class="num"><b>${pkr(p.amount)}</b></td><td>${esc(PAYOUT_LABEL[p.method] || p.method)}</td><td>${esc(p.tid || '—')}</td><td class="wrap">${esc(p.note || '')}</td></tr>`).join('')}` : '<tr><td class="empty">No payouts yet</td></tr>';
   }
 
@@ -362,7 +452,7 @@
     const c = payoutRows.find(x => String(x.id) === String(id)); if (!c) return;
     openPayModal(`
       <h3>Pay ${esc(c.name)}</h3>
-      <p class="muted">Share of ${c.rides} online-paid ride(s): <b>${pkr(c.share)}</b>. Send it from your Easypaisa / JazzCash / bank, then record it here.</p>
+      <p class="muted">${c.rides ? `Share of ${c.rides} online-paid ride(s): <b>${pkr(c.rideShare ?? c.share)}</b>. ` : ''}${c.discounts ? `Rider discounts on cash rides: <b>${pkr(c.discounts)}</b>. ` : ''}${c.bonuses ? `Challenge bonuses: <b>${pkr(c.bonuses)}</b>. ` : ''}Total <b>${pkr(c.share)}</b>. Send it from your Easypaisa / JazzCash / bank, then record it here.</p>
       <form id="payoutForm" class="form">
         <label>How you paid<select name="method"><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="bank">Bank transfer</option><option value="cash">Cash (in person)</option></select></label>
         <label>Transaction ID (TID)<input name="tid" maxlength="30" placeholder="e.g. 12345678901" /></label>
@@ -385,6 +475,85 @@
   // ---------- rider fare payments (Easypaisa TIDs to review) ----------
   let fares = [];
   const FARE_METHOD = { easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'Card (Safepay)' };
+  // ---------- v2.3 P5 rewards: config + report ----------
+  let rwPeriod = 'month', rwEditing = false;
+  document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
+  const PER_WORD = { day: 'day', week: 'week', month: 'month' };
+  function tierRow(t, i) {
+    return `<div class="tier-row" data-tier="${i}"><label>Rides<input type="number" min="1" max="500" name="rides" value="${esc(t.rides)}" /></label><label>Bonus (Rs)<input type="number" min="0" max="20000" step="10" name="bonus" value="${esc(t.bonus)}" /></label><button class="mini danger" data-tier-del="${i}" title="Remove tier">✕</button></div>`;
+  }
+  function renderRewardsConfig(c) {
+    $('rwConfig').innerHTML = `
+      <h3>Settings</h3>
+      <form id="rwForm" onsubmit="return false">
+        <div class="rw-section full"><h4>🧑 Rider welcome offer <label class="switch"><input type="checkbox" name="riderEnabled" ${c.riderEnabled ? 'checked' : ''}/> On</label></h4>
+          <div class="form">
+            <label>Discount per ride (Rs)<input name="riderAmount" type="number" min="0" max="1000" step="10" value="${esc(c.riderAmount)}" /></label>
+            <label>Number of rides<input name="riderRides" type="number" min="0" max="20" value="${esc(c.riderRides)}" /></label>
+            <label>Rider always pays at least (Rs)<input name="minRiderPays" type="number" min="0" max="500" step="10" value="${esc(c.minRiderPays)}" /><span class="hint">The discount never brings a fare below this.</span></label>
+          </div>
+        </div>
+        <div class="rw-section full"><h4>🧑‍✈️ Captain challenge <label class="switch"><input type="checkbox" name="captainEnabled" ${c.captainEnabled ? 'checked' : ''}/> On</label></h4>
+          <div class="form">
+            <label>Window<select name="captainPeriod">${['day', 'week', 'month'].map(p => `<option value="${p}" ${c.captainPeriod === p ? 'selected' : ''}>${p === 'week' ? 'Weekly (Mon–Sun)' : p === 'day' ? 'Daily' : 'Monthly'}</option>`).join('')}</select></label>
+            <label>Min ride length (km)<input name="captainMinKm" type="number" min="0" max="20" step="0.5" value="${esc(c.captainMinKm)}" /></label>
+            <label>Max rides per rider<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
+          </div>
+          <div id="rwTiers" class="form tiers-form">${c.captainTiers.map(tierRow).join('')}</div>
+          <button class="mini" id="rwAddTier" type="button">+ Add tier</button>
+          <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
+        </div>
+      </form>
+      <div class="form-actions"><span id="rwMsg" class="error"></span><button class="btn" id="rwSave" type="button">Save rewards</button></div>`;
+    const form = $('rwForm');
+    form.addEventListener('input', () => { rwEditing = true; });
+    $('rwAddTier').onclick = () => { rwEditing = true; const n = $('rwTiers').children.length; if (n >= 5) return; $('rwTiers').insertAdjacentHTML('beforeend', tierRow({ rides: (n + 1) * 10, bonus: 100 }, n)); };
+    $('rwTiers').onclick = e => { const b = e.target.closest('[data-tier-del]'); if (b && $('rwTiers').children.length > 1) { rwEditing = true; b.closest('.tier-row').remove(); } };
+    $('rwSave').onclick = async () => {
+      const f = $('rwForm'), msg = $('rwMsg');
+      const body = {
+        riderEnabled: f.riderEnabled.checked, riderAmount: Number(f.riderAmount.value), riderRides: Number(f.riderRides.value), minRiderPays: Number(f.minRiderPays.value),
+        captainEnabled: f.captainEnabled.checked, captainPeriod: f.captainPeriod.value, captainMinKm: Number(f.captainMinKm.value), captainMaxPerRider: Number(f.captainMaxPerRider.value),
+        captainTiers: [...$('rwTiers').querySelectorAll('.tier-row')].map(r => ({ rides: Number(r.querySelector('[name=rides]').value), bonus: Number(r.querySelector('[name=bonus]').value) })),
+      };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/rewards/settings', { method: 'PUT', body: JSON.stringify(body) }); rwEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+  function renderRewards(r, cfg) {
+    document.querySelectorAll('[data-rwperiod]').forEach(b => b.classList.toggle('on', b.dataset.rwperiod === rwPeriod));
+    const t = r.totals;
+    $('rwTotals').innerHTML = [
+      ['Rider discounts', pkr(t.discounts), true], ['Discounted rides', t.discountRides], ['Riders who used it', t.riders],
+      ['Cash / online discounts', `${pkr(t.discountsCash)} / ${pkr(t.discountsOnline)}`],
+      ['Captain bonuses', pkr(t.bonuses), true], ['Bonuses earned', t.bonusesCount], ['Bonuses paid out', pkr(t.bonusesPaid)],
+      ['Rewards you owe captains now', pkr(t.owedNow), true],
+    ].map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+    if (!rwEditing || !$('rwForm')) renderRewardsConfig(cfg);
+    const ch = r.challenge;
+    $('rwChWindow').textContent = `· ${when(ch.from)} → ${when(ch.to)}`;
+    const top = cfg.captainTiers.length ? Math.max(...cfg.captainTiers.map(x => x.rides)) : 1;
+    $('rwChallenge').innerHTML = ch.captains.length ? `
+      <tr><th>Captain</th><th class="num">Completed</th><th class="num">Counted</th><th>Progress</th><th>Next</th><th class="num">Earned</th></tr>
+      ${ch.captains.map(c => `<tr><td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.completed}</td><td class="num"><b>${c.counted}</b></td>
+        <td><div class="rw-prog"><i style="width:${Math.min(100, c.counted * 100 / top)}%"></i></div></td>
+        <td>${c.next ? `${c.next.left} more → ${pkr(c.next.bonus)}` : '<span class="rw-tag">all tiers ✓</span>'}</td><td class="num">${c.earned ? `<b style="color:var(--ok)">${pkr(c.earned)}</b>` : '—'}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No completed rides in this window yet</td></tr>';
+    $('rwRiderPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
+    $('rwRiders').innerHTML = r.riders.length ? `
+      <tr><th>Rider</th><th class="num">Discounted rides (period)</th><th class="num">Discount</th><th>Offer used</th><th>Last used</th></tr>
+      ${r.riders.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.rides}</td><td class="num"><b>${pkr(x.discount)}</b></td>
+        <td><span class="rw-tag">${x.usedAll}/${x.of}</span></td><td>${when(x.last)}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No welcome-offer rides in this period</td></tr>';
+    $('rwCapPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
+    $('rwCaptains').innerHTML = r.captains.length ? `
+      <tr><th>Captain</th><th class="num">Bonuses</th><th>Tiers</th><th class="num">Amount</th><th class="num">Paid out</th></tr>
+      ${r.captains.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.bonuses}</td><td>${x.tiers.map(n => `<span class="rw-tag">${n} rides</span>`).join(' ')}</td>
+        <td class="num"><b>${pkr(x.amount)}</b></td><td class="num">${x.paid ? pkr(x.paid) : '—'}</td></tr>`).join('')}`
+      : '<tr><td class="empty">No bonuses earned in this period</td></tr>';
+  }
+
   function setFareCount(n) { const el = $('fareCount'); el.textContent = n; el.classList.toggle('hidden', !n); }
   function renderFares(r, cfg) {
     fares = r.payments; setFareCount(r.counts.pending);
@@ -422,10 +591,21 @@
     }
   });
 
-  async function load() {
+  // Live refresh (v2.3): one load at a time, newest view wins, fast on live lists, slower on heavy reports.
+  // auto=true (timer/focus): skip if a load is already running. User actions always load, after any running one,
+  // so an older response can never paint over a newer filter.
+  let running = Promise.resolve(), inFlight = false, loadSeq = 0;
+  function load(auto = false) {
+    if (auto && inFlight) return running;
+    const seq = ++loadSeq;
+    inFlight = true;
+    running = running.catch(() => {}).then(() => (seq === loadSeq ? loadView(() => seq === loadSeq) : null)).finally(() => { if (seq === loadSeq) inFlight = false; });
+    return running;
+  }
+  async function loadView(isCurrent) {
     try {
       if (view === 'dashboard') {
-        const [s, r] = await Promise.all([api('/admin/stats'), api('/admin/rides')]);
+        const [s, r, st] = await Promise.all([api('/admin/stats'), api('/admin/rides'), api('/admin/storage').catch(() => null)]);
         const cards = [
           ['Total users', s.users], ['Captains', s.captains], ['Online captains', s.onlineCaptains],
           ['Active rides', s.active], ['Rides (24h)', s.rides24h], ['Total rides', s.rides],
@@ -438,6 +618,7 @@
         cards.splice(3, 0, ['Payments to review', s.paymentsPending || 0]);
         cards.splice(2, 0, ['KYC pending review', s.kycPending || 0]);
         $('stats').innerHTML = cards.map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+        $('storage').innerHTML = storageCard(st && st.storage);
         $('latest').innerHTML = rideRows(r.rides.slice(0, 10));
       } else if (view === 'earnings') {
         const [d, po, hist] = await Promise.all([api('/admin/earnings?period=' + period), api('/admin/payouts'), api('/admin/payouts/history')]);
@@ -447,6 +628,9 @@
         renderFares(r, cfg);
       } else if (view === 'push') {
         renderPush(await api('/admin/push'));
+      } else if (view === 'rewards') {
+        const [rep, cfg] = await Promise.all([api('/admin/rewards/report?period=' + rwPeriod), api('/admin/rewards/settings')]);
+        renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
         $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);
@@ -483,7 +667,7 @@
         $('kyc').innerHTML = r.drivers.length ? `
           <tr><th>Driver</th><th>CNIC</th><th>Phone</th><th>Vehicle</th><th>Plate</th><th>Status</th><th>${st === 'pending' ? 'Submitted' : 'Reviewed'}</th><th></th></tr>
           ${r.drivers.map(d => `<tr>
-            <td>${esc(d.fullName || d.name)}${d.fullName && d.fullName !== d.name ? `<br><small>${esc(d.name)}</small>` : ''}</td>
+            <td>${person({ name: d.fullName || d.name, avatarUrl: d.avatarUrl }, d.fullName && d.fullName !== d.name ? esc(d.name) : '')}</td>
             <td>${esc(d.cnic) || '—'}</td><td>${esc(d.phone)}</td>
             <td>${esc(d.vehicle?.type)} · ${esc(d.vehicle?.model)}</td><td>${esc(d.vehicle?.plate)}</td>
             <td>${badge(d.kycStatus)}${d.kycStatus === 'rejected' && d.reason ? `<br><small class="wrap">${esc(d.reason)}</small>` : ''}</td>
@@ -493,10 +677,23 @@
       } else if (view !== 'dashboard') {
         api('/admin/stats').then(s => { setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); setFareCount(s.ridePaymentsPending || 0); }).catch(() => {});
       }
-      $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
+      if (!isCurrent()) return;
+      $('updated').textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' });
     } catch (err) { console.error(err); }
   }
 
   if (token) { show(true); load(); } else show(false);
-  setInterval(() => { if (token && !document.hidden) load(); }, 15000);
+  // Dashboard / rides / review queues change every few seconds; earnings and broadcasts are heavy and slow-moving.
+  const LIVE_MS = { dashboard: 5000, rides: 5000, fares: 8000, payments: 8000, kyc: 10000, users: 15000, earnings: 30000, push: 30000, rewards: 20000 };
+  let lastLoad = 0;
+  const busyEditing = () => !$('kycModal').classList.contains('hidden') || !$('payModal').classList.contains('hidden')
+    || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.id !== 'userSearch');
+  setInterval(() => {
+    if (!token || document.hidden || busyEditing()) return;
+    if (Date.now() - lastLoad >= (LIVE_MS[view] || 15000)) { lastLoad = Date.now(); load(true); }
+  }, 1000);
+  // Coming back to the tab/window: refresh at once instead of showing old numbers.
+  const wake = () => { if (token && !document.hidden) { lastLoad = Date.now(); load(true); } };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('focus', wake);
 })();
