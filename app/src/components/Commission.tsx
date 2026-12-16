@@ -2,7 +2,7 @@
 // and paying it from the app with Easypaisa (TID reviewed by an admin) or, when enabled, Safepay card checkout.
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useLive } from '../live/useLive';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { copyText, launchApp } from '../../modules/skarduride-utils';
@@ -14,6 +14,7 @@ import type { CommissionPayment, CommissionSummary } from '../types';
 import { pkr } from '../utils/format';
 import { KeyboardAwareScrollView } from './KeyboardAware';
 import { Button, Card, Input, Row } from './ui';
+import { showAlert } from '../dialog/Dialog';
 
 // react-native-webview's prop types collapse to `never` under RN 0.88 typings; runtime is fine.
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown>>;
@@ -99,7 +100,7 @@ export function OverdueBanner({ data, onPaid }: { data: CommissionSummary | null
       {canPay ? <Button title={t(blocked ? 'c.blockedPay' : 'cm.payEasypaisa')} icon="📲" style={{ marginTop: 12, height: 46, backgroundColor: blocked ? colors.danger : EP_GREEN }} onPress={() => setOpen(true)} /> : null}
       {canPay ? (
         <EasypaisaModal visible={open} data={data} onClose={() => setOpen(false)}
-          onSubmitted={next => { setOpen(false); onPaid?.(next); Alert.alert(t('ep.sentTitle'), t('ep.sentMsg')); }} />
+          onSubmitted={next => { setOpen(false); onPaid?.(next); showAlert(t('ep.sentTitle'), t('ep.sentMsg')); }} />
       ) : null}
     </View>
   );
@@ -119,7 +120,7 @@ export function CommissionCard() {
   const startCard = async () => {
     setCardLoading(true);
     try { const r = await api.startSafepay(); setCard({ id: r.paymentId, url: r.url, returnPrefix: r.returnPrefix }); }
-    catch (e: any) { Alert.alert(t('sp.title'), e.message); }
+    catch (e: any) { showAlert(t('sp.title'), e.message); }
     finally { setCardLoading(false); }
   };
   const finishCard = async (cancelled: boolean) => {
@@ -128,8 +129,8 @@ export function CommissionCard() {
     try {
       const r = await api.checkSafepay(c.id, cancelled);
       setData(r);
-      if (r.payment.status === 'approved') Alert.alert(t('sp.successTitle'), t('sp.successMsg'));
-      else Alert.alert(t('sp.title'), cancelled ? t('sp.cancelled') : t('sp.pendingMsg'));
+      if (r.payment.status === 'approved') showAlert(t('sp.successTitle'), t('sp.successMsg'));
+      else showAlert(t('sp.title'), cancelled ? t('sp.cancelled') : t('sp.pendingMsg'));
     } catch { load(); }
   };
 
@@ -240,7 +241,7 @@ export function CommissionCard() {
 
       {data ? (
         <EasypaisaModal visible={epOpen} data={data} onClose={() => setEpOpen(false)}
-          onSubmitted={next => { setData(next); setEpOpen(false); Alert.alert(t('ep.sentTitle'), t('ep.sentMsg')); }} />
+          onSubmitted={next => { setData(next); setEpOpen(false); showAlert(t('ep.sentTitle'), t('ep.sentMsg')); }} />
       ) : null}
       <SafepayModal checkout={card} onDone={finishCard} />
     </Card>
@@ -302,7 +303,7 @@ export function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
       setCopied(true);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 2500);
-    } else Alert.alert(t('ep.accountNumber'), `${data.payTo.easypaisaNumber}\n\n${t('ep.copyFail')}`);
+    } else showAlert(t('ep.accountNumber'), `${data.payTo.easypaisaNumber}\n\n${t('ep.copyFail')}`);
   };
   const openEasypaisa = async () => {
     if (await launchApp(pkg)) return;
@@ -314,10 +315,10 @@ export function EasypaisaModal({ visible, data, onClose, onSubmitted }: {
   const tidOk = /^[A-Z0-9]{6,20}$/.test(cleanTid);
   const amtOk = amt >= 1 && amt <= due;
   const submit = async () => {
-    if (!tidOk) { Alert.alert(t('ep.title'), t('ep.tidInvalid')); return; }
+    if (!tidOk) { showAlert(t('ep.title'), t('ep.tidInvalid')); return; }
     setSending(true);
     try { onSubmitted(await api.payEasypaisa(cleanTid, amt)); }
-    catch (e: any) { Alert.alert(t('ep.title'), e.message); }
+    catch (e: any) { showAlert(t('ep.title'), e.message); }
     finally { setSending(false); }
   };
 

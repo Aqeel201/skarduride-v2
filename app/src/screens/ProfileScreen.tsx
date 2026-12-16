@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { googleSignOut } from '../auth/google';
 import { CommissionCard } from '../components/Commission';
 import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { Avatar } from '../components/Avatar';
-import { Button, Card, Chip, Input, Row, SectionTitle, Segmented } from '../components/ui';
+import { Button, Card, Chip, Input, Row, Segmented } from '../components/ui';
 import { API_URL } from '../config';
 import { mediaUri } from '../media/mediaUtils';
 import { usePhotoEditor } from '../media/usePhotoEditor';
@@ -20,6 +20,7 @@ import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../th
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
 import { APP_NAME, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
+import { showAlert } from '../dialog/Dialog';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthYear = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
@@ -41,6 +42,7 @@ export default function ProfileScreen() {
   const [ecSaving, setEcSaving] = useState(false);
   const avatar = usePhotoEditor('avatar');
   const vehiclePhoto = usePhotoEditor('vehicle');
+  const [open, setOpen] = useState<string | null>(null); // the settings row that is open (one at a time)
   // Live: stats (completed rides on this app's side, km, rating) + account (KYC status, photo, name)
   // refresh when Profile comes into view or after a ride.
   const { refresh } = useAuth();
@@ -56,8 +58,8 @@ export default function ProfileScreen() {
 
   const save = async () => {
     setSaving(true);
-    try { setUser((await api.updateMe({ name: name.trim() })).user); Alert.alert(t('pr.saved'), t('pr.savedMsg')); }
-    catch (e: any) { Alert.alert(t('pr.profile'), e.message); }
+    try { setUser((await api.updateMe({ name: name.trim() })).user); showAlert(t('pr.saved'), t('pr.savedMsg')); }
+    catch (e: any) { showAlert(t('pr.profile'), e.message); }
     finally { setSaving(false); }
   };
 
@@ -66,202 +68,250 @@ export default function ProfileScreen() {
     try {
       const r = await api.updateMe({ emergencyContact: clear ? null : { name: ecName.trim(), phone: ecPhone.trim() } });
       setUser(r.user); if (clear) { setEcName(''); setEcPhone(''); }
-      Alert.alert(t('pr.saved'), t('pr.savedMsg'));
-    } catch (e: any) { Alert.alert(t('pr.emergency'), e.message); }
+      showAlert(t('pr.saved'), t('pr.savedMsg'));
+    } catch (e: any) { showAlert(t('pr.emergency'), e.message); }
     finally { setEcSaving(false); }
   };
 
-  const deleteAccount = () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteMsg'), [
+  const deleteAccount = () => showAlert(t('pr.deleteTitle'), t('pr.deleteMsg'), [
     { text: t('common.cancel'), style: 'cancel' },
-    { text: t('pr.deleteConfirm'), style: 'destructive', onPress: () => Alert.alert(t('pr.deleteTitle'), t('pr.deleteSure'), [
+    { text: t('pr.deleteConfirm'), style: 'destructive', onPress: () => showAlert(t('pr.deleteTitle'), t('pr.deleteSure'), [
       { text: t('common.no'), style: 'cancel' },
       { text: t('pr.deleteConfirm'), style: 'destructive', onPress: async () => {
-        try { await api.deleteAccount(); await unregisterPush(); await googleSignOut(); await signOut(); Alert.alert(t('pr.deleteAccount'), t('pr.deleted')); }
-        catch (e: any) { Alert.alert(t('pr.deleteAccount'), e.message); }
+        try { await api.deleteAccount(); await unregisterPush(); await googleSignOut(); await signOut(); showAlert(t('pr.deleteAccount'), t('pr.deleted')); }
+        catch (e: any) { showAlert(t('pr.deleteAccount'), e.message); }
       } },
-    ]) },
-  ]);
+    ], { icon: '🛑' }) },
+  ], { icon: '🗑️' });
 
-  const logout = () => Alert.alert(t('pr.logout'), t('pr.logoutMsg'), [
+  const logout = () => showAlert(t('pr.logout'), t('pr.logoutMsg'), [
     { text: t('common.no'), style: 'cancel' },
     { text: t('pr.logout'), style: 'destructive', onPress: async () => { await unregisterPush(); await googleSignOut(); await signOut(); } },
-  ]);
+  ], { icon: '👋' });
 
   const themeLabel: Record<ThemeMode, string> = { system: `📱 ${t('theme.system')}`, light: `☀️ ${t('theme.light')}`, dark: `🌙 ${t('theme.dark')}` };
   const vehicle = user.isCaptain && user.vehicle ? user.vehicle : null;
 
+  const vehicleText = vehicle ? ([vehicle.color, vehicle.model].filter(Boolean).join(' ') || VEHICLES[vehicle.type].label) : '';
+  const langLabel = LANGUAGES.find(l => l.code === lang)?.label ?? lang;
+  const toggle = (k: string) => setOpen(o => (o === k ? null : k));
+  const ecValue = user.emergencyContact ? (user.emergencyContact.name || user.emergencyContact.phone) : t('set.notSet');
+  const updValue = upd.status === 'available' ? `🆕 ${upd.info.latestVersion}` : upd.status === 'latest' ? '✓' : upd.status === 'checking' ? '…' : '';
+
   return (
     <KeyboardAwareScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, paddingBottom: 40 }}>
-      {/* Header: photo (tap to change), name, number */}
-      <View style={styles.hero}>
-        <Avatar name={user.name} uri={avatar.uri} size={92} onPress={avatar.open} busy={avatar.busy} badge="camera" testID="profile-avatar" />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name} numberOfLines={2}>{user.name}</Text>
-          <Text style={styles.phone}>{user.phone}</Text>
-          {user.email ? <Text style={styles.email} numberOfLines={1}>{user.email}</Text> : null}
-          {IS_CAPTAIN_APP && user.kyc?.status === 'approved' ? <View style={{ marginTop: 6 }}><Chip text={t('pr.verified')} /></View> : null}
+      {/* Header card: photo (tap to change), name, number, stats */}
+      <Card style={styles.heroCard}>
+        <View style={styles.hero}>
+          <Avatar name={user.name} uri={avatar.uri} size={76} onPress={avatar.open} busy={avatar.busy} badge="camera" testID="profile-avatar" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name} numberOfLines={2}>{user.name}</Text>
+            <Text style={styles.phone}>{user.phone}</Text>
+            {user.email ? <Text style={styles.email} numberOfLines={1}>{user.email}</Text> : null}
+            {IS_CAPTAIN_APP && user.kyc?.status === 'approved' ? <View style={{ marginTop: 6 }}><Chip text={t('pr.verified')} /></View> : null}
+          </View>
         </View>
-      </View>
+        <Row style={styles.statsRow}>
+          <View style={styles.stat}><Text style={styles.statValue}>★ {(stats?.rating ?? user.rating).toFixed(1)}</Text><Text style={styles.statLabel}>{(stats?.ratingCount ?? user.ratingCount) ? t('pr.ratings', { n: stats?.ratingCount ?? user.ratingCount }) : t('pr.stats.rating')}</Text></View>
+          <View style={styles.statDivider} />
+          <View style={styles.stat}><Text style={styles.statValue}>{stats == null ? '–' : IS_CAPTAIN_APP ? stats.tripsDriven : stats.ridesTaken}</Text><Text style={styles.statLabel}>{t(IS_CAPTAIN_APP ? 'pr.stats.trips' : 'pr.stats.rides')}</Text></View>
+          {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}
+        </Row>
+        {stats && (IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden) > 0 ? (
+          <Text style={styles.kmLine}>🏔️  {t('pr.kmTravelled', { km: Math.round(IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden).toLocaleString() })}</Text>
+        ) : null}
+      </Card>
       {!avatar.hasPhoto ? (
         <Pressable onPress={avatar.open} style={styles.photoNudge} accessibilityRole="button">
           <Text style={styles.photoNudgeText}>📸  {t(IS_CAPTAIN_APP ? 'ph.hintCaptain' : 'ph.hintRider')}</Text>
           <Text style={styles.photoNudgeCta}>{t('ph.add')} ›</Text>
         </Pressable>
       ) : null}
-      <Row style={styles.statsRow}>
-        <View style={styles.stat}><Text style={styles.statValue}>★ {(stats?.rating ?? user.rating).toFixed(1)}</Text><Text style={styles.statLabel}>{(stats?.ratingCount ?? user.ratingCount) ? t('pr.ratings', { n: stats?.ratingCount ?? user.ratingCount }) : t('pr.stats.rating')}</Text></View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}><Text style={styles.statValue}>{stats == null ? '–' : IS_CAPTAIN_APP ? stats.tripsDriven : stats.ridesTaken}</Text><Text style={styles.statLabel}>{t(IS_CAPTAIN_APP ? 'pr.stats.trips' : 'pr.stats.rides')}</Text></View>
-        {user.createdAt ? <><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{monthYear(user.createdAt)}</Text><Text style={styles.statLabel}>{t('pr.stats.since')}</Text></View></> : null}
-      </Row>
-      {stats && (IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden) > 0 ? (
-        <Text style={styles.kmLine}>🏔️  {t('pr.kmTravelled', { km: Math.round(IS_CAPTAIN_APP ? stats.kmDriven : stats.kmRidden).toLocaleString() })}</Text>
-      ) : null}
 
-      {/* Rider app: invite to drive / tell captains where driving went */}
-      {!IS_CAPTAIN_APP ? (
-        <Card style={[styles.promo, user.isCaptain && styles.promoStrong]}>
-          <Text style={styles.promoTitle}>🧑‍✈️  {user.isCaptain ? t('pr.captainMoved') : t('pr.captainApp')}</Text>
-          <Text style={styles.promoSub}>{user.isCaptain ? t('pr.captainMovedSub') : t('pr.captainAppSub')}</Text>
-          <Button title={t('pr.captainAppBtn')} variant={user.isCaptain ? 'accent' : 'outline'} style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
+      {/* Rider app, captain account: driving lives in the Captain app (important, stays on top) */}
+      {!IS_CAPTAIN_APP && user.isCaptain ? (
+        <Card style={[styles.promo, styles.promoStrong]}>
+          <Text style={styles.promoTitle}>🧑‍✈️  {t('pr.captainMoved')}</Text>
+          <Text style={styles.promoSub}>{t('pr.captainMovedSub')}</Text>
+          <Button title={t('pr.captainAppBtn')} variant="accent" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
         </Card>
       ) : null}
 
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>{t('pr.editProfile')}</SectionTitle>
-        <Input label={t('pr.name')} value={name} onChangeText={setName} maxLength={60} autoCapitalize="words" />
-        <Text style={styles.label}>{t('pr.phone')}</Text>
-        <View style={styles.readonly}><Text style={styles.readonlyText}>🔒  {user.phone}</Text></View>
-        <Text style={[styles.hint, { marginTop: 6, marginBottom: 14 }]}>{t('pr.phoneLocked')}</Text>
-        <Button title={t('common.save')} onPress={save} loading={saving} disabled={name.trim().length < 2 || name.trim() === user.name} />
-      </Card>
+      {IS_CAPTAIN_APP && user.isCaptain && user.kyc?.status === 'approved' ? <View style={{ marginTop: 14 }}><CommissionCard /></View> : null}
 
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>🛟  {t('pr.emergency')}</SectionTitle>
-        <Text style={[styles.hint, { marginTop: 0, marginBottom: 12 }]}>{t('pr.emergencyHint')}</Text>
-        <Input label={t('pr.emergencyName')} value={ecName} onChangeText={setEcName} maxLength={40} autoCapitalize="words" />
-        <Input label={t('pr.emergencyPhone')} value={ecPhone} onChangeText={setEcPhone} keyboardType="phone-pad" maxLength={16} placeholder="03XX XXXXXXX" />
-        <Row style={{ gap: 10 }}>
-          <Button title={t('common.save')} onPress={() => saveEmergency()} loading={ecSaving} style={{ flex: 1 }}
-            disabled={ecPhone.replace(/\D/g, '').length < 10 || (ecPhone.trim() === (user.emergencyContact?.phone ?? '') && ecName.trim() === (user.emergencyContact?.name ?? ''))} />
-          {user.emergencyContact ? <Button title={t('pr.emergencyRemove')} variant="outline" onPress={() => saveEmergency(true)} style={{ flex: 1 }} /> : null}
-        </Row>
-        <Row style={styles.sos}>
-          <Text style={styles.sosText}>{t('pr.emergencyHelp')}</Text>
-          <Pressable onPress={() => Linking.openURL('tel:1122')} style={styles.sosBtn} accessibilityRole="button"><Text style={styles.sosBtnText}>📞 {t('pr.call1122')}</Text></Pressable>
-        </Row>
-      </Card>
-
-      {IS_CAPTAIN_APP && vehicle ? (
-        <Card style={{ marginTop: 14 }}>
-          <SectionTitle>{t('pr.myVehicle')}</SectionTitle>
-          <Pressable onPress={vehiclePhoto.open} accessibilityRole="button" accessibilityLabel={t('pr.vehiclePhoto')} testID="vehicle-photo">
-            {vehiclePhoto.uri ? (
-              <View>
-                <Image source={{ uri: mediaUri(vehiclePhoto.uri, API_URL) }} style={styles.vehImg} resizeMode="cover" />
-                <View style={styles.vehBadge}><Text style={styles.vehBadgeText}>{vehiclePhoto.busy ? '…' : `📷  ${t('ph.change')}`}</Text></View>
-              </View>
-            ) : (
-              <View style={styles.vehEmpty}>
-                <Text style={{ fontSize: 40 }}>{VEHICLES[vehicle.type].icon}</Text>
-                <Text style={styles.vehEmptyTitle}>{vehiclePhoto.busy ? '…' : `📷  ${t('pr.addVehiclePhoto')}`}</Text>
-                <Text style={[styles.hint, { textAlign: 'center' }]}>{t('pr.vehiclePhotoHint')}</Text>
-              </View>
-            )}
-          </Pressable>
-          <Row style={{ gap: 12, marginTop: 14 }}>
-            <Text style={{ fontSize: 30 }}>{VEHICLES[vehicle.type].icon}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowStrong}>{[vehicle.color, vehicle.model].filter(Boolean).join(' ') || VEHICLES[vehicle.type].label}</Text>
-              <Text style={styles.hint}>{VEHICLES[vehicle.type].label}</Text>
-            </View>
-            <View style={styles.plate}><Text style={styles.plateText}>{vehicle.plate}</Text></View>
+      {/* Account */}
+      <Group title={t('pr.account')}>
+        <SettingRow icon="👤" title={t('pr.name')} value={user.name} open={open === 'name'} onPress={() => toggle('name')} testID="set-name">
+          <Input value={name} onChangeText={setName} maxLength={60} autoCapitalize="words" />
+          <Button title={t('common.save')} onPress={save} loading={saving} style={{ height: 46 }} disabled={name.trim().length < 2 || name.trim() === user.name} />
+        </SettingRow>
+        <SettingRow icon="📱" title={t('pr.phone')} value={`🔒 ${user.phone}`} open={open === 'phone'} onPress={() => toggle('phone')}>
+          <Text style={styles.hint}>{t('pr.phoneLocked')}</Text>
+        </SettingRow>
+        <SettingRow icon="🛟" title={t('pr.emergency')} value={ecValue} open={open === 'ec'} onPress={() => toggle('ec')} last={!(IS_CAPTAIN_APP && vehicle)} testID="set-emergency">
+          <Text style={[styles.hint, { marginTop: 0, marginBottom: 12 }]}>{t('pr.emergencyHint')}</Text>
+          <Input label={t('pr.emergencyName')} value={ecName} onChangeText={setEcName} maxLength={40} autoCapitalize="words" />
+          <Input label={t('pr.emergencyPhone')} value={ecPhone} onChangeText={setEcPhone} keyboardType="phone-pad" maxLength={16} placeholder="03XX XXXXXXX" />
+          <Row style={{ gap: 10 }}>
+            <Button title={t('common.save')} onPress={() => saveEmergency()} loading={ecSaving} style={{ flex: 1, height: 46 }}
+              disabled={ecPhone.replace(/\D/g, '').length < 10 || (ecPhone.trim() === (user.emergencyContact?.phone ?? '') && ecName.trim() === (user.emergencyContact?.name ?? ''))} />
+            {user.emergencyContact ? <Button title={t('pr.emergencyRemove')} variant="outline" onPress={() => saveEmergency(true)} style={{ flex: 1, height: 46 }} /> : null}
           </Row>
-          {user.kyc?.status === 'approved' || user.kyc?.status === 'pending' ? <Text style={styles.hint}>🔒  {t('pr.vehicleLocked')}</Text> : null}
-        </Card>
-      ) : null}
-
-      {IS_CAPTAIN_APP && user.isCaptain && user.kyc?.status === 'approved' ? <CommissionCard /> : null}
-
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>{t('pr.theme')}</SectionTitle>
-        <Segmented options={THEME_MODES.map(m => ({ value: m, label: themeLabel[m] }))} value={mode} onChange={setMode} />
-        <Text style={styles.hint}>{t('pr.themeHint')}</Text>
-        <SectionTitle style={{ marginTop: 18 }}>{t('pr.language')}</SectionTitle>
-        <Segmented options={LANGUAGES.map(l => ({ value: l.code, label: l.label }))} value={lang} onChange={setLang} />
-      </Card>
-
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>{t('pr.notifications')}</SectionTitle>
-        <Row style={{ justifyContent: 'space-between', gap: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.rowStrong}>{t(IS_CAPTAIN_APP ? 'pr.notifTitleCaptain' : 'pr.notifTitleRider')}</Text>
-            <Text style={styles.hint}>{t(IS_CAPTAIN_APP ? 'pr.notifSubCaptain' : 'pr.notifSubRider')}</Text>
-          </View>
-          <Switch
-            value={push.enabled}
-            onValueChange={v => { push.setEnabled(v); }}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={Platform.OS === 'android' ? colors.card : undefined}
-            accessibilityLabel={t('pr.notifications')}
-          />
-        </Row>
-        <Row style={{ marginTop: 10, gap: 8 }}>
-          {push.status === 'checking' ? <ActivityIndicator size="small" color={colors.muted} /> : null}
-          <Text style={[styles.hint, { marginTop: 0, flex: 1 }, push.status === 'registered' && styles.ok, push.status === 'denied' && styles.err]}>
-            {t(`pr.notif.${push.status}` as any)}
-          </Text>
-        </Row>
-        {push.status === 'denied' ? (
-          <Button title={t('pr.notifOpenSettings')} variant="outline" style={{ marginTop: 10, height: 44 }} onPress={() => Linking.openSettings()} />
+        </SettingRow>
+        {IS_CAPTAIN_APP && vehicle ? (
+          <SettingRow icon={VEHICLES[vehicle.type].icon} title={t('pr.myVehicle')} value={vehicle.plate} open={open === 'vehicle'} onPress={() => toggle('vehicle')} last testID="set-vehicle">
+            <Pressable onPress={vehiclePhoto.open} accessibilityRole="button" accessibilityLabel={t('pr.vehiclePhoto')} testID="vehicle-photo">
+              {vehiclePhoto.uri ? (
+                <View>
+                  <Image source={{ uri: mediaUri(vehiclePhoto.uri, API_URL) }} style={styles.vehImg} resizeMode="cover" />
+                  <View style={styles.vehBadge}><Text style={styles.vehBadgeText}>{vehiclePhoto.busy ? '…' : `📷  ${t('ph.change')}`}</Text></View>
+                </View>
+              ) : (
+                <View style={styles.vehEmpty}>
+                  <Text style={{ fontSize: 40 }}>{VEHICLES[vehicle.type].icon}</Text>
+                  <Text style={styles.vehEmptyTitle}>{vehiclePhoto.busy ? '…' : `📷  ${t('pr.addVehiclePhoto')}`}</Text>
+                  <Text style={[styles.hint, { textAlign: 'center' }]}>{t('pr.vehiclePhotoHint')}</Text>
+                </View>
+              )}
+            </Pressable>
+            <Row style={{ gap: 12, marginTop: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowStrong}>{vehicleText}</Text>
+                <Text style={styles.hint}>{VEHICLES[vehicle.type].label}</Text>
+              </View>
+              <View style={styles.plate}><Text style={styles.plateText}>{vehicle.plate}</Text></View>
+            </Row>
+            {user.kyc?.status === 'approved' || user.kyc?.status === 'pending' ? <Text style={styles.hint}>🔒  {t('pr.vehicleLocked')}</Text> : null}
+          </SettingRow>
         ) : null}
-      </Card>
+      </Group>
 
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>{t('pr.updates')}</SectionTitle>
-        <Text style={styles.row}>{t('pr.currentVersion', { v: CURRENT_VERSION })}</Text>
-        {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
-        {upd.status === 'error' ? <Text style={[styles.row, styles.err]}>{t('pr.updateFailed')}</Text> : null}
-        {upd.status === 'available' ? (
-          <View style={styles.updBox}>
-            <Text style={styles.updTitle}>{t('pr.updateAvailable', { v: upd.info.latestVersion })}</Text>
-            <Text style={styles.updSub}>{t('pr.whatsNew')}</Text>
-            {(lang === 'ur' && upd.info.notesUr?.length ? upd.info.notesUr : upd.info.notes).map((n, i) => (
-              <Text key={i} style={styles.row}>• {n}</Text>
-            ))}
-            <Button title={t('pr.download')} style={{ marginTop: 12 }} onPress={() => Linking.openURL(upd.info.apkUrl)} />
-            <Text style={styles.hint}>{t('pr.installHint')}</Text>
-          </View>
+      {/* Preferences */}
+      <Group title={t('set.prefs')}>
+        <SettingRow icon="🎨" title={t('pr.theme')} value={themeLabel[mode]} open={open === 'theme'} onPress={() => toggle('theme')} testID="set-theme">
+          <Segmented options={THEME_MODES.map(m => ({ value: m, label: themeLabel[m] }))} value={mode} onChange={setMode} />
+          <Text style={styles.hint}>{t('pr.themeHint')}</Text>
+        </SettingRow>
+        <SettingRow icon="🌐" title={t('pr.language')} value={langLabel} open={open === 'lang'} onPress={() => toggle('lang')} testID="set-language">
+          <Segmented options={LANGUAGES.map(l => ({ value: l.code, label: l.label }))} value={lang} onChange={setLang} />
+        </SettingRow>
+        <SettingRow icon="🔔" title={t(IS_CAPTAIN_APP ? 'pr.notifTitleCaptain' : 'pr.notifTitleRider')}
+          sub={t(IS_CAPTAIN_APP ? 'pr.notifSubCaptain' : 'pr.notifSubRider')}
+          right={<Switch value={push.enabled} onValueChange={v => { push.setEnabled(v); }} trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={Platform.OS === 'android' ? colors.card : undefined} accessibilityLabel={t('pr.notifications')} />}
+          last>
+          <Row style={{ gap: 8 }}>
+            {push.status === 'checking' ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+            <Text style={[styles.hint, { marginTop: 0, flex: 1 }, push.status === 'registered' && styles.ok, push.status === 'denied' && styles.err]}>
+              {t(`pr.notif.${push.status}` as any)}
+            </Text>
+          </Row>
+          {push.status === 'denied' ? (
+            <Button title={t('pr.notifOpenSettings')} variant="outline" style={{ marginTop: 10, height: 44 }} onPress={() => Linking.openSettings()} />
+          ) : null}
+        </SettingRow>
+      </Group>
+
+      {/* App */}
+      <Group title={t('set.app')}>
+        <SettingRow icon="⬆️" title={t('pr.updates')} sub={t('set.version', { v: CURRENT_VERSION })} value={updValue}
+          open={open === 'upd' || upd.status === 'available'} onPress={() => { if (open !== 'upd' && upd.status !== 'checking') check(); toggle('upd'); }} testID="set-updates">
+          {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
+          {upd.status === 'error' ? <Text style={[styles.row, styles.err]}>{t('pr.updateFailed')}</Text> : null}
+          {upd.status === 'available' ? (
+            <View style={styles.updBox}>
+              <Text style={styles.updTitle}>{t('pr.updateAvailable', { v: upd.info.latestVersion })}</Text>
+              <Text style={styles.updSub}>{t('pr.whatsNew')}</Text>
+              {(lang === 'ur' && upd.info.notesUr?.length ? upd.info.notesUr : upd.info.notes).map((n, i) => (
+                <Text key={i} style={styles.row}>• {n}</Text>
+              ))}
+              <Button title={t('pr.download')} style={{ marginTop: 12 }} onPress={() => Linking.openURL(upd.info.apkUrl)} />
+              <Text style={styles.hint}>{t('pr.installHint')}</Text>
+            </View>
+          ) : (
+            <Button title={t('pr.checkUpdates')} variant="outline" style={{ marginTop: 8, height: 44 }} loading={upd.status === 'checking'} onPress={check} />
+          )}
+        </SettingRow>
+        {IS_CAPTAIN_APP ? (
+          <SettingRow icon="🚕" title={t('pr.riderApp')} sub={t('pr.riderAppSub')} value={t('set.otherApp')} onPress={() => Linking.openURL(otherAppUrl)} link last />
+        ) : !user.isCaptain ? (
+          <SettingRow icon="🧑‍✈️" title={t('pr.captainApp')} sub={t('pr.captainAppSub')} value={t('set.otherApp')} onPress={() => Linking.openURL(otherAppUrl)} link last testID="set-captain-app" />
         ) : (
-          <Button title={t('pr.checkUpdates')} variant="outline" style={{ marginTop: 12, height: 46 }} loading={upd.status === 'checking'} onPress={check} />
+          <SettingRow icon="🧑‍✈️" title={t('pr.captainAppBtn')} value={t('set.otherApp')} onPress={() => Linking.openURL(otherAppUrl)} link last />
         )}
-      </Card>
+      </Group>
 
-      {IS_CAPTAIN_APP ? (
-        <Card style={{ marginTop: 14 }}>
-          <SectionTitle>{t('pr.riderApp')}</SectionTitle>
-          <Text style={styles.row}>{t('pr.riderAppSub')}</Text>
-          <Button title={t('pr.riderAppBtn')} variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
-        </Card>
-      ) : null}
+      {/* Help & safety */}
+      <Group title={t('set.support')}>
+        <SettingRow icon="💬" title={t('pr.help')} open={open === 'help'} onPress={() => toggle('help')} testID="set-help">
+          <Text style={styles.row}>{t('pr.helpText')}</Text>
+          <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 44 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
+        </SettingRow>
+        <SettingRow icon="🆘" title={t('set.sos')} sub={t('set.sosSub')} value="📞" danger onPress={() => Linking.openURL('tel:1122')} link last testID="set-sos" />
+      </Group>
 
-      <Card style={{ marginTop: 14 }}>
-        <SectionTitle>{t('pr.help')}</SectionTitle>
-        <Text style={styles.row}>{t('pr.helpText')}</Text>
-        <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
-      </Card>
+      <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 22 }} />
 
-      <Button title={t('pr.logout')} variant="danger" onPress={logout} style={{ marginTop: 20 }} />
-      <Pressable onPress={deleteAccount} accessibilityRole="button" style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.6 }]} testID="delete-account">
-        <Text style={styles.deleteText}>{t('pr.deleteAccount')}</Text>
-      </Pressable>
+      {/* More: rarely used */}
+      <Group title={t('set.more')}>
+        <SettingRow icon="🗑️" title={t('pr.deleteAccount')} danger onPress={deleteAccount} link last testID="delete-account" />
+      </Group>
       <Text style={styles.version}>{APP_NAME} v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
     </KeyboardAwareScrollView>
   );
 }
 
+/** A titled group of setting rows on one card. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <View style={{ marginTop: 20 }}>
+      <Text style={styles.groupTitle}>{title}</Text>
+      <View style={styles.group}>{children}</View>
+    </View>
+  );
+}
+
+/** One settings row: icon, title, current value, chevron. Rows with children open in place (one at a time). */
+function SettingRow({ icon, title, sub, value, right, open, onPress, children, last, danger, link, testID }: {
+  icon: string; title: string; sub?: string; value?: string; right?: ReactNode; open?: boolean; onPress?: () => void;
+  children?: ReactNode; last?: boolean; danger?: boolean; link?: boolean; testID?: string;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const expandable = !!children && !right;
+  const showBody = !!children && (open || !!right);
+  return (
+    <View style={[!last && styles.rowSep]}>
+      <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.setRow, pressed && onPress && { backgroundColor: colors.segment }]}
+        accessibilityRole="button" accessibilityState={expandable ? { expanded: !!open } : undefined} testID={testID}>
+        <View style={[styles.iconBubble, danger && { backgroundColor: colors.dangerSoft }]}><Text style={styles.iconText}>{icon}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.setTitle, danger && { color: colors.danger }]} numberOfLines={2}>{title}</Text>
+          {sub ? <Text style={styles.setSub} numberOfLines={2}>{sub}</Text> : null}
+        </View>
+        {value ? <Text style={styles.setValue} numberOfLines={1}>{value}</Text> : null}
+        {right ?? (expandable ? <Text style={styles.chev}>{open ? '⌃' : '⌄'}</Text> : link ? <Text style={styles.chev}>›</Text> : null)}
+      </Pressable>
+      {showBody ? <View style={styles.setBody}>{children}</View> : null}
+    </View>
+  );
+}
+
 const useStyles = makeStyles((colors, shadow) => ({
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  heroCard: { padding: 16 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  groupTitle: { fontSize: 12, fontWeight: '800', color: colors.muted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8, marginLeft: 6 },
+  group: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', ...shadow, shadowOpacity: shadow.shadowOpacity / 2, elevation: 1 },
+  rowSep: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 58 },
+  iconBubble: { width: 36, height: 36, borderRadius: 11, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  iconText: { fontSize: 17 },
+  setTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+  setSub: { fontSize: 12, color: colors.muted, marginTop: 2, lineHeight: 16 },
+  setValue: { fontSize: 14, color: colors.muted, fontWeight: '600', maxWidth: '42%' },
+  chev: { fontSize: 18, color: colors.subtle, fontWeight: '700', width: 16, textAlign: 'center' },
+  setBody: { paddingHorizontal: 14, paddingBottom: 14, paddingTop: 2 },
   photoNudge: { marginTop: 14, padding: 12, borderRadius: radius.md, backgroundColor: colors.primarySoft, flexDirection: 'row', alignItems: 'center', gap: 10 },
   photoNudgeText: { flex: 1, fontSize: 13, color: colors.text, lineHeight: 18 },
   photoNudgeCta: { fontSize: 13, fontWeight: '800', color: colors.primary },
@@ -283,7 +333,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   name: { fontSize: 24, fontWeight: '800', color: colors.text },
   phone: { fontSize: 15, color: colors.muted, marginTop: 2 },
   email: { fontSize: 13, color: colors.muted, marginTop: 1 },
-  statsRow: { marginTop: 16, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 12, borderWidth: 1, borderColor: colors.border },
+  statsRow: { marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   stat: { flex: 1, alignItems: 'center' },
   statValue: { fontSize: 16, fontWeight: '800', color: colors.text },
   statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },

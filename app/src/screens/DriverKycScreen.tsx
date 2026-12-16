@@ -3,7 +3,7 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { KeyboardAwareScrollView } from '../components/KeyboardAware';
@@ -15,6 +15,7 @@ import { makeStyles, radius, useTheme } from '../theme';
 import type { KycInfo, KycKind, VehicleType } from '../types';
 import { VEHICLES } from '../utils/format';
 import { usePolling } from '../utils/usePolling';
+import { showAlert } from '../dialog/Dialog';
 
 const DOCS: { kind: KycKind; label: StringKey; icon: string }[] = [
   { kind: 'cnicFront', label: 'kyc.doc.cnicFront', icon: '🪪' },
@@ -79,10 +80,10 @@ function KycStatusView({ onResubmit }: { onResubmit: () => void }) {
       await refresh();
       const r = await api.kyc();
       setInfo(r.kyc);
-      if (r.kyc.status === 'approved') Alert.alert(t('kyc.title'), t('kyc.approvedNow'));
-      else if (r.kyc.status === 'pending') Alert.alert(t('kyc.title'), t('kyc.notApprovedYet'));
+      if (r.kyc.status === 'approved') showAlert(t('kyc.title'), t('kyc.approvedNow'));
+      else if (r.kyc.status === 'pending') showAlert(t('kyc.title'), t('kyc.notApprovedYet'));
     } catch (e: any) {
-      Alert.alert(t('kyc.title'), e.message);
+      showAlert(t('kyc.title'), e.message);
     } finally {
       setBusy(false);
     }
@@ -153,7 +154,7 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
       setSlot(kind, { state: 'done', uri: img.uri });
     } catch (e: any) {
       setSlot(kind, { state: 'error', uri: asset.uri });
-      Alert.alert(t('kyc.pickTitle'), e?.message === 'too large' || !e?.message ? t('kyc.photoError') : e.message);
+      showAlert(t('kyc.pickTitle'), e?.message === 'too large' || !e?.message ? t('kyc.photoError') : e.message);
     }
   }, [t]);
 
@@ -163,7 +164,7 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
       const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, exif: false, allowsEditing: false };
       if (from === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) return Alert.alert(t('kyc.pickTitle'), t('kyc.cameraDenied'));
+        if (!perm.granted) return showAlert(t('kyc.pickTitle'), t('kyc.cameraDenied'));
         res = await ImagePicker.launchCameraAsync({ ...opts, cameraType: kind === 'selfie' ? ImagePicker.CameraType.front : ImagePicker.CameraType.back });
       } else {
         res = await ImagePicker.launchImageLibraryAsync(opts);
@@ -171,13 +172,13 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
       if (res.canceled || !res.assets?.[0]) return;
       await upload(kind, res.assets[0]);
     } catch (e) {
-      Alert.alert(t('kyc.pickTitle'), t('kyc.photoError'));
+      showAlert(t('kyc.pickTitle'), t('kyc.photoError'));
     }
   };
 
   const choose = (kind: KycKind, label: string) => {
     if (slots[kind].state === 'uploading') return;
-    Alert.alert(label, undefined, [
+    showAlert(label, undefined, [
       { text: t('kyc.camera'), onPress: pick(kind, 'camera') },
       { text: t('kyc.gallery'), onPress: pick(kind, 'gallery') },
       { text: t('common.cancel'), style: 'cancel' },
@@ -198,7 +199,7 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
     try {
       const r = await api.submitKyc({ fullName: fullName.trim(), cnic: digits, vehicle: { type, model: model.trim(), plate: plate.trim(), color: color.trim() } });
       setUser(r.user);
-      Alert.alert(t('kyc.submitted'), t('kyc.submittedMsg'));
+      showAlert(t('kyc.submitted'), t('kyc.submittedMsg'));
     } catch (e: any) {
       setError(e.message);
       if (e.data?.missing) setSlots(s => {

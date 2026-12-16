@@ -1,7 +1,7 @@
 // Rider fare payment: choose Cash / Easypaisa / JazzCash / Card when booking, then pay from the ride screen.
 // Online payments go to SkarduRide (commission kept automatically, the captain's share is paid out to them later).
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, Text, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { copyText, launchApp } from '../../modules/skarduride-utils';
@@ -13,6 +13,7 @@ import type { PaymentMethod, PaymentOption, Ride } from '../types';
 import { pkr } from '../utils/format';
 import { KeyboardAwareScrollView } from './KeyboardAware';
 import { Button, Card, Input, Row } from './ui';
+import { showAlert } from '../dialog/Dialog';
 
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown>>;
 const BRAND: Record<PaymentMethod, { badge: string; color: string }> = {
@@ -81,11 +82,11 @@ export function RidePaymentBox({ ride, methods, onRide }: { ride: Ride; methods:
 
   const check = async () => {
     setChecking(true);
-    try { const r = await api.checkRidePayment(ride.id); onRide(r.ride); if (r.ride.payment?.status === 'paid') Alert.alert(t('pay.successTitle'), t('pay.successMsg')); }
-    catch (e: any) { Alert.alert(t('pay.title'), e.message); } finally { setChecking(false); }
+    try { const r = await api.checkRidePayment(ride.id); onRide(r.ride); if (r.ride.payment?.status === 'paid') showAlert(t('pay.successTitle'), t('pay.successMsg')); }
+    catch (e: any) { showAlert(t('pay.title'), e.message); } finally { setChecking(false); }
   };
   const useCash = async () => {
-    try { onRide((await api.setRidePayment(ride.id, 'cash')).ride); } catch (e: any) { Alert.alert(t('pay.title'), e.message); }
+    try { onRide((await api.setRidePayment(ride.id, 'cash')).ride); } catch (e: any) { showAlert(t('pay.title'), e.message); }
   };
 
   return (
@@ -130,25 +131,25 @@ function PayModal({ visible, ride, option, onClose, onRide }: { visible: boolean
     try {
       const r = await api.checkRidePayment(ride.id, cancelled);
       onRide(r.ride);
-      if (r.ride.payment?.status === 'paid') { onClose(); Alert.alert(t('pay.successTitle'), t('pay.successMsg')); }
-      else if (r.ride.payment?.status === 'pending') { onClose(); Alert.alert(t('pay.title'), t('pay.pendingSub')); }
-      else Alert.alert(t('pay.notDone'), t('pay.failedSub'));
-    } catch (e: any) { Alert.alert(t('pay.title'), e.message); }
+      if (r.ride.payment?.status === 'paid') { onClose(); showAlert(t('pay.successTitle'), t('pay.successMsg')); }
+      else if (r.ride.payment?.status === 'pending') { onClose(); showAlert(t('pay.title'), t('pay.pendingSub')); }
+      else showAlert(t('pay.notDone'), t('pay.failedSub'));
+    } catch (e: any) { showAlert(t('pay.title'), e.message); }
   }, [ride.id, onRide, onClose, t]);
 
-  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e: any) { Alert.alert(t('pay.title'), e.message); } finally { setBusy(false); } };
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e: any) { showAlert(t('pay.title'), e.message); } finally { setBusy(false); } };
   const startPage = () => run(async () => { const r = await api.payRideJazzCashCheckout(ride.id); setWeb({ url: r.url, returnPrefix: r.returnPrefix }); });
   const startCard = () => run(async () => { const r = await api.payRideSafepay(ride.id); setWeb({ url: r.url, returnPrefix: r.returnPrefix }); });
   const payWallet = () => run(async () => {
     const r = await api.payRideJazzCashWallet(ride.id, mobile.replace(/\D/g, ''), cnic.replace(/\D/g, ''));
     onRide(r.ride);
-    if (r.payment.status === 'paid') { onClose(); Alert.alert(t('pay.successTitle'), t('pay.successMsg')); }
-    else if (r.payment.status === 'pending') { onClose(); Alert.alert(t('pay.jc.walletTitle'), t('pay.jc.pending')); }
-    else Alert.alert(t('pay.notDone'), r.payment.reason || t('pay.failedSub'));
+    if (r.payment.status === 'paid') { onClose(); showAlert(t('pay.successTitle'), t('pay.successMsg')); }
+    else if (r.payment.status === 'pending') { onClose(); showAlert(t('pay.jc.walletTitle'), t('pay.jc.pending')); }
+    else showAlert(t('pay.notDone'), r.payment.reason || t('pay.failedSub'));
   });
   const submitTid = () => run(async () => {
     const r = await api.payRideEasypaisa(ride.id, tid.replace(/\s+/g, '').toUpperCase());
-    onRide(r.ride); onClose(); Alert.alert(t('ep.sentTitle'), t('pay.ep.sent'));
+    onRide(r.ride); onClose(); showAlert(t('ep.sentTitle'), t('pay.ep.sent'));
   });
   const payTo = option.payTo;
   const copy = async () => { if (payTo && (await copyText(payTo.number))) { setCopied(true); setTimeout(() => setCopied(false), 2500); } };

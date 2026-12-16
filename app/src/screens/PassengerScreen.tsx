@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { Avatar } from '../components/Avatar';
@@ -23,6 +23,9 @@ import { useComms } from '../chat/Comms';
 import { RideCommsButtons } from '../chat/RideComms';
 import { Celebration, PriceTag, RewardPill, WelcomeBanner, useRewards, type CelebrationInfo } from '../rewards/Rewards';
 import { onceTracker, optionPrice, ridePrice, showWelcome } from '../rewards/logic';
+import { SlideSheet } from '../components/SlideSheet';
+import { rideSheetDefaultOpen } from '../components/sheetLogic';
+import { showAlert } from '../dialog/Dialog';
 
 const celebrateOnce = onceTracker(); // v2.3 P5: confetti once per discounted ride
 
@@ -50,6 +53,7 @@ export default function PassengerScreen() {
   const [estimating, setEstimating] = useState(false);
   const [rideRoute, setRideRoute] = useState<[number, number][] | null>(null);
   const [sheetH, setSheetH] = useState(360); // the map keeps pins, car and route above the bottom sheet
+  const [sheetOpen, setSheetOpen] = useState(false); // slide-up sheet: compact (big map) or open (details)
   const payMethods = usePaymentMethods();
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   // If a method gets switched off on the server, fall back to cash.
@@ -118,7 +122,7 @@ export default function PassengerScreen() {
           sub: left > 0 ? t('rw.cel.riderSub', { n: last.reward.n, of: last.reward.of, left }) : t('rw.cel.riderLast') });
       }
     }
-    else if (last.cancelledBy !== 'passenger') Alert.alert(t('p.noCaptainTitle'), t('p.noCaptain'));
+    else if (last.cancelledBy !== 'passenger') showAlert(t('p.noCaptainTitle'), t('p.noCaptain'));
   }, [t, observeRide]);
   useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
 
@@ -138,6 +142,11 @@ export default function PassengerScreen() {
   const tracked = useTrackedRoute(carPos, legTarget, live && carPos ? `${live.id}:${live.status === 'ontrip' ? 'drop' : 'pickup'}` : null);
   const trackStale = !!live?.tracking?.stale;
 
+  // Slide-up sheet default per step: choosing a ride starts compact; a ride is open while searching (Cancel is there)
+  // and compact once a captain is on the way, so the map with the car is big.
+  const rideStatus = ride?.status ?? null;
+  useEffect(() => { setSheetOpen(rideStatus ? rideSheetDefaultOpen(rideStatus) : false); }, [rideStatus, ride?.id, !!(pickup && drop)]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
 
   const onMapTap = useCallback(async (p: LatLng) => {
@@ -151,7 +160,7 @@ export default function PassengerScreen() {
   const useMyLocationFor = async (field: Field) => {
     setPicker(null);
     const p = location ?? (await locate());
-    if (!p) return Alert.alert(t('p.locationTitle'), t('p.locationDenied'));
+    if (!p) return showAlert(t('p.locationTitle'), t('p.locationDenied'));
     setPlace(field, { ...p, name: await reverseGeocode(p) });
   };
 
@@ -164,7 +173,7 @@ export default function PassengerScreen() {
       liveBus.invalidate('history');
     } catch (e: any) {
       if (e.data?.ride) setRide(e.data.ride);
-      else Alert.alert(t('p.requestTitle'), e.message);
+      else showAlert(t('p.requestTitle'), e.message);
     } finally {
       setBusy(false);
     }
@@ -172,7 +181,7 @@ export default function PassengerScreen() {
 
   const cancelRide = () => {
     if (!ride) return;
-    Alert.alert(t('p.cancelTitle'), t('p.cancelMsg'), [
+    showAlert(t('p.cancelTitle'), t('p.cancelMsg'), [
       { text: t('common.no'), style: 'cancel' },
       {
         text: t('p.cancelYes'), style: 'destructive', onPress: async () => {
@@ -180,10 +189,10 @@ export default function PassengerScreen() {
           const prev = ride;
           dropped.current.add(prev.id);
           try { await optimistic<Ride | null, unknown>(prev, null, setRide, () => api.cancelRide(prev.id, 'passenger cancelled')); liveBus.invalidate('history'); }
-          catch (e: any) { dropped.current.delete(prev.id); Alert.alert(t('common.cancel'), e.message); }
+          catch (e: any) { dropped.current.delete(prev.id); showAlert(t('common.cancel'), e.message); }
         },
       },
-    ]);
+    ], { icon: "🚫" });
   };
 
   const submitRating = async (skip = false) => {
@@ -204,6 +213,13 @@ export default function PassengerScreen() {
     : live.status === 'arriving' || (live.status === 'accepted' && tracked.etaMin === 0) ? t('trk.here')
     : `${t('trk.min', { n: tracked.etaMin })}<small>${km(tracked.remainingKm ?? 0)}</small>`;
   const swap = () => { setPickup(drop); setDrop(pickup); };
+  // Which bottom sheet: the slide-up one while choosing a ride or riding, a plain one on home / rating.
+  const slide: 'ride' | 'choose' | null = finished ? null : ride ? 'ride' : pickup && drop ? 'choose' : null;
+  const recenterAbove = (
+    <Pressable style={styles.recenterFloat} onPress={() => mapRef.current?.recenter()} accessibilityLabel={t('map.recenter')} testID="recenter">
+      <LocateIcon color={colors.primary} active />
+    </Pressable>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -261,61 +277,77 @@ export default function PassengerScreen() {
         </View>
       )}
 
-      <Pressable style={[styles.recenter, { bottom: (mapPick ? 30 : sheetH + 12) + insets.bottom }]} onPress={() => mapRef.current?.recenter()} accessibilityLabel={t('map.recenter')} testID="recenter">
-        <LocateIcon color={colors.primary} active />
-      </Pressable>
+      {/* Recenter: floats above the static sheets here; rides on top of the slide-up sheet below. */}
+      {mapPick || !slide ? (
+        <Pressable style={[styles.recenter, { bottom: (mapPick ? 30 : sheetH + 12) + insets.bottom }]} onPress={() => mapRef.current?.recenter()} accessibilityLabel={t('map.recenter')} testID="recenter">
+          <LocateIcon color={colors.primary} active />
+        </Pressable>
+      ) : null}
 
-      {/* Bottom sheet */}
-      {!mapPick && (
+      {/* Bottom sheet. Choosing a ride and the live ride use the slide-up sheet (OTA polish): compact by default
+          so the map stays big; drag up or tap for details. Home and the rating panel stay a plain sheet. */}
+      {!mapPick && slide === 'ride' && ride ? (
+        <SlideSheet key={`ride-${ride.id}`} expanded={sheetOpen} onExpandedChange={setSheetOpen} onRestHeight={setSheetH} testID="ride-sheet"
+          hint={{ open: t('sheet.more'), close: t('sheet.less') }}
+          above={recenterAbove}
+          header={<ActiveRideSummary ride={ride} eta={live ? { min: tracked.etaMin, km: tracked.remainingKm, stale: trackStale } : null} />}>
+          <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} />
+        </SlideSheet>
+      ) : !mapPick && slide === 'choose' ? (
+        <SlideSheet key="choose" expanded={sheetOpen} onExpandedChange={setSheetOpen} onRestHeight={setSheetH} testID="choose-sheet"
+          hint={{ open: t('sheet.more'), close: t('sheet.less') }}
+          above={recenterAbove}
+          header={
+            <View>
+              <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+                <Text style={styles.h2}>{t('p.chooseRide')}</Text>
+                {estimate ? <Text style={styles.meta}>{km(estimate.distanceKm)} · {mins(estimate.durationMin)}</Text> : null}
+              </Row>
+              <Row style={{ gap: 8 }}>
+                {(['bike', 'mini', 'car'] as VehicleType[]).map(v => {
+                  const opt = estimate?.options.find(o => o.type === v);
+                  const active = vehicle === v;
+                  return (
+                    <Pressable key={v} style={[styles.vchip, active && styles.optActive]} onPress={() => setVehicle(v)} accessibilityRole="radio" accessibilityState={{ selected: active }} testID={`vehicle-${v}`}>
+                      <Text style={styles.vchipIcon}>{VEHICLES[v].icon}</Text>
+                      <Text style={styles.vchipTitle} numberOfLines={1}>{VEHICLES[v].label}</Text>
+                      {opt ? <PriceTag {...optionPrice(opt)!} size={15} style={{ alignItems: 'center' }} testID={`fare-${v}`} /> : <Text style={styles.optFare}>{estimating ? '…' : '—'}</Text>}
+                    </Pressable>
+                  );
+                })}
+              </Row>
+            </View>
+          }
+          footer={
+            <View>
+              <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={requestRide} loading={busy} disabled={!estimate} testID="book-ride" />
+              <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
+            </View>
+          }>
+          <View style={styles.opt}>
+            <Text style={styles.optIcon}>{VEHICLES[vehicle].icon}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.optTitle}>{VEHICLES[vehicle].label}</Text>
+              <Text style={styles.optDesc}>{t(VEHICLES[vehicle].descKey)}</Text>
+            </View>
+          </View>
+          {(() => {
+            const o = estimate?.options.find(x => x.type === vehicle);
+            return o?.discount && estimate?.reward ? (
+              <View style={styles.appliedRow} testID="reward-applied">
+                <Text style={styles.appliedText}>{t('rw.applied', { amount: pkr(o.discount) })}</Text>
+                <Text style={styles.appliedCount}>{estimate.reward.n}/{estimate.reward.of}</Text>
+              </View>
+            ) : null;
+          })()}
+          {payMethods.length > 1 ? <View style={{ marginTop: 10 }}><PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /></View> : null}
+        </SlideSheet>
+      ) : !mapPick && (
         <View style={[styles.sheet, { paddingBottom: 12 }]} onLayout={e => setSheetH(Math.round(e.nativeEvent.layout.height))}>
           <View style={styles.handle} />
           {finished ? (
             <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="rating-scroll">
               <RatingPanel ride={finished} methods={payMethods} onRide={setFinished} stars={stars} setStars={setStars} onSubmit={() => submitRating()} onSkip={() => submitRating(true)} />
-            </ScrollView>
-          ) : ride ? (
-            // v2.3: captain details + actions scroll (was fixed and got cut off on small screens / with the payment box).
-            <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled" testID="active-ride-scroll">
-              <ActiveRidePanel ride={ride} methods={payMethods} onRide={setRide} onCancel={cancelRide} eta={live ? { min: tracked.etaMin, km: tracked.remainingKm, stale: trackStale } : null} />
-            </ScrollView>
-          ) : pickup && drop ? (
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-                <Text style={styles.h2}>{t('p.chooseRide')}</Text>
-                {estimate ? <Text style={styles.meta}>{km(estimate.distanceKm)} · {mins(estimate.durationMin)}</Text> : null}
-              </Row>
-              {(['bike', 'mini', 'car'] as VehicleType[]).map(v => {
-                const opt = estimate?.options.find(o => o.type === v);
-                const active = vehicle === v;
-                return (
-                  <Pressable key={v} style={[styles.opt, active && styles.optActive]} onPress={() => setVehicle(v)}>
-                    <Text style={styles.optIcon}>{VEHICLES[v].icon}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.optTitle}>{VEHICLES[v].label}</Text>
-                      <Text style={styles.optDesc}>{t(VEHICLES[v].descKey)}</Text>
-                    </View>
-                    {opt ? <PriceTag {...optionPrice(opt)!} testID={`fare-${v}`} /> : <Text style={styles.optFare}>{estimating ? '…' : '—'}</Text>}
-                  </Pressable>
-                );
-              })}
-              {(() => {
-                const o = estimate?.options.find(x => x.type === vehicle);
-                return o?.discount && estimate?.reward ? (
-                  <View style={styles.appliedRow} testID="reward-applied">
-                    <Text style={styles.appliedText}>{t('rw.applied', { amount: pkr(o.discount) })}</Text>
-                    <Text style={styles.appliedCount}>{estimate.reward.n}/{estimate.reward.of}</Text>
-                  </View>
-                ) : null;
-              })()}
-              {payMethods.length > 1 ? <PaymentChoice methods={payMethods} value={payMethod} onChange={setPayMethod} /> : null}
-              <Button
-                title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')}
-                onPress={requestRide}
-                loading={busy}
-                disabled={!estimate}
-                style={{ marginTop: 10 }}
-              />
-              <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </ScrollView>
           ) : (
             <View>
@@ -354,7 +386,8 @@ export default function PassengerScreen() {
 }
 
 type Eta = { min: number | null; km: number | null; stale: boolean } | null;
-function ActiveRidePanel({ ride, methods, onRide, onCancel, eta }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void; eta?: Eta }) {
+/** Always-visible top of the ride sheet: status, live ETA and a compact captain line (plate + call / message). */
+function ActiveRideSummary({ ride, eta }: { ride: Ride; eta?: Eta }) {
   const styles = useStyles();
   const { t } = useT();
   const s = statusText(ride.status, t);
@@ -366,33 +399,51 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel, eta }: { ride: Ride;
     : t('trk.toPickup', { min: t('trk.min', { n: eta.min }), km: km(eta.km) });
   return (
     <View>
-      <Row style={{ gap: 10, marginBottom: 4 }}>
+      <Row style={{ gap: 10, marginBottom: 2 }}>
         <View style={[styles.pulse, { backgroundColor: s.color }]} />
-        <Text style={styles.h2}>{s.title}</Text>
+        <Text style={[styles.h2, { flex: 1 }]} numberOfLines={1}>{s.title}</Text>
+        <PriceTag {...ridePrice(ride)} size={17} testID="ride-fare-top" />
       </Row>
-      <Text style={styles.meta}>{s.sub}</Text>
       {etaLine ? (
         <View style={styles.etaBox} testID="live-eta">
           <Text style={styles.etaText} numberOfLines={2}>{etaLine}</Text>
           {eta?.stale ? <Text style={styles.etaStale}>{t('trk.lastSeen')}</Text> : null}
         </View>
+      ) : <Text style={styles.meta} numberOfLines={2}>{s.sub}</Text>}
+      {c ? (
+        <Row style={{ gap: 10, marginTop: 12 }}>
+          <Avatar name={c.name} uri={c.avatarUrl} size={42} testID="captain-avatar" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.capName} numberOfLines={1}>{c.name}  <Text style={styles.capRating}>★ {c.rating.toFixed(1)}</Text></Text>
+            <Text style={styles.meta} numberOfLines={1}>{c.vehicle.color} {c.vehicle.model}</Text>
+          </View>
+          <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
+        </Row>
       ) : null}
+      {c ? <RideCommsButtons ride={ride} style={{ marginTop: 10 }} /> : null}
+    </View>
+  );
+}
 
+/** The part of the ride sheet that slides open: captain + vehicle details, trip, payment, cancel. */
+function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; methods: PaymentOption[]; onRide: (r: Ride) => void; onCancel: () => void }) {
+  const styles = useStyles();
+  const { t } = useT();
+  const s = statusText(ride.status, t);
+  const c = ride.captain;
+  return (
+    <View>
+      {c ? <Text style={styles.meta}>{s.sub}</Text> : null}
       {c ? (
         <Card style={styles.captain}>
           <Row style={{ gap: 12 }}>
-            <Avatar name={c.name} uri={c.avatarUrl} size={56} testID="captain-avatar" />
+            {c.vehiclePhotoUrl ? <Image source={{ uri: mediaUri(c.vehiclePhotoUrl, API_URL) }} style={styles.vehPhoto} resizeMode="cover" /> : <Text style={{ fontSize: 34 }}>{VEHICLES[ride.vehicleType].icon}</Text>}
             <View style={{ flex: 1 }}>
-              <Text style={styles.capName} numberOfLines={1}>{c.name}</Text>
               <Text style={styles.capRating}>★ {c.rating.toFixed(1)}{c.ratingCount ? <Text style={styles.meta}>  ({c.ratingCount})</Text> : null}</Text>
-              <Text style={styles.meta} numberOfLines={1}>{c.vehicle.color} {c.vehicle.model}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end', gap: 6 }}>
-              {c.vehiclePhotoUrl ? <Image source={{ uri: mediaUri(c.vehiclePhotoUrl, API_URL) }} style={styles.vehThumb} resizeMode="cover" /> : null}
-              <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
+              <Text style={styles.meta} numberOfLines={2}>{c.vehicle.color} {c.vehicle.model}</Text>
+              <View style={[styles.plate, { alignSelf: 'flex-start', marginTop: 6 }]}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
             </View>
           </Row>
-          <RideCommsButtons ride={ride} style={{ marginTop: 12 }} />
         </Card>
       ) : null}
 
@@ -448,6 +499,10 @@ const useStyles = makeStyles((colors, shadow) => ({
   banner: { position: 'absolute', left: 14, right: 14, backgroundColor: colors.dark, borderRadius: radius.md, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', ...shadow },
   bannerText: { color: '#fff', fontWeight: '700', flex: 1 },
   bannerCancel: { color: colors.accent, fontWeight: '800' },
+  recenterFloat: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 12, width: 46, height: 46, borderRadius: 23, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
+  vchip: { flex: 1, alignItems: 'center', paddingVertical: 8, paddingHorizontal: 4, borderRadius: radius.md, borderWidth: 2, borderColor: colors.border, gap: 2 },
+  vchipIcon: { fontSize: 24 },
+  vchipTitle: { fontSize: 13, fontWeight: '700', color: colors.text },
   recenter: { position: 'absolute', right: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingTop: 8, ...shadow },
   handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.border, marginBottom: 12 },
@@ -471,6 +526,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   etaStale: { color: colors.muted, fontSize: 12, marginTop: 2 },
   nearChip: { position: 'absolute', alignSelf: 'center', backgroundColor: colors.card, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14, ...shadow },
   nearText: { color: colors.text, fontWeight: '700', fontSize: 13 },
+  vehPhoto: { width: 120, height: 84, borderRadius: 10, backgroundColor: colors.segment },
   vehThumb: { width: 64, height: 48, borderRadius: 8, backgroundColor: colors.segment },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
   capRating: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 1 },
