@@ -34,6 +34,7 @@ export const en = {
   'common.cash': 'Cash',
   'common.pinned': 'Pinned location',
   'map.error': "Couldn't load the map. Please check your internet connection.",
+  'map.retry': 'Tap to try again',
   // v2.3 P3: live tracking + navigation
   'trk.min': '{n} min',
   'trk.here': 'Here',
@@ -721,6 +722,7 @@ export const ur: Record<StringKey, string> = {
   'common.cash': 'Cash',
   'common.pinned': 'Pinned location',
   'map.error': 'Map load nahi ho saka. Internet check karein.',
+  'map.retry': 'Dobara koshish karne ke liye tap karein',
   // v2.3 P3: live tracking + navigation
   'trk.min': '{n} min',
   'trk.here': 'Pohanch gaye',

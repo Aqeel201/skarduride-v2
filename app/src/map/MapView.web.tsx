@@ -5,6 +5,7 @@ import type { MapHandle, MapState } from './MapView';
 import type { LatLng } from '../types';
 import { useT } from '../i18n/LanguageContext';
 import { mapHtml } from './mapHtml';
+import { MAP_HEALTH, mapMsgAction, reloadDelayMs } from './mapHealth';
 
 // Web build (used for previews/tests): same MapLibre page inside an iframe.
 const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; onFollow?: (on: boolean) => void }>(function MapView({ onTap, onFollow, ...state }, ref) {
@@ -15,7 +16,11 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; 
   const json = JSON.stringify(state);
   // A blob URL (not srcDoc) keeps the page's origin, which MapLibre's web workers need.
   const { t } = useT();
-  const src = useMemo(() => URL.createObjectURL(new Blob([mapHtml(t('map.error'), isDark)], { type: 'text/html' })), [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
+  // `gen` bumps reload the page when it reports it cannot draw (same self-healing rules as the phone, see mapHealth.ts).
+  const [gen, setGen] = useState(0);
+  const attempts = useRef(0);
+  const src = useMemo(() => URL.createObjectURL(new Blob([mapHtml(t('map.error'), isDark)], { type: 'text/html' })), [isDark, gen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const jsonRef = useRef('{}');
   useEffect(() => { setReady(false); return () => URL.revokeObjectURL(src); }, [src]);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
@@ -27,8 +32,16 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; 
       if (e.source !== frame.current?.contentWindow) return;
       try {
         const m = JSON.parse(e.data);
-        if (m.type === 'ready') setReady(true);
-        else if (m.type === 'tap') tapRef.current?.({ lat: m.lat, lng: m.lng });
+        const act = mapMsgAction(m);
+        if (act === 'booted') setReady(false);
+        else if (act === 'ready') {
+          setReady(true);
+          const w = frame.current?.contentWindow as (Window & { setMapState?: (s: unknown) => void }) | null | undefined;
+          w?.setMapState?.(JSON.parse(jsonRef.current));
+        } else if (act === 'reload') {
+          setReady(false);
+          if (attempts.current < MAP_HEALTH.maxAutoReloads) setTimeout(() => setGen(g => g + 1), reloadDelayMs(attempts.current++));
+        } else if (m.type === 'tap') tapRef.current?.({ lat: m.lat, lng: m.lng });
         else if (m.type === 'follow') followRef.current?.(!!m.on);
         else if (m.type === 'link' && /^https:\/\//.test(m.url)) window.open(m.url, '_blank', 'noopener');
       } catch {}
@@ -36,6 +49,13 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  jsonRef.current = json;
+  useEffect(() => {
+    if (ready) return;
+    const id = setTimeout(() => { if (attempts.current < MAP_HEALTH.maxAutoReloads) { attempts.current++; setGen(g => g + 1); } }, MAP_HEALTH.bootTimeoutMs);
+    return () => clearTimeout(id);
+  }, [ready, gen]);
 
   useEffect(() => {
     const w = frame.current?.contentWindow as (Window & { setMapState?: (s: unknown) => void }) | null | undefined;
