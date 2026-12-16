@@ -6,14 +6,17 @@ import type { LatLng } from '../types';
 import { useT } from '../i18n/LanguageContext';
 import { mapHtml } from './mapHtml';
 import { MAP_HEALTH, mapMsgAction, reloadDelayMs } from './mapHealth';
+import { useMapType } from './mapType';
+import { MAP_TYPE_GAP, MapTypeButton } from './MapTypeButton';
 
 // Web build (used for previews/tests): same MapLibre page inside an iframe.
-const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; onFollow?: (on: boolean) => void }>(function MapView({ onTap, onFollow, ...state }, ref) {
+const MapView = forwardRef<MapHandle, Omit<MapState, 'satellite'> & { onTap?: (p: LatLng) => void; onFollow?: (on: boolean) => void; mapTypeTop?: number }>(function MapView({ onTap, onFollow, mapTypeTop, ...state }, ref) {
   const { colors, isDark } = useTheme();
   const styles = useStyles();
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
-  const json = JSON.stringify(state);
+  const [mapType, setMapType] = useMapType();
+  const json = JSON.stringify({ ...state, satellite: mapType === 'satellite' });
   // A blob URL (not srcDoc) keeps the page's origin, which MapLibre's web workers need.
   const { t } = useT();
   // `gen` bumps reload the page when it reports it cannot draw (same self-healing rules as the phone, see mapHealth.ts).
@@ -74,6 +77,7 @@ const MapView = forwardRef<MapHandle, MapState & { onTap?: (p: LatLng) => void; 
           <ActivityIndicator color={colors.primary} size="large" />
         </View>
       )}
+      <MapTypeButton type={mapType} onChange={setMapType} top={mapTypeTop ?? (state.attribTop ?? 0) + MAP_TYPE_GAP} />
     </View>
   );
 });

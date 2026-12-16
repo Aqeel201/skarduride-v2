@@ -62,7 +62,7 @@
 | Part | Stack |
 | --- | --- |
 | Mobile app | Expo SDK 58, React Native 0.88, TypeScript |
-| Map | MapLibre GL JS in a WebView with free OpenFreeMap tiles (no API key, no billing) |
+| Map | MapLibre GL JS in a WebView with free OpenFreeMap tiles, Google-Maps-like colours, optional free satellite (EOxCloudless 2016, CC BY 4.0); no API key, no billing. See docs/MAP.md |
 | Routing / search | OSRM public server, Nominatim + built-in list of Skardu places |
 | Backend | Node.js, Express, Mongoose, JWT, deployed as a Vercel serverless function |
 | Database | MongoDB Atlas (free M0) |
