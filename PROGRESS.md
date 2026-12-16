@@ -310,6 +310,8 @@ Rider aur captain ab app ke andar **WhatsApp jaisi chat** aur **free internet ca
 
 **Tests:** backend unit **58** ✅ (+8 chat rules) · end-to-end **364** ✅ (+86 `test/v23p4.js`: access window, text / photo / doc / location, idempotent clientId, delivered + seen, typing, limits + rate limit, report, push sirf jab chat band, call offer / answer / ICE, glare, decline, cancel = missed, timeout, call lines, admin view, captain-leaves privacy, 1 ghante baad read-only) · app tests **37** ✅ (+14 `test/comms.test.ts`: ticks, merge / dedupe, poll cursor, day separators PK time, formatting, document types, unread badge, call poll speed, end reasons, incoming once / fresh only, ICE batching) · push config ✅ · typecheck ✅.
 
+**Previews:** `phase4-rider-ride-card-light` (Message + unread badge + Call), `phase4-rider-chat-light-en` (ticks, typing bubble, quick replies), `phase4-captain-chat-dark-ur`, `phase4-attachments-dark-ur` (photo, location card, PDF, call line), `phase4-attach-sheet-light`, `phase4-incoming-call-light`, `phase4-in-call-dark` (**asli WebRTC call** do browser pages ke darmiyan, server signalling se connect hui, timer chal raha), `phase4-captain-ride-card-dark-ur`, `phase4-admin-rides-light`, `phase4-admin-chat-light` + **`phase4-overview.png`**. Tooling: `/workspace/work/v23p4/` (server :4091, `seed4.js`, `shoot4.py`).
+
 ### 📘 Seekho: Polling se "real-time" chat (bina websockets)
 - **File:** `app/src/chat/ChatScreen.tsx` (`useChat`), `backend/src/routes/chat.js` (`GET /rides/:id/chat?after=`)
 - **Concept:** Vercel serverless function lambi connection nahi rakh sakti. Is liye app har 1.5 s poochti hai "is waqt ke **baad** kya naya hai?" (`after=` cursor). Jawab chhota hota hai, aur wohi jawab typing / seen bhi le aata hai.
