@@ -253,6 +253,39 @@ function CaptainDashboard() {
   );
   const refreshCtl = <RefreshControl refreshing={pulling} onRefresh={pullRefresh} colors={[colors.primary]} tintColor={colors.primary} progressBackgroundColor={colors.card} />;
   const hint = { open: t('sheet.more'), close: t('sheet.less') };
+  const hasRequests = online && !blocked && requests.length > 0;
+  const requestsBlock = (
+    <>
+      <Text style={styles.section}>{online ? t('c.newRequests', { n: requests.length }) : t('c.requests')}</Text>
+      {blocked ? (
+        <Empty icon="⛔" title={t('c.blockedTitle')} sub={t('c.blockedPay')} />
+      ) : !online ? (
+        <Empty icon="😴" title={t('c.offlineTitle')} sub={t('c.offlineSub')} />
+      ) : requests.length === 0 ? (
+        <Empty icon="📡" title={t('c.waiting')} sub={t('c.checking', { s: POLL_MS / 1000 })} />
+      ) : (
+        requests.map(r => (
+          <Card key={r.id} style={{ marginBottom: 12 }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={styles.fare}>{pkr(r.fare)}</Text>
+              <Text style={styles.meta}>{r.awayKm != null ? t('c.away', { km: r.awayKm }) : ''}{timeAgo(r.createdAt, t)}</Text>
+            </Row>
+            <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
+            <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
+            {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
+            <Row style={{ gap: 10, marginTop: 10 }}>
+              <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.reqName} numberOfLines={1}>{r.passenger?.name}  <Text style={{ color: colors.accent }}>★ {r.passenger?.rating.toFixed(1)}</Text></Text>
+                <Text style={[styles.meta, { marginTop: 0 }]}>{t('c.trip', { km: km(r.distanceKm) })}</Text>
+              </View>
+            </Row>
+            <Button title={t('c.accept')} onPress={() => accept(r.id)} loading={busyId === r.id} style={{ marginTop: 12, height: 48 }} />
+          </Card>
+        ))
+      )}
+    </>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -337,6 +370,8 @@ function CaptainDashboard() {
               ) : null}
             </Row>
           }>
+          {/* New requests go first so an auto-opened sheet shows them straight away. */}
+          {hasRequests ? requestsBlock : null}
           <OverdueBanner data={commissionInfo} onPaid={setCommission} />
           {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
           {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
@@ -347,34 +382,7 @@ function CaptainDashboard() {
               <Stat label={t('c.week')} value={pkr(earnings.week.net)} />
             </Row>
           ) : null}
-          <Text style={styles.section}>{online ? t('c.newRequests', { n: requests.length }) : t('c.requests')}</Text>
-          {blocked ? (
-            <Empty icon="⛔" title={t('c.blockedTitle')} sub={t('c.blockedPay')} />
-          ) : !online ? (
-            <Empty icon="😴" title={t('c.offlineTitle')} sub={t('c.offlineSub')} />
-          ) : requests.length === 0 ? (
-            <Empty icon="📡" title={t('c.waiting')} sub={t('c.checking', { s: POLL_MS / 1000 })} />
-          ) : (
-            requests.map(r => (
-              <Card key={r.id} style={{ marginBottom: 12 }}>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Text style={styles.fare}>{pkr(r.fare)}</Text>
-                  <Text style={styles.meta}>{r.awayKm != null ? t('c.away', { km: r.awayKm }) : ''}{timeAgo(r.createdAt, t)}</Text>
-                </Row>
-                <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
-                <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
-                {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
-                <Row style={{ gap: 10, marginTop: 10 }}>
-                  <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reqName} numberOfLines={1}>{r.passenger?.name}  <Text style={{ color: colors.accent }}>★ {r.passenger?.rating.toFixed(1)}</Text></Text>
-                    <Text style={[styles.meta, { marginTop: 0 }]}>{t('c.trip', { km: km(r.distanceKm) })}</Text>
-                  </View>
-                </Row>
-                <Button title={t('c.accept')} onPress={() => accept(r.id)} loading={busyId === r.id} style={{ marginTop: 12, height: 48 }} />
-              </Card>
-            ))
-          )}
+          {hasRequests ? null : requestsBlock}
           {earnings ? (
             <Card style={{ marginTop: 8 }}>
               <Text style={styles.section}>{t('c.summary')}</Text>

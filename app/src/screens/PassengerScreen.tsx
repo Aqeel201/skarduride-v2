@@ -437,15 +437,11 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
       {c ? (
         <Card style={styles.captain}>
           <Row style={{ gap: 12 }}>
-            <Avatar name={c.name} uri={c.avatarUrl} size={56} />
+            {c.vehiclePhotoUrl ? <Image source={{ uri: mediaUri(c.vehiclePhotoUrl, API_URL) }} style={styles.vehPhoto} resizeMode="cover" /> : <Text style={{ fontSize: 34 }}>{VEHICLES[ride.vehicleType].icon}</Text>}
             <View style={{ flex: 1 }}>
-              <Text style={styles.capName} numberOfLines={1}>{c.name}</Text>
               <Text style={styles.capRating}>★ {c.rating.toFixed(1)}{c.ratingCount ? <Text style={styles.meta}>  ({c.ratingCount})</Text> : null}</Text>
-              <Text style={styles.meta} numberOfLines={1}>{c.vehicle.color} {c.vehicle.model}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end', gap: 6 }}>
-              {c.vehiclePhotoUrl ? <Image source={{ uri: mediaUri(c.vehiclePhotoUrl, API_URL) }} style={styles.vehThumb} resizeMode="cover" /> : null}
-              <View style={styles.plate}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
+              <Text style={styles.meta} numberOfLines={2}>{c.vehicle.color} {c.vehicle.model}</Text>
+              <View style={[styles.plate, { alignSelf: 'flex-start', marginTop: 6 }]}><Text style={styles.plateText}>{c.vehicle.plate}</Text></View>
             </View>
           </Row>
         </Card>
@@ -530,6 +526,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   etaStale: { color: colors.muted, fontSize: 12, marginTop: 2 },
   nearChip: { position: 'absolute', alignSelf: 'center', backgroundColor: colors.card, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14, ...shadow },
   nearText: { color: colors.text, fontWeight: '700', fontSize: 13 },
+  vehPhoto: { width: 120, height: 84, borderRadius: 10, backgroundColor: colors.segment },
   vehThumb: { width: 64, height: 48, borderRadius: 8, backgroundColor: colors.segment },
   capName: { fontSize: 16, fontWeight: '700', color: colors.text },
   capRating: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 1 },

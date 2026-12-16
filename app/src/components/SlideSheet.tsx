@@ -68,9 +68,12 @@ export function SlideSheet({ header, children, footer, above, expanded, onExpand
   useEffect(() => { if (headerH > 0) onRestHeight?.(restH); }, [restH, headerH]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = useRef(0);
+  const isDrag = (g: { dx: number; dy: number }) => targetRef.current > 0 && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2;
   const pan = useRef(PanResponder.create({
     // Taps go to the buttons inside the header; a clear vertical drag moves the sheet.
-    onMoveShouldSetPanResponderCapture: (_e, g) => targetRef.current > 0 && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+    onMoveShouldSetPanResponderCapture: (_e, g) => isDrag(g),
+    onMoveShouldSetPanResponder: (_e, g) => isDrag(g),
+    onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => { dragging.current = true; anim.stopAnimation(); start.current = cur.current; },
     onPanResponderMove: (_e, g) => { anim.setValue(Math.max(0, Math.min(targetRef.current, start.current - g.dy))); },
     onPanResponderRelease: (_e, g) => {
@@ -123,7 +126,7 @@ const useStyles = makeStyles((colors, shadow) => ({
   card: { backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingTop: PAD_TOP, paddingBottom: PAD_BOTTOM, ...shadow, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
   handleArea: { height: HANDLE_H, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 44, height: 5, borderRadius: 3, backgroundColor: colors.border },
-  header: { paddingHorizontal: 20 },
+  header: { paddingHorizontal: 20, userSelect: 'none' } as any,
   hint: { alignSelf: 'center', fontSize: 11, fontWeight: '700', color: colors.subtle, marginTop: 6, marginBottom: 2, letterSpacing: 0.3 },
   body: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8 },
   footer: { paddingHorizontal: 20, paddingTop: 8 },
