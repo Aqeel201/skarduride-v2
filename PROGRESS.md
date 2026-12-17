@@ -433,3 +433,22 @@ const chargeableMin = Math.max(0, Math.floor((waitedSec - w.freeMin * 60) / 60))
 ```js
 const applies = !!(cfg.waitEnabled && riderApp && captainApp);
 ```
+
+## ✅ 18 Dec 2026 (raat ka feature): Demand pricing (surge) + Quiet time — release v1.3.3
+
+Rider **2.3.3 (vc13)** / Captain **1.1.3 (vc5)**, poora release (APK + GitHub Release + Vercel), OTA nahi. Tafseel: `docs/SURGE.md`.
+
+- **Kaise:** rider ke pickup ke 3 km mein pichle 10 min ke riders (demand) vs free online captains (supply). Riders zyada → kiraya **upar** (`1 + (ratio−1)×0.25`, 0.05 par neeche round, max **1.5x**). Bohat free captains (≥3, aur riders ke 3 guna) → **Quiet time 0.9x** = 10% tak off.
+- **Captain ki kamai kabhi kam nahi:** surge = captain ko zyada fare (commission wahi %). Quiet time = fare wahi rehta hai, rider ka discount **SkarduRide ke hissay** se (welcome offer jaisa, cash ride par payout mein captain ko wapas) aur **commission se kabhi zyada nahi**. Welcome offer ke sath stack nahi.
+- **Rider:** vehicle options ke upar "⚡ High demand · fares 1.5x" / "🔥 Busy" (amber) ya "🌙 Quiet time · up to 10% off" (green). Book karte waqt app wohi multiplier bhejti hai jo dikhaya; demand barh jaye to server 409 deta hai aur app "Fare went up… Book at Rs X?" poochti hai. Ride card par "Booked during high demand (1.25x)" / "Quiet time: Rs 30 off".
+- **Captain:** "Busy areas" card (ilaqay ka naam, riders vs captains, kitna door; tap = directions) + map par narangi heat circles "1.3x" labels ke sath; request card par "⚡ 1.25x surge · +Rs 80 for you".
+- **Admin → Rides → Demand pricing (surge):** on/off, max multiplier, step, min requests, quiet on/off + multiplier, idle captains, radius, window; live areas table; 24h surge rides (+captains ko extra) aur quiet rides (SkarduRide ka discount). Rides table mein ⚡ / 🌙 tag.
+- **Purani apps:** sirf `X-SR-Features: surge` bhejne wali app (Rider 2.3.3+) par. Purani rider app = normal kiraya, koi 409 nahi. Purani Captain app surge ride ka (zyada) fare aur quiet ride par purani "Rider pays · you earn full" line dekhti hai.
+
+### 📘 Seekho: demand/supply se multiplier
+- **File:** `backend/src/surge.js` (`multiplierFor`, `quietDiscount`)
+```js
+const ratio = demand / Math.max(1, supply);
+const m = Math.min(cfg.maxMultiplier, Math.floor((1 + (ratio - 1) * cfg.stepPerRatio) * 20) / 20);
+const discount = Math.floor(Math.min(fare * (1 - m), fare * ratePct / 100) / 10) * 10; // quiet: commission se zyada nahi
+```

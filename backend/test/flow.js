@@ -202,6 +202,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./manualpay')({ ok, BASE, P, C, pickup, drop });
   // OTA 2026-12-17: waiting charge, "5 more min", search auto-cancel, ride-start OTP, old-app compatibility (test/waitotp.js)
   if (process.env.ADMIN_PASSWORD) await require('./waitotp')({ ok, BASE, P, C, pickup, drop });
+  // 18 Dec 2026: demand pricing (surge) + quiet-time discount + old-app compatibility (test/surge.js)
+  if (process.env.ADMIN_PASSWORD) await require('./surge')({ ok, BASE, P, C, pickup, drop });
   // Google sign-in: a fake token must be rejected
   const gBad = await call('POST', '/auth/google', { idToken: 'not-a-real-token' });
   ok(gBad.status === 401, 'invalid Google ID token rejected');

@@ -635,6 +635,64 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(push.TEMPLATES.waitMoreAsk({ name: 'Sara', extra: 5, total: 10 }).en[0].includes('Sara'));
     });
   }
+  { // 18 Dec 2026 demand pricing (src/surge.js): pure math
+    const SG = require('../src/surge');
+    const cfg = SG.normalize({});
+    const m = (demand, supply, c = cfg) => SG.multiplierFor({ demand, supply }, c);
+    t('surge: normal when demand is low or matched', () => {
+      assert.deepStrictEqual([m(0, 0).multiplier, m(1, 0).multiplier, m(2, 2).multiplier, m(2, 3).multiplier], [1, 1, 1, 1]);
+      assert.strictEqual(m(1, 0).level, 'normal');
+    });
+    t('surge: more riders than captains -> up, rounded down to 0.05, capped', () => {
+      assert.strictEqual(m(3, 2).multiplier, 1.1);   // 1.5 -> 1.125 -> 1.10
+      assert.strictEqual(m(4, 2).multiplier, 1.25);
+      assert.strictEqual(m(6, 3).level, 'busy');
+      assert.strictEqual(m(5, 2).multiplier, 1.35); assert.strictEqual(m(5, 2).level, 'high');
+      assert.strictEqual(m(2, 0).multiplier, 1.25);  // no captain counts as 1
+      assert.strictEqual(m(50, 1).multiplier, 1.5);  // cap
+      assert.strictEqual(m(50, 1, { ...cfg, maxMultiplier: 1.2 }).multiplier, 1.2);
+    });
+    t('surge: many idle captains -> quiet 0.9x; needs minIdle and idleRatio', () => {
+      assert.strictEqual(m(0, 3).multiplier, 0.9); assert.strictEqual(m(0, 3).level, 'quiet');
+      assert.strictEqual(m(1, 3).multiplier, 0.9);
+      assert.strictEqual(m(0, 2).multiplier, 1);    // fewer than minIdle
+      assert.strictEqual(m(2, 5).multiplier, 1);    // 5 < 3 x 2
+      assert.strictEqual(m(0, 5, { ...cfg, quietEnabled: false }).multiplier, 1);
+    });
+    t('surge: switched off -> always 1x', () => {
+      const off = { ...cfg, enabled: false };
+      assert.strictEqual(m(50, 0, off).multiplier, 1); assert.strictEqual(m(0, 50, off).multiplier, 1);
+    });
+    t('surge: surged fare rounds to Rs 10 and never drops', () => {
+      assert.strictEqual(SG.surgedFare(320, 1.25), 400);
+      assert.strictEqual(SG.surgedFare(220, 1.1), 240);
+      assert.strictEqual(SG.surgedFare(320, 1), 320);
+      assert.strictEqual(SG.surgedFare(320, 0.9), 320); // quiet never lowers the fare (it is a discount)
+    });
+    t('surge: quiet discount <= commission, rounded down, keeps min rider pays', () => {
+      assert.strictEqual(SG.quietDiscount(320, 0.9, 10), 30);
+      assert.strictEqual(SG.quietDiscount(500, 0.8, 10), 50);   // 20% asked, capped at the 10% commission
+      assert.strictEqual(SG.quietDiscount(500, 0.9, 5), 20);    // commission 25 -> 20
+      assert.strictEqual(SG.quietDiscount(120, 0.9, 10), 10);
+      assert.strictEqual(SG.quietDiscount(60, 0.8, 50, 50), 10);
+      assert.strictEqual(SG.quietDiscount(320, 1, 10), 0);
+      assert.strictEqual(SG.quietDiscount(320, 0.9, 0), 0);    // no commission -> SkarduRide can't fund it
+    });
+    t('surge: admin validation', () => {
+      assert.throws(() => SG.validate({ maxMultiplier: 2.5 }), /2\.0x/);
+      assert.throws(() => SG.validate({ minMultiplier: 0.7 }), /0\.8x/);
+      assert.throws(() => SG.validate({ radiusKm: 0 }), /radius/);
+      assert.throws(() => SG.validate({ windowMin: 'abc' }), /window/);
+      const v = SG.validate({ maxMultiplier: '1.333', enabled: 'false', minDemand: 4.4 });
+      assert.strictEqual(v.maxMultiplier, 1.33); assert.strictEqual(v.enabled, false); assert.strictEqual(v.minDemand, 4);
+    });
+    t('surge: feature header gating', () => {
+      assert.ok(SG.wants({ headers: { 'x-sr-features': 'chat,call,rewards,manualpay,waitotp,surge' } }));
+      assert.ok(!SG.wants({ headers: { 'x-sr-features': 'chat,call,rewards,manualpay,waitotp' } }));
+      assert.ok(!SG.wants({ headers: {} }));
+      assert.ok(!SG.wants({ headers: { 'x-sr-features': 'nosurge' } }));
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

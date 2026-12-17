@@ -1,6 +1,24 @@
 // All user-facing app text. English is the default; Roman Urdu is the alternative.
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
+  // 18 Dec 2026: demand pricing (surge) + quiet time
+  'sg.high': '⚡ High demand · fares {mult}',
+  'sg.busy': '🔥 Busy right now · fares {mult}',
+  'sg.quiet': '🌙 Quiet time · up to {pct}% off',
+  'sg.highSub': 'More riders than captains near you. The higher fare goes to your captain.',
+  'sg.quietSub': 'Lots of free captains near you. SkarduRide pays the discount.',
+  'sg.changedTitle': 'Fare went up',
+  'sg.changedMsg': 'Demand near you just rose. The {vehicle} fare is now {fare} ({mult}). Book at this fare?',
+  'sg.bookNew': 'Book at {fare}',
+  'sg.quietPill': '🌙 Quiet time: {amount} off',
+  'sg.rideSurge': '⚡ Booked during high demand ({mult})',
+  'sg.capReq': '⚡ {mult} surge · +{extra} for you',
+  'sg.capBusy': 'Busy areas',
+  'sg.capBusySub': 'Riders are waiting here and captains are few. Fares are higher.',
+  'sg.capZone': '{n} riders · {c} captains',
+  'sg.capAway': '{km} away',
+  'sg.capHere': '⚡ You are in a busy area ({mult})',
+  'sg.capNone': 'No busy areas right now. Stay online, requests come to you.',
   // OTA 2026-12-17: waiting charge, "5 more min", ride code, search auto-cancel
   'wt.codeTitle': 'Your ride code',
   'wt.codeSub': 'Tell this code to your captain when you sit in. The trip starts only with this code.',
@@ -695,6 +713,24 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
+  // 18 Dec 2026: demand pricing (surge) + quiet time
+  'sg.high': '⚡ Zyada demand · kiraya {mult}',
+  'sg.busy': '🔥 Abhi rush hai · kiraya {mult}',
+  'sg.quiet': '🌙 Quiet time · {pct}% tak off',
+  'sg.highSub': 'Aap ke qareeb captains kam aur riders zyada hain. Zyada kiraya aap ke captain ko milta hai.',
+  'sg.quietSub': 'Qareeb bohat captains free hain. Discount SkarduRide deta hai.',
+  'sg.changedTitle': 'Kiraya barh gaya',
+  'sg.changedMsg': 'Aap ke qareeb demand abhi barh gayi. {vehicle} ka kiraya ab {fare} ({mult}) hai. Isi kiraye par book karein?',
+  'sg.bookNew': '{fare} par book karein',
+  'sg.quietPill': '🌙 Quiet time: {amount} off',
+  'sg.rideSurge': '⚡ Zyada demand mein book hui ({mult})',
+  'sg.capReq': '⚡ {mult} surge · aap ko +{extra}',
+  'sg.capBusy': 'Rush wale ilaqay',
+  'sg.capBusySub': 'Yahan riders intezar mein hain aur captains kam. Kiraya zyada hai.',
+  'sg.capZone': '{n} riders · {c} captains',
+  'sg.capAway': '{km} door',
+  'sg.capHere': '⚡ Aap rush wale ilaqay mein hain ({mult})',
+  'sg.capNone': 'Abhi koi rush wala ilaqa nahi. Online rahein, requests aap tak aayengi.',
   // OTA 2026-12-17: waiting charge, "5 more min", ride code, search auto-cancel
   'wt.codeTitle': 'Aap ka ride code',
   'wt.codeSub': 'Gaari mein baith kar yeh code captain ko batayein. Trip sirf is code se shuru hogi.',
@@ -1372,6 +1408,7 @@ export const ur: Record<StringKey, string> = {
 
 // Server error messages arrive in English; these are shown instead when Urdu is selected.
 export const urErrors: Record<string, string> = {
+  'Fares went up because of high demand. Please check the new fare.': 'Zyada demand ki wajah se kiraya barh gaya. Naya kiraya dekh lein.',
   // OTA 2026-12-17: ride code / more time
   'Enter the 4-digit ride code from the rider': 'Rider se 4 hindson ka ride code le kar likhein',
   'Wrong ride code': 'Ride code ghalat hai',

@@ -147,7 +147,7 @@
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
       <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
@@ -516,6 +516,46 @@
     };
   }
 
+  // ---------- 18 Dec 2026: demand pricing (surge) ----------
+  let sgEditing = false;
+  const SG_LEVEL = { high: '⚡ High demand', busy: '🔥 Busy', normal: 'Normal', quiet: '🌙 Quiet' };
+  function renderSurge(c, live) {
+    const zones = (live && live.zones) || [], l24 = (live && live.last24h) || {};
+    const liveHtml = `
+      <div class="fee-summary"><span>Idle captains online <b>${live ? live.idleCaptains : '—'}</b></span> · <span>Requests (last ${esc(c.windowMin)} min) <b>${live ? live.requests : '—'}</b></span> · <span>Surge rides 24h <b>${l24.surgeRides || 0}</b> (+${pkr(l24.surgeExtraPkr || 0)} to captains)</span> · <span>Quiet-time rides 24h <b>${l24.quietRides || 0}</b> (−${pkr(l24.quietDiscountPkr || 0)} from SkarduRide)</span></div>
+      <div class="table-wrap"><table id="sgZones">${zones.length ? `<tr><th>Area</th><th>Requests</th><th>Idle captains</th><th>Multiplier</th><th>Level</th></tr>
+        ${zones.map(z => `<tr><td>${esc(z.name)}<br><small class="muted">${z.lat}, ${z.lng}</small></td><td>${z.demand}</td><td>${z.supply}</td><td><b>${z.multiplier}x</b></td><td><span class="sg-tag ${z.level === 'quiet' ? 'lo' : z.multiplier > 1 ? 'hi' : ''}">${SG_LEVEL[z.level] || z.level}</span></td></tr>`).join('')}`
+        : `<tr><td class="empty">No ride requests in the last ${esc(c.windowMin)} minutes</td></tr>`}</table></div>`;
+    if (sgEditing && $('sgForm')) { $('sgLive').innerHTML = liveHtml; return; }
+    $('sgConfig').innerHTML = `
+      <h3>Demand pricing (surge) <small class="muted">only for Rider 2.3.3+; older apps always see the normal fare. Captain earning is never cut: quiet-time discounts come from SkarduRide's commission.</small></h3>
+      <form id="sgForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> ⚡ Demand pricing on</label>
+          <label>Highest multiplier (x)<input name="maxMultiplier" type="number" min="1" max="2" step="0.05" value="${esc(c.maxMultiplier)}" /><span class="hint">Cap, e.g. 1.5 = fare can rise at most 50%.</span></label>
+          <label>Increase per extra rider per captain<input name="stepPerRatio" type="number" min="0.05" max="1" step="0.05" value="${esc(c.stepPerRatio)}" /><span class="hint">2 riders per captain → 1 + 1 × this.</span></label>
+          <label>Minimum requests before surge<input name="minDemand" type="number" min="1" max="50" value="${esc(c.minDemand)}" /></label>
+          <label class="switch"><input type="checkbox" name="quietEnabled" ${c.quietEnabled ? 'checked' : ''}/> 🌙 Quiet-time discount on</label>
+          <label>Quiet-time multiplier (x)<input name="minMultiplier" type="number" min="0.8" max="1" step="0.05" value="${esc(c.minMultiplier)}" /><span class="hint">0.9 = up to 10% off, never more than the commission.</span></label>
+          <label>Idle captains needed (min)<input name="minIdle" type="number" min="1" max="50" value="${esc(c.minIdle)}" /></label>
+          <label>Idle captains per request<input name="idleRatio" type="number" min="1" max="20" value="${esc(c.idleRatio)}" /></label>
+          <label>Area radius (km)<input name="radiusKm" type="number" min="1" max="15" step="0.5" value="${esc(c.radiusKm)}" /></label>
+          <label>Demand window (min)<input name="windowMin" type="number" min="3" max="60" value="${esc(c.windowMin)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="sgMsg" class="error"></span><button class="btn" id="sgSave" type="button">Save demand pricing</button></div>
+      <h4>Live areas</h4><div id="sgLive">${liveHtml}</div>`;
+    $('sgForm').addEventListener('input', () => { sgEditing = true; });
+    $('sgSave').onclick = async () => {
+      const f = $('sgForm'), msg = $('sgMsg');
+      const body = { enabled: f.enabled.checked, quietEnabled: f.quietEnabled.checked };
+      ['maxMultiplier', 'stepPerRatio', 'minDemand', 'minMultiplier', 'minIdle', 'idleRatio', 'radiusKm', 'windowMin'].forEach(k => { body[k] = Number(f[k].value); });
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/surge', { method: 'PUT', body: JSON.stringify(body) }); sgEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -709,9 +749,10 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null)]);
+        const [rl, rr, sg, sgl] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
+        if (sg && sg.settings) renderSurge(sg.settings, sgl);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {

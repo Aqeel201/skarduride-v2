@@ -30,6 +30,7 @@ const chatRoutes = require('./routes/chat');
 const rewards = require('./rewards');
 const manualPay = require('./manualPay');
 const rideRules = require('./rideRules');
+const surge = require('./surge');
 const { AsyncLocalStorage } = require('async_hooks');
 const CaptainBonus = require('./models/CaptainBonus');
 const rewardRoutes = require('./routes/rewards');
@@ -165,6 +166,8 @@ async function rideView(r, opts = {}) {
     riderRated: r.status === 'completed' ? riderRating.isRated(r) : undefined,
     riderRating: opts.riderStars && r.riderRating && r.riderRating.stars ? { stars: r.riderRating.stars, tags: r.riderRating.tags || [], comment: r.riderRating.comment || undefined, at: r.riderRating.at } : undefined,
     chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
+    // 18 Dec 2026 demand pricing (src/surge.js): multiplier + level the ride was booked at; baseFare = normal fare (new fields)
+    surge: r.surge && r.surge.multiplier && r.surge.multiplier !== 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined,
   };
 }
 // OTA 2026-12-17 (src/rideRules.js): new ride fields. Older apps ignore unknown fields, and the OTP code is shown ONLY to
@@ -440,6 +443,14 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
   const r = await routeInfo(pickup, drop);
   const options = estimates(r.km, r.min);
+  // 18 Dec 2026 demand pricing: only apps that send X-SR-Features surge (Rider 2.3.3+). Older apps: normal fares.
+  let surgeInfo;
+  const surgeTok = surge.wants(req) ? peek(req) : null;
+  if (surge.wants(req)) {
+    const s = await surge.measure(pickup, { Ride, User }, null, { excludePassenger: surgeTok && surgeTok.uid && !surgeTok.admin ? surgeTok.uid : undefined });
+    surgeInfo = { multiplier: s.multiplier, level: s.level };
+    if (s.multiplier > 1) options.forEach(o => { o.fareBase = o.fare; o.fare = surge.surgedFare(o.fare, s.multiplier); });
+  }
   // v2.3 P5: a signed-in rider on a rewards-aware app sees the welcome discount on every option (strikethrough fare).
   let reward;
   const tok = wantsRewards(req) ? peek(req) : null;
@@ -454,7 +465,13 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
       }
     }
   }
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward });
+  if (surgeInfo && surgeInfo.multiplier < 1 && reward) surgeInfo = { multiplier: 1, level: 'normal' }; // welcome offer wins, no stacking
+  if (surgeInfo && surgeInfo.multiplier < 1) { // quiet time: discount from SkarduRide's share (capped at its commission)
+    const [{ ratePct }, rw] = await Promise.all([commission.getSettings(), rewards.getConfig()]);
+    options.forEach(o => { const d = surge.quietDiscount(o.fare, surgeInfo.multiplier, ratePct, rw.minRiderPays); if (d > 0) { o.discount = d; o.payable = o.fare - d; o.quiet = true; } });
+    if (!options.some(o => o.quiet)) surgeInfo = { multiplier: 1, level: 'normal' };
+  }
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo });
 }));
 
 // ---------- passenger rides ----------
@@ -469,13 +486,35 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   if (existing && existing.status === 'searching') { existing = await expireRide(existing, await rideRules.getConfig()); if (existing.status === 'cancelled') existing = null; }
   if (existing) return res.status(409).json({ error: 'You already have an active ride', ride: await rideView(existing) });
   const r = await routeInfo(pickup, drop);
+  const baseFare = fareFor(vehicleType, r.km, r.min);
+  // 18 Dec 2026 demand pricing (src/surge.js), only for apps sending X-SR-Features surge. The rider app sends the
+  // multiplier it showed (surgeAccepted); if demand rose since then the rider must see the new fare first (409).
+  let sg = null;
+  if (surge.wants(req)) {
+    sg = await surge.measure(pickup, { Ride, User }, null, { excludePassenger: req.user._id });
+    const seen = Number(req.body.surgeAccepted);
+    if (sg.multiplier > 1 && !(Number.isFinite(seen) && seen + 1e-9 >= sg.multiplier)) {
+      return res.status(409).json({ error: 'Fares went up because of high demand. Please check the new fare.', surgeChanged: true,
+        surge: { multiplier: sg.multiplier, level: sg.level, fare: surge.surgedFare(baseFare, sg.multiplier), baseFare } });
+    }
+  }
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
-    distanceKm: r.km, durationMin: r.min, fare: fareFor(vehicleType, r.km, r.min),
+    distanceKm: r.km, durationMin: r.min, fare: sg && sg.multiplier > 1 ? surge.surgedFare(baseFare, sg.multiplier) : baseFare,
     payment: { method: paymentMethod, status: 'unpaid' },
     feat: { rider: rideRules.wants(req) }, // OTA 2026-12-17: this rider app shows waiting charge + ride code
+    ...(sg && sg.multiplier !== 1 ? { surge: { multiplier: sg.multiplier, level: sg.level, baseFare, demand: sg.demand, supply: sg.supply } } : {}),
   });
   if (wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer
+  if (sg && sg.multiplier < 1) { // quiet time: SkarduRide pays the discount from its share; captain still earns the full fare
+    if (ride.discount > 0) ride.surge = undefined; // welcome offer already applies: no stacking
+    else {
+      const [{ ratePct }, rw] = await Promise.all([commission.getSettings(), rewards.getConfig()]);
+      const d = surge.quietDiscount(ride.fare, sg.multiplier, ratePct, rw.minRiderPays);
+      if (d > 0) { ride.discount = d; ride.reward = { kind: 'quiet' }; } else ride.surge = undefined;
+    }
+    await ride.save();
+  }
   await push.safe(() => alertCaptains(ride));
   res.status(201).json({ ride: await rideView(ride) });
 }));
@@ -647,8 +686,21 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
     id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
     passenger: r.passenger ? { name: r.passenger.name, rating: riderRating1(r.passenger), ratingCount: r.passenger.riderRatingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
+    surge: r.surge && r.surge.multiplier > 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined, // 18 Dec 2026 (new field)
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list, toRate });
+}));
+// 18 Dec 2026 demand pricing: busy areas for the Captain app (where riders are waiting and captains are few).
+// Area names are the pickup place names riders chose; never a rider, phone or exact address. ?lat=&lng= adds awayKm.
+app.get('/api/captain/demand', requireUser, requireCaptain, wrap(async (req, res) => {
+  const cfg = await surge.getConfig();
+  const near = req.query.lat != null ? tracking.cleanFix(req.query) : (req.user.location && req.user.location.lat != null ? req.user.location : null);
+  const h = await surge.heat({ Ride, User }, cfg, { near, max: 8 });
+  const here = near ? await surge.measure(near, { Ride, User }, cfg) : null;
+  res.set('Cache-Control', 'private, max-age=15');
+  res.json({ enabled: cfg.enabled, here: here ? { multiplier: here.multiplier, level: here.level } : undefined,
+    zones: h.zones.filter(z => z.multiplier > 1).map(z => ({ name: z.name, lat: z.lat, lng: z.lng, multiplier: z.multiplier, level: z.level, requests: z.demand, captains: z.supply, awayKm: z.awayKm })),
+    windowMin: h.windowMin });
 }));
 // Dec 2026: the captain's last completed trip (within the hour) whose rider the captain has not rated or skipped.
 async function rideToRate(u) {
@@ -903,6 +955,21 @@ app.get('/api/admin/ride-rules', requireAdmin, wrap(async (req, res) => res.json
 app.put('/api/admin/ride-rules', requireAdmin, wrap(async (req, res) => {
   try { res.json({ settings: await rideRules.saveConfig(req.body || {}) }); }
   catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
+}));
+app.get('/api/admin/surge', requireAdmin, wrap(async (req, res) => res.json({ settings: await surge.getConfig(), defaults: surge.DEFAULTS })));
+app.put('/api/admin/surge', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await surge.saveConfig(req.body || {}) }); }
+  catch (e) { if (e.status === 400) return res.status(400).json({ error: e.message }); throw e; }
+}));
+app.get('/api/admin/surge/live', requireAdmin, wrap(async (req, res) => {
+  const cfg = await surge.getConfig();
+  const h = await surge.heat({ Ride, User }, cfg, { max: 20 });
+  const since = new Date(Date.now() - 24 * 3600e3);
+  const [surged, quiet] = await Promise.all([
+    Ride.aggregate([{ $match: { createdAt: { $gte: since }, 'surge.multiplier': { $gt: 1 } } }, { $group: { _id: null, n: { $sum: 1 }, extra: { $sum: { $subtract: ['$fare', { $ifNull: ['$surge.baseFare', '$fare'] }] } } } }]),
+    Ride.aggregate([{ $match: { createdAt: { $gte: since }, 'reward.kind': 'quiet' } }, { $group: { _id: null, n: { $sum: 1 }, off: { $sum: '$discount' } } }]),
+  ]);
+  res.json({ ...h, last24h: { surgeRides: (surged[0] && surged[0].n) || 0, surgeExtraPkr: (surged[0] && surged[0].extra) || 0, quietRides: (quiet[0] && quiet[0].n) || 0, quietDiscountPkr: (quiet[0] && quiet[0].off) || 0 } });
 }));
 app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
 app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {

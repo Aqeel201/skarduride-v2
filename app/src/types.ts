@@ -72,7 +72,9 @@ export type RidePaymentAttempt = {
 export type Ride = {
   id: string; status: RideStatus; vehicleType: VehicleType; pickup: Place; drop: Place;
   /** v2.3 P5: `fare` = what the rider pays; fareFull = full fare (captain earns it); discount paid by SkarduRide. */
-  distanceKm: number; durationMin: number; fare: number; fareFull?: number; discount?: number; reward?: { kind: 'welcome'; n: number; of: number };
+  distanceKm: number; durationMin: number; fare: number; fareFull?: number; discount?: number; reward?: { kind: 'welcome' | 'quiet'; n?: number; of?: number };
+  /** 18 Dec 2026 demand pricing: multiplier the ride was booked at (> 1 surge, < 1 quiet time); baseFare = normal fare. */
+  surge?: { multiplier: number; level: SurgeLevel; baseFare?: number };
   rating?: number; cancelledBy?: string;
   /** Dec 2026: has the captain rated (or skipped) the rider? undefined = server without the feature / not completed.
    *  riderRating (stars the captain gave) only in the captain's own history. */
@@ -134,12 +136,18 @@ export type CallInfo = {
 export type RideRequest = {
   id: string; pickup: Place; drop: Place; fare: number; riderPays?: number; discount?: number; distanceKm: number; durationMin: number;
   vehicleType: VehicleType; createdAt: string; awayKm: number | null;
+  surge?: { multiplier: number; level: SurgeLevel; baseFare?: number }; // 18 Dec 2026
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
 /** Dec 2026: the captain's last trip whose rider is not rated yet (from the requests poll). */
 export type RideToRate = { id: string; fare?: number; drop?: Place; completedAt?: string; passenger: { name: string; avatarUrl?: string } | null };
-export type FareOption = { type: VehicleType; label: string; seats: number; fare: number; discount?: number; payable?: number };
-export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number } };
+export type FareOption = { type: VehicleType; label: string; seats: number; fare: number; discount?: number; payable?: number; fareBase?: number; quiet?: boolean };
+// 18 Dec 2026 demand pricing (server src/surge.js)
+export type SurgeLevel = 'high' | 'busy' | 'normal' | 'quiet';
+export type SurgeInfo = { multiplier: number; level: SurgeLevel };
+export type DemandZone = { name: string; lat: number; lng: number; multiplier: number; level: SurgeLevel; requests: number; captains: number; awayKm?: number };
+export type Demand = { enabled: boolean; here?: SurgeInfo; zones: DemandZone[]; windowMin: number };
+export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number }; surge?: SurgeInfo };
 export type EarningsBlock = { gross: number; commission: number; net: number; trips: number; km: number; bonus?: number };
 // v2.3 P5 rewards
 export type WelcomeStatus = { enabled: boolean; active: boolean; amount: number; total: number; used: number; left: number; minRiderPays: number; onCurrentRide: { discount: number; n: number } | null };
