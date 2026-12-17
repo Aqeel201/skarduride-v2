@@ -16,7 +16,7 @@ test('amazon rider build: same package, higher versionCode, OTA off, store flag 
   const az = cfg({ STORE: 'amazon', APP_VARIANT: undefined });
   assert.strictEqual(az.android.package, 'com.skarduride.app');
   assert.ok(az.android.versionCode > gh.android.versionCode, `${az.android.versionCode} > ${gh.android.versionCode}`);
-  assert.strictEqual(az.version, '2.3.2-amazon');
+  assert.strictEqual(az.version, '2.3.3-amazon');
   assert.strictEqual(az.updates.enabled, false);
   assert.strictEqual(az.runtimeVersion, undefined);
   assert.strictEqual(az.extra.store, 'amazon');
@@ -25,7 +25,7 @@ test('GitHub build unchanged: no store flag, OTA still on', () => {
   const gh = cfg({ STORE: undefined, APP_VARIANT: undefined });
   assert.strictEqual(gh.extra.store, undefined);
   assert.strictEqual(gh.updates.enabled, true);
-  assert.strictEqual(gh.android.versionCode, 11);
+  assert.strictEqual(gh.android.versionCode, 13);
 });
 test('STORE is ignored for the Captain app and for unknown stores', () => {
   assert.strictEqual(cfg({ STORE: 'amazon', APP_VARIANT: 'captain' }).extra.store, undefined);
