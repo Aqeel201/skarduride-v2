@@ -78,7 +78,9 @@
             <option value="failed">Failed</option>
             <option value="all">All</option>
           </select>
+          <button id="manualPayBtn" class="ghost">Receiving accounts</button>
         </div>
+        <p class="muted small"><b>Online transfer:</b> riders who choose "Pay online" send the fare to your bank (IBAN / Raast), Easypaisa or JazzCash account shown in the app (set them under <i>Receiving accounts</i>; empty ones are hidden), then type the TID and may attach a screenshot. Find the money in that account, then Verify (ride becomes paid online, the captain's full share goes to Payouts) or Reject with a reason.</p>
         <p class="muted small">Riders who choose Easypaisa send the fare to your Easypaisa account and type the TID. Check it in your Easypaisa app, then approve (the ride becomes paid, the captain's share goes to Payouts) or reject with a reason. JazzCash and card payments are confirmed automatically by the gateway.</p>
         <div id="gatewayInfo" class="fee-summary"></div>
         <div class="table-wrap"><table id="fares"></table></div>

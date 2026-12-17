@@ -18,6 +18,8 @@ const KINDS = {
   vehicle: { max: 1 * MB, types: IMAGE_TYPES, scope: 'public' },       // captain's car photo, ~800 px JPEG
   chatPhoto: { max: 1 * MB, types: IMAGE_TYPES, scope: 'ride' },        // Phase 4
   chatDoc: { max: 5 * MB, types: DOC_TYPES, scope: 'ride' },            // Phase 4
+  // Manual transfer (2026-12-16): optional payment screenshot. Private: only the rider who uploaded it and admins.
+  payProof: { max: 1 * MB, types: IMAGE_TYPES, scope: 'private' },
 };
 // One request body must stay under Vercel's 4.5 MB limit. Base64 adds a third, so a single-shot upload
 // carries at most 2.5 MB of file (≈3.4 MB JSON) and bigger files go up in 1.5 MB chunks (≈2 MB JSON each).

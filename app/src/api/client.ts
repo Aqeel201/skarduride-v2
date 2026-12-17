@@ -17,8 +17,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
     const res = await fetch(`${API_URL}/api${path}`, {
       method,
       // X-SR-Features: tells the server this app can chat + take in-app calls (v2.3 P4) and shows rewards (v2.3 P5:
-      // welcome discount is only applied for apps that can show the struck-through fare).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // welcome discount is only applied for apps that can show the struck-through fare), manualpay = "Pay online"
+      // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -37,7 +38,7 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
  * Generic file upload (v2.3, used by Phase 4 chat): files up to 2.5 MB go in one request,
  * bigger ones (documents up to 5 MB) in 1.5 MB chunks so no request passes Vercel's 4.5 MB limit.
  */
-async function uploadMedia(f: { kind: MediaKind; base64: string; contentType: string; filename?: string; rideId?: string }, onProgress?: (done: number) => void): Promise<MediaFile> {
+async function uploadMedia(f: { kind: MediaKind | 'payProof'; base64: string; contentType: string; filename?: string; rideId?: string }, onProgress?: (done: number) => void): Promise<MediaFile> {
   const size = base64Bytes(f.base64);
   if (size <= SINGLE_MAX_BYTES) {
     const r = await request<{ media: MediaFile }>('POST', '/media', { kind: f.kind, data: f.base64, contentType: f.contentType, filename: f.filename, rideId: f.rideId }, 90000);
@@ -100,6 +101,8 @@ export const api = {
     request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod }),
   paymentMethods: () => request<{ methods: PaymentOption[] }>('GET', '/payments/methods'),
   setRidePayment: (id: string, method: PaymentMethod) => request<{ ride: Ride }>('POST', `/rides/${id}/payment`, { method }),
+  payRideManual: (id: string, body: { channel: import('../types').TransferChannel; tid: string; proofMediaId?: string }) =>
+    request<{ ride: Ride; payment: RidePaymentAttempt }>('POST', `/rides/${id}/pay/manual`, body),
   payRideEasypaisa: (id: string, tid: string) => request<{ ride: Ride; payment: RidePaymentAttempt }>('POST', `/rides/${id}/pay/easypaisa`, { tid }),
   payRideJazzCashCheckout: (id: string) =>
     request<{ paymentId: string; url: string; returnPrefix: string; txnRef: string; env: string }>('POST', `/rides/${id}/pay/jazzcash`, { mode: 'checkout' }, 30000),

@@ -28,6 +28,8 @@ const PushToken = require('./models/PushToken');
 const tracking = require('./tracking');
 const chatRoutes = require('./routes/chat');
 const rewards = require('./rewards');
+const manualPay = require('./manualPay');
+const { AsyncLocalStorage } = require('async_hooks');
 const CaptainBonus = require('./models/CaptainBonus');
 const rewardRoutes = require('./routes/rewards');
 const { peek } = require('./auth');
@@ -63,6 +65,11 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/pay/jazzcash/')) return formSmall(req, res, err => (err ? next(err) : jsonSmall(req, res, next)));
   return (req.path === '/api/kyc/image' ? jsonUpload : isMediaUpload(req.path) ? jsonMedia : jsonSmall)(req, res, next);
 });
+// Per-request context (2026-12-16): lets rideView know whether the calling app understands manual transfers
+// (X-SR-Features: manualpay). Older apps see a 'manual' ride as 'easypaisa' (an online TID payment they can draw).
+const reqCtx = new AsyncLocalStorage();
+app.use((req, res, next) => reqCtx.run({ manualPay: manualPay.wants(req) || req.path.startsWith('/api/admin') }, next));
+const knowsManualPay = () => !!(reqCtx.getStore() || {}).manualPay;
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const DEMO_OTP = () => getOtpProvider().demo;
@@ -131,13 +138,20 @@ async function rideView(r) {
     distanceKm: r.distanceKm, durationMin: r.durationMin, fare: rewards.riderPays(r), rating: r.rating,
     fareFull: r.fare, discount: r.discount > 0 ? r.discount : undefined, reward: r.discount > 0 && r.reward && r.reward.kind ? { kind: r.reward.kind, n: r.reward.n, of: r.reward.of } : undefined,
     cancelledBy: r.cancelledBy, createdAt: r.createdAt, times: r.times,
-    payment: { method: (r.payment && r.payment.method) || 'cash', status: (r.payment && r.payment.status) || 'unpaid', collectedBy: (r.payment && r.payment.collectedBy) || undefined, paidAt: (r.payment && r.payment.paidAt) || undefined },
+    payment: paymentView(r.payment),
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
     captain: captainCard(r.captain, LIVE_STATES.includes(r.status)),
     tracking: LIVE_STATES.includes(r.status) ? tracking.tracking(r, r.captain) : undefined, // v2.3 P3: live distance / ETA to pickup or drop
     passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
     chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
   };
+}
+// Ride payment as the app sees it. channel (manual transfer: bank / easypaisa / jazzcash) is a new field.
+function paymentView(p) {
+  p = p || {};
+  const method = p.method || 'cash', manual = method === 'manual', knows = knowsManualPay();
+  return { method: manual && !knows ? 'easypaisa' : method, channel: manual && knows ? p.channel || undefined : undefined,
+    status: p.status || 'unpaid', collectedBy: p.collectedBy || undefined, paidAt: p.paidAt || undefined };
 }
 
 // ---------- public ----------
@@ -717,7 +731,7 @@ app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
   const kycPending = await User.countDocuments({ 'kyc.status': 'pending' });
   const ov = await commission.overview(User);
   const paymentsPending = await CommissionPayment.countDocuments({ status: 'pending' });
-  const ridePaymentsPending = await RidePayment.countDocuments({ status: 'pending', method: 'easypaisa' });
+  const ridePaymentsPending = await RidePayment.countDocuments({ status: 'pending', method: { $in: ['easypaisa', 'manual'] } });
   res.json({ users, captains, onlineCaptains: online, rides, completed, active, cancelled, rides24h: rides24, grossPkr: gross, commissionPkr: ov.totals.total + ov.totals.kept, commissionKeptPkr: ov.totals.kept, commissionOwedPkr: ov.totals.owed, commissionPaidPkr: ov.totals.paid + ov.totals.kept, payoutsDuePkr: ov.totals.shareDue, commissionRatePct: ov.ratePct, paymentsPending, ridePaymentsPending, kycPending });
 }));
 app.get('/api/admin/users', requireAdmin, wrap(async (req, res) => {

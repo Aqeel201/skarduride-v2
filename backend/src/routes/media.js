@@ -22,6 +22,7 @@ module.exports = function mediaRoutes({ requireUser, requireAdmin, wrap, limit, 
     const rule = media.KINDS[m.kind];
     if (!rule) return false;
     if (rule.scope === 'public') return true; // profile + vehicle photos: any signed-in user (riders see captains and back)
+    if (rule.scope === 'private') return false; // payment screenshots: owner (checked above) + admin token only
     return rideAllowed(user, m.rideId);
   }
   // Common checks for both upload styles. Returns an error response or null.

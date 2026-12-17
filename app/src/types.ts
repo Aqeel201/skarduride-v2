@@ -52,14 +52,19 @@ export type AppVersion = {
   notes: string[]; notesUr?: string[]; minSupportedVersionCode?: number;
 };
 export type Captain = { id: string; name: string; phone: string; vehicle: Vehicle; rating: number; ratingCount?: number; location?: LatLng; heading?: number; locationAt?: string; avatarUrl?: string; vehiclePhotoUrl?: string };
-export type PaymentMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'safepay';
-export type RidePaymentInfo = { method: PaymentMethod; status: 'unpaid' | 'pending' | 'paid' | 'failed'; collectedBy?: 'captain' | 'skarduride'; paidAt?: string };
+/** manual = "Pay online": rider transfers to a SkarduRide bank / Raast / wallet account and types the TID (2026-12-16). */
+export type PaymentMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'safepay' | 'manual';
+export type TransferChannel = 'bank' | 'easypaisa' | 'jazzcash';
+/** A SkarduRide receiving account (admin-set on the server; empty ones are never sent). */
+export type ManualAccount = { channel: TransferChannel; title: string; bankName?: string; iban?: string; raast?: string; number?: string; androidPackage?: string };
+export type RidePaymentInfo = { method: PaymentMethod; channel?: TransferChannel; status: 'unpaid' | 'pending' | 'paid' | 'failed'; collectedBy?: 'captain' | 'skarduride'; paidAt?: string };
 export type PaymentOption = {
   id: PaymentMethod; env?: 'sandbox' | 'production'; checkout?: boolean; wallet?: boolean;
   payTo?: { name: string; number: string; androidPackage: string };
+  accounts?: ManualAccount[]; note?: string;
 };
 export type RidePaymentAttempt = {
-  id: string; method: PaymentMethod; mode?: 'checkout' | 'wallet'; amount: number; status: 'initiated' | 'pending' | 'paid' | 'failed' | 'rejected';
+  id: string; method: PaymentMethod; channel?: TransferChannel; hasProof?: boolean; mode?: 'checkout' | 'wallet'; amount: number; status: 'initiated' | 'pending' | 'paid' | 'failed' | 'rejected';
   tid?: string; txnRef?: string; reason?: string; createdAt: string;
 };
 export type Ride = {

@@ -5,13 +5,17 @@ const RidePayment = require('../models/RidePayment');
 const rp = require('../ridePayments');
 const jazzcash = require('../jazzcash');
 const safepay = require('../safepay');
+const manualPay = require('../manualPay');
+const media = require('../media');
+const push = require('../push');
+const CommissionPayment = require('../models/CommissionPayment');
 
 module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, limit, rideView, publicBaseUrl }) {
   const r = express.Router();
   const base = publicBaseUrl();
 
   // Which ways a rider can pay right now (the app shows only these).
-  r.get('/payments/methods', wrap(async (req, res) => res.json({ methods: await rp.methods() })));
+  r.get('/payments/methods', wrap(async (req, res) => res.json({ methods: await rp.methods({ manualPay: manualPay.wants(req) }) })));
 
   // Rider's own ride that can still take a payment.
   async function payableRide(req, res) {
@@ -45,6 +49,36 @@ module.exports = function paymentRoutes({ requireUser, requireCaptain, wrap, lim
     if (await RidePayment.exists({ tid, status: { $in: ['pending', 'paid'] } })) return res.status(409).json({ error: 'This transaction ID (TID) was already submitted' });
     const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'easypaisa', amount: rp.riderPays(ride), status: 'pending', tid });
     await rp.attach(ride, txn, 'pending');
+    res.status(201).json({ payment: rp.view(txn), ride: await rideView(ride) });
+  }));
+
+  // Manual transfer (2026-12-16): rider sent the fare to a SkarduRide bank / Raast / Easypaisa / JazzCash account
+  // (details from admin settings), types the TID and may attach a screenshot. An admin verifies it in Fare Payments.
+  // Body: { channel: 'bank'|'easypaisa'|'jazzcash', tid, proofMediaId? }
+  r.post('/rides/:id/pay/manual', requireUser, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
+    const opt = await manualPay.option();
+    if (!opt) return res.status(404).json({ error: 'Online transfer is not available right now' });
+    const ride = await payableRide(req, res); if (!ride) return;
+    const channel = String(req.body.channel || '');
+    const acct = opt.accounts.find(a => a.channel === channel);
+    if (!acct) return res.status(400).json({ error: 'Choose the account you sent the money to' });
+    const tid = manualPay.normTid(req.body.tid);
+    if (!tid) return res.status(400).json({ error: 'Enter the transaction ID (TID) from your payment receipt' });
+    const used = { tid, status: { $in: ['pending', 'paid'] } };
+    if (await RidePayment.exists(used) || await CommissionPayment.exists({ tid, status: { $in: ['pending', 'approved'] } }))
+      return res.status(409).json({ error: 'This transaction ID (TID) was already submitted' });
+    let proof;
+    if (req.body.proofMediaId) {
+      const f = await media.info(req.body.proofMediaId);
+      const m = (f && f.metadata) || {};
+      if (!f || String(m.owner) !== String(req.user._id) || m.kind !== 'payProof') return res.status(400).json({ error: 'Screenshot not found. Please attach it again.' });
+      proof = f._id;
+    }
+    const payTo = acct.channel === 'bank' ? { bankName: acct.bankName, title: acct.title, iban: acct.iban, raast: acct.raast } : { title: acct.title, number: acct.number };
+    const txn = await RidePayment.create({ ride: ride._id, passenger: req.user._id, method: 'manual', channel, payTo, proof, amount: rp.riderPays(ride), status: 'pending', tid });
+    await rp.attach(ride, txn, 'pending');
+    // Captain: the rider says they paid; SkarduRide is checking. Don't take cash.
+    if (ride.captain) await push.notify(ride.captain, 'captain', 'riderPaymentSubmitted', { amount: txn.amount, method: rp.methodLabel(txn) }, { rideId: String(ride._id) });
     res.status(201).json({ payment: rp.view(txn), ride: await rideView(ride) });
   }));
 

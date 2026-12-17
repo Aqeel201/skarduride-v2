@@ -4,7 +4,8 @@
 //  online-paid ride   rider paid SkarduRide (Easypaisa TID approved / JazzCash / Safepay)
 //                     -> SkarduRide keeps the commission automatically, and OWES the captain fare - commission
 // A completed ride whose online payment never arrived counts as cash (the captain collected it in person).
-const ONLINE_METHODS = ['easypaisa', 'jazzcash', 'safepay'];
+// manual = rider transferred to SkarduRide's bank / Raast / wallet account and an admin verified the TID (2026-12-16).
+const ONLINE_METHODS = ['easypaisa', 'jazzcash', 'safepay', 'manual'];
 const isOnlinePaid = r => !!(r && r.payment && r.payment.status === 'paid' && ONLINE_METHODS.includes(r.payment.method));
 // Same test inside a MongoDB aggregation.
 const onlinePaidExpr = { $and: [{ $eq: ['$payment.status', 'paid'] }, { $in: [{ $ifNull: ['$payment.method', 'cash'] }, ONLINE_METHODS] }] };

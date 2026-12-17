@@ -6,6 +6,10 @@ const rp = require('../ridePayments');
 const jazzcash = require('../jazzcash');
 const safepay = require('../safepay');
 const push = require('../push');
+const manualPay = require('../manualPay');
+const media = require('../media');
+// Rider payments an admin reviews by hand: Easypaisa TID (v2.2) and manual bank / Raast / wallet transfers (2026-12-16).
+const REVIEWED = ['easypaisa', 'manual'];
 
 module.exports = function adminMoneyRoutes({ requireAdmin, wrap }) {
   const r = express.Router();
@@ -22,9 +26,20 @@ module.exports = function adminMoneyRoutes({ requireAdmin, wrap }) {
   }));
 
   // Which gateways are switched on (never the keys).
-  r.get('/admin/payments/config', requireAdmin, (req, res) => res.json({
+  r.get('/admin/payments/config', requireAdmin, wrap(async (req, res) => res.json({
     jazzcash: { enabled: jazzcash.enabled(), env: jazzcash.env() }, safepay: { enabled: safepay.enabled(), env: safepay.env() },
     easypaisa: { enabled: process.env.RIDER_EASYPAISA_ENABLED !== 'false' },
+    manual: { enabled: !!(await manualPay.option()), env: manualPay.envOn() },
+  })));
+
+  // Manual transfer receiving accounts (bank / IBAN / Raast, Easypaisa, JazzCash). Shown to riders in the app; empty = hidden.
+  r.get('/admin/manual-pay/settings', requireAdmin, wrap(async (req, res) => {
+    const s = await manualPay.getSettings();
+    res.json({ settings: s, accounts: manualPay.accounts(s) });
+  }));
+  r.put('/admin/manual-pay/settings', requireAdmin, wrap(async (req, res) => {
+    try { const s = await manualPay.saveSettings(req.body || {}); res.json({ settings: s, accounts: manualPay.accounts(s) }); }
+    catch (e) { fail(res, e); }
   }));
 
   // Captain payouts: share of online-paid rides that SkarduRide owes captains.
@@ -49,20 +64,21 @@ module.exports = function adminMoneyRoutes({ requireAdmin, wrap }) {
     ]);
     const c = { pending: 0, paid: 0, rejected: 0, failed: 0 }; counts.forEach(x => { if (x._id in c) c[x._id] = x.n; });
     res.json({ status, counts: c, payments: list.map(p => ({ ...rp.view(p), env: p.env || undefined, verified: p.verified, reviewedBy: p.reviewedBy || undefined,
+      payTo: p.payTo || undefined, proofUrl: p.proof ? media.signedPath(p.proof) : undefined, reviewable: p.status === 'pending' && REVIEWED.includes(p.method),
       passenger: p.passenger ? { name: p.passenger.name, phone: p.passenger.phone } : null,
       ride: p.ride ? { id: p.ride._id, fare: p.ride.fare, status: p.ride.status, pickup: p.ride.pickup && p.ride.pickup.name, drop: p.ride.drop && p.ride.drop.name } : null })) });
   }));
   r.post('/admin/ride-payments/:id/approve', requireAdmin, wrap(async (req, res) => {
-    const txn = await RidePayment.findOne({ _id: req.params.id, status: 'pending', method: 'easypaisa' }).catch(() => null);
-    if (!txn) return res.status(400).json({ error: 'Only pending Easypaisa payments can be approved' });
+    const txn = await RidePayment.findOne({ _id: req.params.id, status: 'pending', method: { $in: REVIEWED } }).catch(() => null);
+    if (!txn) return res.status(400).json({ error: 'Only pending Easypaisa / transfer payments can be approved' });
     const { ride, duplicate } = await rp.markPaid(txn, 'admin');
     res.json({ ok: true, payment: rp.view(txn), duplicate, ridePayment: ride ? ride.payment.status : undefined, captainShare: ride ? ride.captainShare : undefined });
   }));
   r.post('/admin/ride-payments/:id/reject', requireAdmin, wrap(async (req, res) => {
     const reason = String((req.body && req.body.reason) || '').trim().slice(0, 300);
     if (reason.length < 3) return res.status(400).json({ error: 'Write a reason so the rider knows what was wrong' });
-    const txn = await RidePayment.findOne({ _id: req.params.id, status: 'pending', method: 'easypaisa' }).catch(() => null);
-    if (!txn) return res.status(400).json({ error: 'Only pending Easypaisa payments can be rejected' });
+    const txn = await RidePayment.findOne({ _id: req.params.id, status: 'pending', method: { $in: REVIEWED } }).catch(() => null);
+    if (!txn) return res.status(400).json({ error: 'Only pending Easypaisa / transfer payments can be rejected' });
     await rp.markFailed(txn, reason, 'admin');
     res.json({ ok: true, payment: rp.view(txn) });
   }));

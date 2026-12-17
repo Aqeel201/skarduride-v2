@@ -196,6 +196,8 @@ async function commissionAfter(C, fare) {
   // app version (update check)
   const ver = await call('GET', '/app/version');
   ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);
+  // Manual transfer "Pay online" (2026-12-16): receiving accounts, TID + screenshot, admin verify / reject, ledger (test/manualpay.js)
+  if (process.env.ADMIN_PASSWORD) await require('./manualpay')({ ok, BASE, P, C, pickup, drop });
   // Google sign-in: a fake token must be rejected
   const gBad = await call('POST', '/auth/google', { idToken: 'not-a-real-token' });
   ok(gBad.status === 401, 'invalid Google ID token rejected');

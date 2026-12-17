@@ -10,6 +10,71 @@ let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const t = (m, fn) => { try { fn(); ok(true, m); } catch (e) { ok(false, m + ' -> ' + e.message); } };
 
+// ---- Manual transfer ("Pay online", 2026-12-16): receiving-account settings, validation, ledger ----
+{
+  const MP = require('../src/manualPay');
+  t('manual pay: seed IBAN is valid (mod-97) and normalises spaces / lower case', () => {
+    assert.strictEqual(MP.normIban('PK02MUCB1643541211004401'), 'PK02MUCB1643541211004401');
+    assert.strictEqual(MP.normIban('pk02 mucb 1643 5412 1100 4401'), 'PK02MUCB1643541211004401');
+  });
+  t('manual pay: wrong IBAN check digits / length / country refused', () => {
+    assert.strictEqual(MP.normIban('PK03MUCB1643541211004401'), '');
+    assert.strictEqual(MP.normIban('PK99MUCB1643541211004401'), '', 'check digits 99 (= 02 + 97) refused');
+    assert.strictEqual(MP.normIban('PK02MUCB164354121100440'), '');
+    assert.strictEqual(MP.normIban('GB82WEST12345698765432'), '');
+  });
+  t('manual pay: wallet / Raast numbers 03XXXXXXXXX (+92 accepted), Raast also takes an IBAN', () => {
+    assert.strictEqual(MP.normMobile('+92 316 9166529'), '03169166529');
+    assert.strictEqual(MP.normMobile('0316-9166529'), '03169166529');
+    assert.strictEqual(MP.normMobile('0216 9166529'), '');
+    assert.strictEqual(MP.normRaast('PK02MUCB1643541211004401'), 'PK02MUCB1643541211004401');
+  });
+  t('manual pay: defaults = MCB / Aqeel Ahmed / seed IBAN, wallets empty -> only the bank account is offered', () => {
+    const s = MP.fromStored(null);
+    assert.deepStrictEqual(s.bank, { bankName: 'MCB', title: 'Aqeel Ahmed', iban: 'PK02MUCB1643541211004401', raast: '' });
+    const a = MP.accounts(s);
+    assert.strictEqual(a.length, 1); assert.strictEqual(a[0].channel, 'bank'); assert.strictEqual(a[0].raast, undefined);
+  });
+  t('manual pay: admin save validates and shows filled wallets with the right Android app', () => {
+    const s = MP.merge(MP.fromStored(null), { easypaisa: { title: 'Aqeel', number: '0316 9166529' }, bank: { raast: '03169166529' } });
+    const a = MP.accounts(s);
+    assert.deepStrictEqual(a.map(x => x.channel), ['bank', 'easypaisa']);
+    assert.strictEqual(a[0].raast, '03169166529'); assert.strictEqual(a[1].androidPackage, 'pk.com.telenor.phoenix');
+    assert.throws(() => MP.merge(s, { bank: { iban: 'PK00XXXX' } }), /IBAN/);
+    assert.throws(() => MP.merge(s, { jazzcash: { number: '12345' } }), /JazzCash/);
+    assert.throws(() => MP.merge(s, { jazzcash: { number: '03001234567' } }), /JazzCash account name/);
+    const off = MP.merge(s, { bank: { iban: '', raast: '' }, easypaisa: { number: '' } });
+    assert.strictEqual(MP.accounts(off).length, 0);
+    assert.strictEqual(MP.fromStored(off).bank.iban, '', 'a cleared IBAN stays cleared (not re-seeded)');
+  });
+  t('manual pay: TID 6-30 letters / digits / dashes, spaces removed', () => {
+    assert.strictEqual(MP.normTid(' ft 2412 1600 abc '), 'FT24121600ABC');
+    assert.strictEqual(MP.normTid('12345'), ''); assert.strictEqual(MP.normTid('ABC$123456'), ''); assert.strictEqual(MP.normTid('-ABCDEF'), '');
+  });
+  t('manual pay: feature header detection', () => {
+    assert.strictEqual(MP.wants({ headers: { 'x-sr-features': 'chat,call,rewards,manualpay' } }), true);
+    assert.strictEqual(MP.wants({ headers: { 'x-sr-features': 'chat,call,rewards' } }), false);
+    assert.strictEqual(MP.wants({ headers: {} }), false);
+  });
+  t('ledger: a verified manual transfer counts as online-paid (commission kept, share to captain); pending does not', () => {
+    assert.strictEqual(L.isOnlinePaid({ payment: { method: 'manual', status: 'paid' } }), true);
+    assert.strictEqual(L.isOnlinePaid({ payment: { method: 'manual', status: 'pending' } }), false);
+  });
+  t('push: rider-paid-by-transfer (captain) + approved message names the channel', () => {
+    const push = require('../src/push');
+    const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'riderPaymentSubmitted', { amount: 400, method: 'bank transfer' })[0];
+    assert.ok(m.body.includes('Rs 400') && m.body.includes('cash na lein') && m.channelId === 'payments');
+    const a = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'paymentApproved', { amount: 400, method: 'bank transfer', tid: 'FT1' })[0];
+    assert.ok(a.body.includes('bank transfer payment'));
+    const e = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'paymentApproved', { amount: 400, method: 'Easypaisa', tid: 'FT1' })[0];
+    assert.ok(e.body.includes('Your Easypaisa payment'));
+  });
+  t('media: payProof is a private image kind (1 MB)', () => {
+    const media = require('../src/media');
+    assert.strictEqual(media.KINDS.payProof.scope, 'private'); assert.strictEqual(media.KINDS.payProof.max, 1024 * 1024);
+  });
+}
+
 // ---- JazzCash pp_SecureHash (Integration Guide v4.2, section 14.2 example) ----
 const docFields = { pp_MerchantID: 'MER123', pp_OrderInfo: 'A48cvE28', pp_Amount: '2995' };
 t('jazzcash: hash string = salt&values sorted by field name (guide 14.2 example)', () => assert.strictEqual(jc.hashString(docFields, '0F5DD14AE2'), '0F5DD14AE2&2995&MER123&A48cvE28'));

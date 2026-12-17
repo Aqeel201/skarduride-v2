@@ -6,7 +6,7 @@ import { Avatar } from '../components/Avatar';
 import PlacePicker from '../components/PlacePicker';
 import { API_URL } from '../config';
 import { mediaUri } from '../media/mediaUtils';
-import { PaymentChoice, RidePaymentBox, isOnline, usePaymentMethods } from '../components/RidePayment';
+import { PaymentChoice, RidePaymentBox, canSwitchToTransfer, isOnline, usePaymentMethods } from '../components/RidePayment';
 import { Button, Card, Chip, LocateIcon, Row, Stars } from '../components/ui';
 import { useT } from '../i18n/LanguageContext';
 import MapView, { type MapHandle, type NearbyCar } from '../map/MapView';
@@ -456,7 +456,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
         </Row>
         {ride.discount && ride.reward ? <RewardPill n={ride.reward.n} of={ride.reward.of} amount={ride.discount} style={{ marginTop: 6 }} /> : null}
       </View>
-      {isOnline(ride.payment?.method) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
+      {isOnline(ride.payment?.method) || canSwitchToTransfer(ride, methods) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
 
       {['searching', 'accepted', 'arriving'].includes(ride.status) ? (
         <Button title={t('p.cancelRide')} variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />
