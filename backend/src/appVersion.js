@@ -1,12 +1,14 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v2.3.1 = release v1.3.1 (OTA updates support). Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v2.3.2 = release v1.3.2 (Pay online by bank transfer, captains rate riders). Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.3.1',
-  versionCode: 10,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.1/SkarduRide-v2.3.1.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.1',
+  latestVersion: '2.3.2',
+  versionCode: 11,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.2/SkarduRide-v2.3.2.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.2',
   notes: [
+    'Pay online: send the fare by bank transfer (IBAN / Raast), enter the TID and SkarduRide confirms it',
+    'Google-style map with a Map / Satellite switch and slide-up ride panels',
     'Over-the-air updates: install this version once, then small fixes and improvements arrive automatically without a new APK',
     'Live updates: rides, history and profile refresh by themselves',
     'New map with your captain\'s car moving live and a live ETA',
@@ -16,6 +18,8 @@ module.exports = {
     'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
+    'Online payment: kiraya bank transfer (IBAN / Raast) se bhejein, TID daalein, SkarduRide confirm karega',
+    'Google jaisa map, Map / Satellite button aur slide-up ride panels',
     'OTA updates: yeh version ek baar install karein, phir chhote fixes aur behtariyan bina naye APK ke khud aa jayengi',
     'Live updates: rides, history aur profile khud refresh hote hain',
     'Naya map: captain ki gaari live chalti nazar aati hai, live ETA ke sath',
@@ -28,11 +32,14 @@ module.exports = {
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
   // Served by /api/app/version?app=captain. Bump with each Captain APK.
   captain: {
-    latestVersion: '1.1.1',
-    versionCode: 3,
-    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.1/SkarduRide-Captain-v1.1.1.apk',
-    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.1',
+    latestVersion: '1.1.2',
+    versionCode: 4,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.2/SkarduRide-Captain-v1.1.2.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.2',
     notes: [
+      'Rate your rider after each trip (stars, quick tags, note)',
+      'See online bank-transfer payments being checked and confirmed on the ride',
+      'Google-style full-screen map with a Map / Satellite switch',
       'Over-the-air updates: install this version once, then small fixes and improvements arrive automatically without a new APK',
       'Push notifications now work: new ride requests, rider cancelled, payments and payouts',
       'Live ride requests and earnings, no manual refresh needed',
@@ -42,6 +49,9 @@ module.exports = {
       'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
+      'Har trip ke baad rider ko rating dein (stars, tags, note)',
+      'Online bank-transfer payment ki checking aur confirmation ride par nazar aati hai',
+      'Google jaisa full-screen map, Map / Satellite button',
       'OTA updates: yeh version ek baar install karein, phir chhote fixes aur behtariyan bina naye APK ke khud aa jayengi',
       'Push notifications ab chalti hain: nayi ride request, rider ne cancel kiya, payments aur payouts',
       'Ride requests aur kamai live, khud refresh ki zaroorat nahi',
