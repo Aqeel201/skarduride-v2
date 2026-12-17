@@ -28,7 +28,9 @@ import { BonusList, Celebration, ChallengeCard, useRewards, type CelebrationInfo
 import { captainMoney } from '../rewards/logic';
 import { SlideSheet } from '../components/SlideSheet';
 import { autoOpenOnRequests } from '../components/sheetLogic';
-import { showAlert } from '../dialog/Dialog';
+import { afterDialogs, showAlert } from '../dialog/Dialog';
+import { RateRiderSheet, type RateTarget } from '../rating/RateRiderSheet';
+import { shouldOffer } from '../rating/rateLogic';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -73,6 +75,27 @@ function CaptainDashboard() {
   const currentRef = useRef<Ride | null>(null);
   currentRef.current = current;
   const { observeRide } = useComms();
+  // Dec 2026: rate the rider after Complete trip (or, after an app restart, from the poll's toRate). Once per ride.
+  const [rateTarget, setRateTarget] = useState<RateTarget | null>(null);
+  const rateShowing = useRef<string | null>(null);
+  const rateHandled = useRef(new Set<string>());
+  const offerRating = useCallback((tg: RateTarget) => {
+    if (!shouldOffer(tg.id, rateHandled.current, rateShowing.current)) return;
+    rateShowing.current = tg.id;
+    afterDialogs(() => {
+      if (rateShowing.current !== tg.id) return;
+      if (currentRef.current) { rateShowing.current = null; return; } // on a new ride already: the poll offers it later
+      setRateTarget(tg);
+    });
+  }, []);
+  const closeRating = (id: string) => { rateHandled.current.add(id); rateShowing.current = null; setRateTarget(null); };
+  const submitRating = async (id: string, body: { stars: number; tags: string[]; comment?: string }) => {
+    try { await api.rateRider(id, body); }
+    catch (e: any) { if (!(e?.status === 400 && e?.data?.error === 'Already rated')) throw e; } // a retry that already landed
+    closeRating(id);
+    liveBus.invalidate('history');
+  };
+  const skipRating = (id: string) => { closeRating(id); api.rateRider(id, { skip: true }).catch(() => {}); };
 
   const poll = useCallback(async () => {
     const r = await api.captainRequests(online || currentRef.current ? fixRef.current : null);
@@ -81,6 +104,7 @@ function CaptainDashboard() {
     setCurrent(r.current);
     observeRide(r.current); // v2.3 P4: incoming in-app call rings over any tab
     setRequests(r.requests.filter(x => !taking.current.has(String(x.id))));
+    if (!r.current && r.toRate) offerRating({ id: String(r.toRate.id), passenger: r.toRate.passenger, fare: r.toRate.fare });
     const nb = r.overdue?.blocked ? r.overdue : null;
     setServerBlock(prev => { if (!!prev !== !!nb) loadCommission(); return nb; });
   }, [online, observeRide]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -186,6 +210,8 @@ function CaptainDashboard() {
         ]);
         else if (money.topUp > 0) showAlert(t('c.tripComplete'), t('rw.cap.doneCash', { fare: pkr(money.collect), topUp: pkr(money.topUp), earn: pkr(money.earn) }));
         else showAlert(t('c.tripComplete'), t('c.collectCash', { fare: pkr(ride.fare) }));
+        // Rate the rider once the message above is closed (only when the server supports it: riderRated is set).
+        if (ride.riderRated === false) offerRating({ id: String(ride.id), passenger: ride.passenger ? { name: ride.passenger.name, avatarUrl: ride.passenger.avatarUrl } : null, fare: ride.fare });
       } else setCurrent(ride);
     } catch (e: any) {
       setCurrent(prev);
@@ -400,6 +426,7 @@ function CaptainDashboard() {
         </SlideSheet>
       )}
       <Celebration info={celebration} onClose={() => setCelebration(null)} />
+      <RateRiderSheet target={rateTarget} onSubmit={submitRating} onSkip={skipRating} />
     </View>
   );
 }

@@ -105,12 +105,15 @@ const kycStatus = u => (u && u.kyc && u.kyc.status) || 'not_submitted';
 const avatarUrl = u => (u && u.photo && u.photo.avatar ? media.signedPath(u.photo.avatar) : undefined);
 const vehiclePhotoUrl = u => (u && u.isCaptain && u.photo && u.photo.vehicle ? media.signedPath(u.photo.vehicle) : undefined);
 const rating1 = u => Math.round(((u && u.rating) || 5) * 10) / 10;
+const riderRating = require('./riderRating');
+const riderRating1 = riderRating.riderRating1;
 function publicUser(u) {
   if (!u) return null;
   const ec = u.emergencyContact || {};
   return {
     id: u._id, phone: u.phone, name: u.name, email: u.email || undefined, google: !!u.googleId, isCaptain: u.isCaptain, vehicle: u.vehicle,
     online: u.online, rating: rating1(u), ratingCount: u.ratingCount || 0, createdAt: u.createdAt,
+    riderRating: riderRating1(u), riderRatingCount: u.riderRatingCount || 0, // Dec 2026: as a rider (new fields)
     kyc: { status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined },
     avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
     emergencyContact: ec.phone ? { name: ec.name || '', phone: ec.phone } : undefined,
@@ -129,7 +132,8 @@ function captainCard(u, live = true) {
     avatarUrl: avatarUrl(u), vehiclePhotoUrl: vehiclePhotoUrl(u),
   };
 }
-async function rideView(r) {
+async function rideView(r, opts = {}) {
+  opts = opts && typeof opts === 'object' ? opts : {};
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
   return {
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
@@ -142,7 +146,11 @@ async function rideView(r) {
     commission: r.status === 'completed' ? r.commission : undefined, captainShare: r.captainShare != null ? r.captainShare : undefined,
     captain: captainCard(r.captain, LIVE_STATES.includes(r.status)),
     tracking: LIVE_STATES.includes(r.status) ? tracking.tracking(r, r.captain) : undefined, // v2.3 P3: live distance / ETA to pickup or drop
-    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: rating1(r.passenger), avatarUrl: avatarUrl(r.passenger) } : null,
+    // Dec 2026: passenger.rating is the rating the rider got FROM CAPTAINS (it used to show the captain-side number).
+    passenger: r.passenger ? { id: r.passenger._id, name: r.passenger.name, phone: r.passenger.phone, rating: riderRating1(r.passenger), ratingCount: r.passenger.riderRatingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
+    // Dec 2026: has the captain rated (or skipped rating) this rider? Stars + tags only for the captain's history / admin.
+    riderRated: r.status === 'completed' ? riderRating.isRated(r) : undefined,
+    riderRating: opts.riderStars && r.riderRating && r.riderRating.stars ? { stars: r.riderRating.stars, tags: r.riderRating.tags || [], comment: r.riderRating.comment || undefined, at: r.riderRating.at } : undefined,
     chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
   };
 }
@@ -273,6 +281,7 @@ app.get('/api/me/stats', requireUser, wrap(async (req, res) => {
     ridesTaken: (p[0] && p[0].n) || 0, kmRidden: Math.round(((p[0] && p[0].km) || 0) * 10) / 10,
     tripsDriven: (c[0] && c[0].n) || 0, kmDriven: Math.round(((c[0] && c[0].km) || 0) * 10) / 10,
     rating: rating1(u), ratingCount: u.ratingCount || 0, memberSince: u.createdAt,
+    riderRating: riderRating1(u), riderRatingCount: u.riderRatingCount || 0, // Dec 2026: as a rider
   });
 }));
 // v2.3 account deletion (Google Play requires it). Rides stay for the captain's / rider's records and money
@@ -441,7 +450,7 @@ app.get('/api/rides/active', requireUser, wrap(async (req, res) => {
 app.get('/api/rides/history', requireUser, wrap(async (req, res) => {
   const as = req.query.as === 'captain' ? 'captain' : 'passenger';
   const rides = await Ride.find({ [as]: req.user._id }).sort({ createdAt: -1 }).limit(50);
-  res.json({ rides: await Promise.all(rides.map(rideView)) });
+  res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: as === 'captain' }))) }); // captain sees the stars they gave
 }));
 app.get('/api/rides/:id', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findById(req.params.id).catch(() => null);
@@ -544,19 +553,45 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   await chatRoutes.stampFeatures(req);
   if (current) { await chatRoutes.settleStaleCall(current); await chatRoutes.markDelivered(current, 'captain'); } // v2.3 P4
   if (current) return res.json({ current: await rideView(current), requests: [] });
-  if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [] });
+  const toRate = await rideToRate(u); // Dec 2026: the last trip's rider is not rated yet (new field, older apps ignore it)
+  if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [], toRate });
   const overdue = await overdueOf(u);
   await push.safe(() => overdueNudge(u, overdue));
-  if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue) });
+  if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue), toRate });
   const since = new Date(Date.now() - 15 * 60 * 1000);
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const list = rides.map(r => ({
     id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
-    passenger: r.passenger ? { name: r.passenger.name, rating: rating1(r.passenger), ratingCount: r.passenger.ratingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
+    passenger: r.passenger ? { name: r.passenger.name, rating: riderRating1(r.passenger), ratingCount: r.passenger.riderRatingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
-  res.json({ current: null, requests: list });
+  res.json({ current: null, requests: list, toRate });
+}));
+// Dec 2026: the captain's last completed trip (within the hour) whose rider the captain has not rated or skipped.
+async function rideToRate(u) {
+  const r = await Ride.findOne({ captain: u._id, status: 'completed', 'times.completed': { $gte: new Date(Date.now() - riderRating.WINDOW_MS) } })
+    .sort({ 'times.completed': -1 }).populate('passenger', 'name photo');
+  if (!r || riderRating.isRated(r) || !r.passenger) return undefined;
+  return { id: r._id, fare: r.fare, drop: r.drop, completedAt: r.times.completed, passenger: { name: r.passenger.name, avatarUrl: avatarUrl(r.passenger) } };
+}
+// Dec 2026: captain rates the rider (or skips). Once per ride, completed rides only, only the ride's own captain.
+app.post('/api/captain/rides/:id/rate-rider', requireUser, requireCaptain, wrap(async (req, res) => {
+  const ride = await Ride.findOne({ _id: req.params.id, captain: req.user._id }).catch(() => null);
+  if (!ride) return res.status(404).json({ error: 'Ride not found' });
+  if (ride.status !== 'completed') return res.status(400).json({ error: 'Only completed rides can be rated' });
+  const v = riderRating.clean(req.body);
+  if (v.error) return res.status(400).json({ error: v.error });
+  const set = v.skip ? { 'riderRating.skipped': true, 'riderRating.at': new Date() }
+    : { 'riderRating.stars': v.stars, 'riderRating.tags': v.tags, 'riderRating.comment': v.comment, 'riderRating.at': new Date() };
+  // Atomic: a double tap / retry can never count twice.
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, 'riderRating.stars': { $exists: false }, 'riderRating.skipped': { $ne: true } }, { $set: set }, { new: true });
+  if (!done) return res.status(400).json({ error: 'Already rated' });
+  if (!v.skip) {
+    const p = await User.findById(ride.passenger);
+    if (p) { p.riderRating = riderRating.nextAverage(p.riderRating, p.riderRatingCount, v.stars); p.riderRatingCount = (p.riderRatingCount || 0) + 1; await p.save(); }
+  }
+  res.json({ ride: await rideView(done) });
 }));
 app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, requireNotOverdue, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
@@ -830,7 +865,7 @@ app.post('/api/admin/users/:id/block', requireAdmin, wrap(async (req, res) => {
 app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
   const q = req.query.status ? { status: req.query.status } : {};
   const rides = await Ride.find(q).sort({ createdAt: -1 }).limit(300);
-  res.json({ rides: await Promise.all(rides.map(rideView)) });
+  res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: true }))) });
 }));
 
 // Rider payments (Easypaisa / JazzCash / Safepay), gateway callbacks, owner Earnings + payouts.

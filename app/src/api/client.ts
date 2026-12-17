@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
 import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
-import type { Celebrate, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { Celebrate, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, RideToRate, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -122,7 +122,9 @@ export const api = {
   sendLocation: (location: LatLng) => request<{ ok: boolean }>('POST', '/captain/location', { location }),
   // v2.3 P3: the GPS fix rides along on the poll (no extra request); older servers ignore the query.
   captainRequests: (fix?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null) =>
-    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string }>('GET', '/captain/requests' + fixQuery(fix)),
+    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string; toRate?: RideToRate }>('GET', '/captain/requests' + fixQuery(fix)),
+  /** Dec 2026: captain rates the rider after a completed trip, or skips (once per ride). */
+  rateRider: (id: string, body: { stars: number; tags?: string[]; comment?: string } | { skip: true }) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/rate-rider`, body),
   nearbyCaptains: (p: LatLng, type?: VehicleType) =>
     request<{ cars: { lat: number; lng: number; heading: number; type: VehicleType }[]; nearestEtaMin: number | null }>('GET', `/captains/nearby?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}${type ? `&type=${type}` : ''}`),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),

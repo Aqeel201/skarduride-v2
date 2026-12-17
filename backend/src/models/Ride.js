@@ -20,6 +20,9 @@ const RideSchema = new Schema({
   cancelReason: String,
   rating: Number,
   ratingComment: String,
+  // Dec 2026: the captain rates the rider after the trip (rating / ratingComment above are rider -> captain).
+  // Additive only: older apps never send it. skipped = captain tapped Skip (so the sheet is not offered again).
+  riderRating: { stars: Number, tags: [String], comment: String, skipped: Boolean, at: Date },
   times: { accepted: Date, arriving: Date, ontrip: Date, completed: Date, cancelled: Date },
   // How the rider pays. cash = captain collects the fare (and later pays SkarduRide its commission).
   // easypaisa / jazzcash / safepay = rider pays SkarduRide online: commission is kept automatically and the

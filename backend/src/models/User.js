@@ -19,6 +19,9 @@ const UserSchema = new Schema({
   features: { chat: Date },   // v2.3 P4: last time an app that can chat + call (Rider 2.3 / Captain 1.1) checked in
   rating: { type: Number, default: 5 },
   ratingCount: { type: Number, default: 0 },
+  // Dec 2026: rating this user gets AS A RIDER from captains (rating / ratingCount above are as a captain).
+  riderRating: { type: Number, default: 5 },
+  riderRatingCount: { type: Number, default: 0 },
   blocked: { type: Boolean, default: false },
   // v2.3: profile photo + captain's vehicle photo (GridFS ids in bucket "media", see src/media.js).
   photo: { avatar: { type: Schema.Types.ObjectId }, vehicle: { type: Schema.Types.ObjectId } },

@@ -65,6 +65,7 @@ export default function HistoryScreen() {
                   : item.discount ? <View style={{ alignItems: 'flex-end' }}><Text style={styles.was}>{pkr(item.fareFull ?? item.fare + item.discount)}</Text><Text style={[styles.fare, { color: colors.success }]}>{pkr(item.fare)}</Text></View>
                   : <Text style={styles.fare}>{pkr(item.fare)}</Text>}
               </Row>
+              {IS_CAPTAIN_APP && item.riderRating?.stars ? <Text style={[styles.meta, { marginTop: 6 }]} numberOfLines={1}>{tr('rr.youRated', { n: item.riderRating.stars })}</Text> : null}
               <RideChatChip ride={item} />
             </Card>
           );
