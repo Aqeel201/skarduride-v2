@@ -200,6 +200,8 @@ async function commissionAfter(C, fare) {
   ok(ver.latestVersion && ver.versionCode >= 2 && /^https:\/\//.test(ver.apkUrl) && Array.isArray(ver.notes), `app version ${ver.latestVersion} (code ${ver.versionCode})`);
   // Manual transfer "Pay online" (2026-12-16): receiving accounts, TID + screenshot, admin verify / reject, ledger (test/manualpay.js)
   if (process.env.ADMIN_PASSWORD) await require('./manualpay')({ ok, BASE, P, C, pickup, drop });
+  // OTA 2026-12-17: waiting charge, "5 more min", search auto-cancel, ride-start OTP, old-app compatibility (test/waitotp.js)
+  if (process.env.ADMIN_PASSWORD) await require('./waitotp')({ ok, BASE, P, C, pickup, drop });
   // Google sign-in: a fake token must be rejected
   const gBad = await call('POST', '/auth/google', { idToken: 'not-a-real-token' });
   ok(gBad.status === 401, 'invalid Google ID token rejected');
@@ -220,7 +222,10 @@ async function commissionAfter(C, fare) {
   // per-number OTP limit: login() used 1 send for P; allow up to 3 per 10 min
   const lim = '0333' + sfx;
   const sends = [];
-  for (let i = 0; i < 4; i++) sends.push((await call('POST', '/auth/request-otp', { phone: lim })).status);
+  // Own client address for this check, so the per-IP limiter (8 per 10 min, shared by every login earlier in this run)
+  // can't answer 429 first and only the per-number limit is tested.
+  const xff = { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.77.' + (Number(sfx) % 250) + '.9' };
+  for (let i = 0; i < 4; i++) sends.push((await fetch(BASE + '/auth/request-otp', { method: 'POST', headers: xff, body: JSON.stringify({ phone: lim }) })).status);
   ok(sends.slice(0, 3).every(x => x === 200) && sends[3] === 429, 'OTP limited to 3 sends per number per 10 min (' + sends.join(',') + ')');
   await require('./reviewer')(BASE, ok, sfx); // store reviewer login (REVIEWER_LOGIN)
   // cancel flow

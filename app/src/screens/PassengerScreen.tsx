@@ -26,6 +26,8 @@ import { onceTracker, optionPrice, ridePrice, showWelcome } from '../rewards/log
 import { SlideSheet } from '../components/SlideSheet';
 import { rideSheetDefaultOpen } from '../components/sheetLogic';
 import { showAlert } from '../dialog/Dialog';
+import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
+import { showRiderCode } from '../ride/waitLogic';
 
 const celebrateOnce = onceTracker(); // v2.3 P5: confetti once per discounted ride
 
@@ -122,7 +124,11 @@ export default function PassengerScreen() {
           sub: left > 0 ? t('rw.cel.riderSub', { n: last.reward.n, of: last.reward.of, left }) : t('rw.cel.riderLast') });
       }
     }
-    else if (last.cancelledBy !== 'passenger') showAlert(t('p.noCaptainTitle'), t('p.noCaptain'));
+    else if (last.cancelledBy !== 'passenger') {
+      // OTA 2026-12-17: the server auto-cancels a search after N min (no fee): say so.
+      const auto = last.cancelledBy === 'system' && (last.cancelReason || cur.searchTimeoutMin);
+      showAlert(t('p.noCaptainTitle'), auto ? t('p.noCaptainAuto', { min: cur.searchTimeoutMin ?? 15 }) : t('p.noCaptain'));
+    }
   }, [t, observeRide]);
   useLive(sync, { kind: ride ? 'rideActive' : 'rideIdle', keys: ['ride'] });
 
@@ -410,6 +416,8 @@ function ActiveRideSummary({ ride, eta }: { ride: Ride; eta?: Eta }) {
           {eta?.stale ? <Text style={styles.etaStale}>{t('trk.lastSeen')}</Text> : null}
         </View>
       ) : <Text style={styles.meta} numberOfLines={2}>{s.sub}</Text>}
+      {showRiderCode(ride) ? <RideCodeCard code={ride.startOtp!.code!} /> : null}
+      {ride.status === 'arriving' ? <WaitTimer ride={ride} role="rider" /> : null}
       {c ? (
         <Row style={{ gap: 10, marginTop: 12 }}>
           <Avatar name={c.name} uri={c.avatarUrl} size={42} testID="captain-avatar" />
@@ -431,9 +439,19 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
   const { t } = useT();
   const s = statusText(ride.status, t);
   const c = ride.captain;
+  const [asking, setAsking] = useState(false);
+  const askMore = async () => { // OTA 2026-12-17: "Please give me 5 min"
+    setAsking(true);
+    try { onRide((await api.askWaitMore(ride.id)).ride); }
+    catch (e: any) { if (e?.data?.ride) onRide(e.data.ride); else showAlert(t('wt.askTitle'), e.message); }
+    finally { setAsking(false); }
+  };
   return (
     <View>
       {c ? <Text style={styles.meta}>{s.sub}</Text> : null}
+      {ride.status === 'searching' ? <SearchCountdown ride={ride} /> : null}
+      {ride.status === 'accepted' ? <WaitTimer ride={ride} role="rider" /> : null}
+      <AskMoreTime ride={ride} onAsk={askMore} busy={asking} />
       {c ? (
         <Card style={styles.captain}>
           <Row style={{ gap: 12 }}>
@@ -475,6 +493,7 @@ function RatingPanel({ ride, methods, onRide, stars, setStars, onSubmit, onSkip 
       {ride.discount ? <Text style={styles.wasBig}>{pkr(ride.fareFull ?? ride.fare + ride.discount)}</Text> : null}
       <Text style={styles.fareBig}>{pkr(ride.fare)}</Text>
       {ride.discount ? <View style={styles.savedChip}><Text style={styles.savedText}>{t('rw.saved', { amount: pkr(ride.discount) })}</Text></View> : null}
+      <FareBreakdown ride={ride} />
       {isOnline(ride.payment?.method)
         ? <View style={{ alignSelf: 'stretch' }}><RidePaymentBox ride={ride} methods={methods} onRide={onRide} /></View>
         : <Text style={styles.meta}>{t('p.cashPayment', { km: km(ride.distanceKm) })}</Text>}

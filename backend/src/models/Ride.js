@@ -53,6 +53,18 @@ const RideSchema = new Schema({
     pushedAt: { rider: Date, captain: Date },
     reports: { type: Number, default: 0 },
   },
+  // OTA 2026-12-17 (src/rideRules.js): waiting charge, "5 more min", ride-start OTP. All additive; older apps ignore them.
+  // feat: which side's app understood it (X-SR-Features waitotp) at booking (rider) / acceptance (captain).
+  feat: { rider: Boolean, captain: Boolean },
+  fareBase: Number,                                  // fare before the waiting charge (set only when a charge was added)
+  waitCharge: { type: Number, default: 0 },          // PKR added to `fare` for waiting past the free minutes
+  wait: {
+    applies: Boolean, freeMin: Number, extendedMin: Number, ratePkr: Number, maxPkr: Number,
+    minutes: Number,                                 // chargeable minutes, frozen when the trip starts
+    waived: String,                                  // 'prepaid': rider had already paid online, nothing added
+    extend: { status: { type: String, enum: ['pending', 'accepted', 'declined'] }, askedAt: Date, answeredAt: Date },
+  },
+  startOtp: { required: Boolean, code: String, attempts: Number, maxAttempts: Number, lockedUntil: Date, verifiedAt: Date },
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });

@@ -84,6 +84,20 @@ export type Ride = {
   passenger: { id: string; name: string; phone: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
   /** v2.3 P4: in-ride chat summary (unread badge, open / read-only, ringing call). */
   chat?: RideChat;
+  /** OTA 2026-12-17 (server src/rideRules.js). serverTime lets timers run on the server's clock. */
+  serverTime?: string;
+  fareBase?: number; waitCharge?: number;
+  waiting?: RideWaiting;
+  /** Rider: { code } to tell the captain. Captain: attemptsLeft / lockedUntil (never the code). After start: verified. */
+  startOtp?: { required: boolean; code?: string; attemptsLeft?: number; lockedUntil?: string; verified?: boolean };
+  searchExpiresAt?: string; searchTimeoutMin?: number; cancelReason?: string;
+};
+export type WaitPhase = 'enroute' | 'free' | 'charging' | 'done';
+export type RideWaiting = {
+  phase: WaitPhase; freeMin: number; baseFreeMin: number; extendedMin: number; ratePkr: number; maxPkr: number;
+  extend: 'none' | 'pending' | 'accepted' | 'declined';
+  arrivedAt?: string; freeUntil?: string; waitedSec: number; chargeableMin: number; charge: number;
+  minutes?: number; waived?: string; canAskMore?: boolean;
 };
 export type ChatRole = 'rider' | 'captain';
 export type LiveCall = { id: string; from: ChatRole; status: 'ringing' | 'accepted'; at: string };

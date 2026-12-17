@@ -405,3 +405,31 @@ try { await CaptainBonus.create({ captain, periodKey, tier, amount }); } catch (
 ```ts
 transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [0, height * 0.85] }) }, { rotate: a.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${p.spin}deg`] }) }]
 ```
+
+## ✅ OTA 17 Dec 2026: waiting charge + "5 min aur" + search auto-cancel + ride code (OTP)
+
+Rider 2.3.2 (vc11) / Captain 1.1.2 (vc4) ko OTA se (JS-only, koi native module nahi). Tafseel: `docs/WAIT_OTP.md`.
+
+- **Waiting charge:** captain "I've arrived" dabaye → rider ko push. Pehle **5 min muft**, phir **Rs 5 har poore minute**; dono apps mein live timer (server ki ghari se). Trip shuru hote hi charge **fare mein jud jata hai** (`fareBase` + `waitCharge`), is liye commission / captain share / payout / receipt sab mein shamil. Rider receipt: Safar ka kiraya + Intezar (N min) = Kul; History mein "intezar Rs X shamil".
+- **"Please give me 5 min":** rider aik dafa maang sakta hai → captain ko push + Han / Nahi card. Han = **10 min muft**.
+- **Search auto-cancel:** 15 min mein koi captain accept na kare to **server** ride cancel karta hai (`cancelledBy: system`, koi fee nahi), rider ko push + app mein "15 min mein kisi ne accept nahi kiya… koi fee nahi"; searching ke dauran countdown. Expired request koi captain accept nahi kar sakta.
+- **Ride code (OTP):** accept par 4 hindson ka code; rider ko app (aur "captain pohanch gaya" push) mein dikhta hai, captain ko **kabhi nahi**. Captain "Start trip" par code likhta hai; ghalat code gina jata hai, 5 ghalat → 5 min lock.
+- **Admin → Rides → Ride rules:** sab values (5 / 10 min, Rs 5/min, cap, 15 min, OTP on/off, attempts) badal sakte hain. Rides table mein "incl. wait", "🔐 code ✓", "auto-cancelled".
+- **Purani apps:** sirf woh ride jis mein **dono** apps `X-SR-Features: waitotp` bhejein us par waiting charge / code. Purani rider / captain app = fare wohi, code nahi. Captain ki request header ke baghair (purani app ya rollback) kabhi code nahi maangti. Online pehle pay ho chuka ho to waiting charge nahi (`waived: prepaid`).
+
+**Tests:** backend unit +13 (`test/unit.js` ride rules), e2e `test/waitotp.js`, app `test/waitOtp.test.ts` (+10).
+
+### 📘 Seekho: Timer server ki ghari par
+- **File:** `app/src/ride/waitLogic.ts` (`clockOffset`, `liveWait`)
+- **Concept:** phone ki ghari aksar 1-2 min aage/peeche hoti hai. Server har ride ke sath `serverTime` bhejta hai; app farq (offset) yaad rakhti hai aur har second `Date.now() + offset` se timer chalati hai — dono phones par aik jaisa waqt, aur asal charge server hi lagata hai.
+```ts
+const waitedSec = Math.floor((now - Date.parse(w.arrivedAt)) / 1000);
+const chargeableMin = Math.max(0, Math.floor((waitedSec - w.freeMin * 60) / 60));
+```
+
+### 📘 Seekho: Feature header se purani apps mehfooz
+- **File:** `backend/src/rideRules.js` (`wants`, `waitTerms`, `otpTerms`)
+- **Concept:** booking par rider app, accept par captain app ka header ride par "stamp" hota hai. Dono naye hon tab hi naya rule. Is tarah purani app kabhi aisa fare nahi dekhti jo woh samjha na sake, aur kabhi aisa code nahi maanga jata jis ka khana us ke paas nahi.
+```js
+const applies = !!(cfg.waitEnabled && riderApp && captainApp);
+```

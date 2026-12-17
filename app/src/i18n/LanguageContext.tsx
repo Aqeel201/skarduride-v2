@@ -24,6 +24,8 @@ export function translate(key: StringKey, params?: Record<string, string | numbe
 export function translateError(message: string, lang: Lang = current) {
   if (lang !== 'ur') return message;
   if (urErrors[message]) return urErrors[message];
+  const lock = message.match(/^Too many wrong ride codes\. Try again in (\d+) min\.$/); // OTA 2026-12-17
+  if (lock) return `Bohat ghalat codes. ${lock[1]} min baad dobara koshish karein.`;
   const m = message.match(/^Cannot change status from (\w+) to (\w+)$/);
   return m ? `Status ${m[1]} se ${m[2]} nahi ho sakta` : message;
 }

@@ -29,6 +29,7 @@ const tracking = require('./tracking');
 const chatRoutes = require('./routes/chat');
 const rewards = require('./rewards');
 const manualPay = require('./manualPay');
+const rideRules = require('./rideRules');
 const { AsyncLocalStorage } = require('async_hooks');
 const CaptainBonus = require('./models/CaptainBonus');
 const rewardRoutes = require('./routes/rewards');
@@ -68,7 +69,7 @@ app.use((req, res, next) => {
 // Per-request context (2026-12-16): lets rideView know whether the calling app understands manual transfers
 // (X-SR-Features: manualpay). Older apps see a 'manual' ride as 'easypaisa' (an online TID payment they can draw).
 const reqCtx = new AsyncLocalStorage();
-app.use((req, res, next) => reqCtx.run({ manualPay: manualPay.wants(req) || req.path.startsWith('/api/admin') }, next));
+app.use((req, res, next) => reqCtx.run({ manualPay: manualPay.wants(req) || req.path.startsWith('/api/admin'), req }, next));
 const knowsManualPay = () => !!(reqCtx.getStore() || {}).manualPay;
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -145,7 +146,9 @@ function captainCard(u, live = true) {
 async function rideView(r, opts = {}) {
   opts = opts && typeof opts === 'object' ? opts : {};
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
+  const rules = await rideRuleFields(r);
   return {
+    ...rules,
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
     // v2.3 P5: `fare` is what the RIDER pays (so every app, old or new, collects / charges the right amount);
     // fareFull is the full fare the captain earns, discount what SkarduRide pays from its share.
@@ -163,6 +166,53 @@ async function rideView(r, opts = {}) {
     riderRating: opts.riderStars && r.riderRating && r.riderRating.stars ? { stars: r.riderRating.stars, tags: r.riderRating.tags || [], comment: r.riderRating.comment || undefined, at: r.riderRating.at } : undefined,
     chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
   };
+}
+// OTA 2026-12-17 (src/rideRules.js): new ride fields. Older apps ignore unknown fields, and the OTP code is shown ONLY to
+// the ride's rider (never to the captain, never in lists of other people's rides).
+async function rideRuleFields(r) {
+  const out = { serverTime: new Date() };
+  const req = (reqCtx.getStore() || {}).req;
+  const viewer = req && req.user ? String(req.user._id) : null;
+  const pid = r.passenger && (r.passenger._id || r.passenger), cid = r.captain && (r.captain._id || r.captain);
+  const isRider = !!viewer && String(pid) === viewer, isCaptain = !!viewer && !!cid && String(cid) === viewer;
+  if (r.waitCharge > 0) { out.fareBase = r.fareBase; out.waitCharge = r.waitCharge; }
+  if (r.status === 'searching') {
+    const cfg = await rideRules.getConfig();
+    out.searchExpiresAt = rideRules.searchDeadline(r, cfg); out.searchTimeoutMin = cfg.searchTimeoutMin;
+  }
+  if (r.status === 'cancelled' && r.cancelledBy === 'system') out.cancelReason = r.cancelReason || 'No captain found';
+  const st = r.status !== 'searching' ? rideRules.waitState(r) : null;
+  if (st) {
+    const done = !!(r.times && r.times.ontrip);
+    out.waiting = { ...st, charge: done ? r.waitCharge || 0 : st.charge, minutes: done ? (r.wait && r.wait.minutes) || 0 : undefined,
+      waived: (r.wait && r.wait.waived) || undefined, canAskMore: isRider && ['accepted', 'arriving'].includes(r.status) && st.extend === 'none' && st.extendedMin > st.baseFreeMin };
+  }
+  const o = r.startOtp;
+  if (o && o.required) {
+    if (['accepted', 'arriving'].includes(r.status)) {
+      if (isRider) out.startOtp = { required: true, code: o.code };
+      else if (isCaptain) out.startOtp = { required: true, attemptsLeft: Math.max(0, (o.maxAttempts || 5) - (o.attempts || 0)), lockedUntil: o.lockedUntil && o.lockedUntil > new Date() ? o.lockedUntil : undefined };
+      else out.startOtp = { required: true };
+    } else out.startOtp = { required: true, verified: !!o.verifiedAt };
+  }
+  return out;
+}
+// Search auto-cancel: a ride nobody accepted within searchTimeoutMin (default 15) is cancelled by the server, no fee.
+async function expireRide(ride, cfg) {
+  if (!ride || !rideRules.searchExpired(ride, cfg)) return ride;
+  const r = await Ride.findOneAndUpdate({ _id: ride._id, status: 'searching' },
+    { $set: { status: 'cancelled', cancelledBy: 'system', cancelReason: 'No captain found', 'times.cancelled': new Date() } }, { new: true });
+  if (!r) return (await Ride.findById(ride._id)) || ride;
+  await push.notify(r.passenger, 'customer', 'rideExpired', { min: cfg.searchTimeoutMin }, { rideId: String(r._id) });
+  return r;
+}
+let lastSweep = 0;
+async function expireSearches() {
+  if (Date.now() - lastSweep < 20 * 1000) return; // at most every 20 s per instance
+  lastSweep = Date.now();
+  const cfg = await rideRules.getConfig();
+  const stale = await Ride.find({ status: 'searching', createdAt: { $lte: new Date(Date.now() - cfg.searchTimeoutMin * 60e3) } }).limit(20);
+  for (const r of stale) await expireRide(r, cfg).catch(e => console.warn('expire failed:', e.message));
 }
 // Ride payment as the app sees it. channel (manual transfer: bank / easypaisa / jazzcash) is a new field.
 function paymentView(p) {
@@ -415,13 +465,15 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   const paymentMethod = req.body.paymentMethod ? String(req.body.paymentMethod) : 'cash'; // old apps send nothing = cash
   if (paymentMethod !== 'cash' && !(await ridePayments.isAvailable(paymentMethod))) return res.status(400).json({ error: 'This payment method is not available' });
   if (haversineKm(pickup, drop) < 0.2) return res.status(400).json({ error: 'Pickup and drop are too close together' });
-  const existing = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } });
+  let existing = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } });
+  if (existing && existing.status === 'searching') { existing = await expireRide(existing, await rideRules.getConfig()); if (existing.status === 'cancelled') existing = null; }
   if (existing) return res.status(409).json({ error: 'You already have an active ride', ride: await rideView(existing) });
   const r = await routeInfo(pickup, drop);
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
     distanceKm: r.km, durationMin: r.min, fare: fareFor(vehicleType, r.km, r.min),
     payment: { method: paymentMethod, status: 'unpaid' },
+    feat: { rider: rideRules.wants(req) }, // OTA 2026-12-17: this rider app shows waiting charge + ride code
   });
   if (wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer
   await push.safe(() => alertCaptains(ride));
@@ -452,10 +504,11 @@ const vehicleLine = v => (v ? [v.color, v.model].filter(Boolean).join(' ') + (v.
 app.get('/api/rides/active', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } }).sort({ createdAt: -1 });
   await chatRoutes.stampFeatures(req);
+  await push.safe(expireSearches, 4000); // other riders' stale searches too (throttled)
   if (ride && ride.captain) { await chatRoutes.settleStaleCall(ride); await chatRoutes.markDelivered(ride, 'rider'); } // v2.3 P4
-  if (ride && ride.status === 'searching' && Date.now() - ride.createdAt.getTime() > 15 * 60 * 1000) {
-    ride.status = 'cancelled'; ride.cancelledBy = 'system'; ride.cancelReason = 'No captain found'; ride.times.cancelled = new Date(); await ride.save();
-    return res.json({ ride: await rideView(ride), expired: true });
+  if (ride && ride.status === 'searching') { // auto-cancel after searchTimeoutMin (admin setting, default 15)
+    const r = await expireRide(ride, await rideRules.getConfig());
+    if (r.status === 'cancelled') return res.json({ ride: await rideView(r), expired: true });
   }
   res.json({ ride: ride ? await rideView(ride) : null });
 }));
@@ -465,8 +518,9 @@ app.get('/api/rides/history', requireUser, wrap(async (req, res) => {
   res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: as === 'captain' }))) }); // captain sees the stars they gave
 }));
 app.get('/api/rides/:id', requireUser, wrap(async (req, res) => {
-  const ride = await Ride.findById(req.params.id).catch(() => null);
+  let ride = await Ride.findById(req.params.id).catch(() => null);
   if (!ride || (String(ride.passenger) !== String(req.user._id) && String(ride.captain) !== String(req.user._id))) return res.status(404).json({ error: 'Ride not found' });
+  if (ride.status === 'searching') ride = await expireRide(ride, await rideRules.getConfig());
   res.json({ ride: await rideView(ride) });
 }));
 app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
@@ -478,6 +532,7 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   const prevCaptain = ride.captain;
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
+    ride.set('feat.captain', undefined); ride.set('wait', undefined); ride.set('startOtp', undefined); // OTA 2026-12-17: next captain gets fresh terms + a new code
     ride.set('chat', { count: 0, unread: { rider: 0, captain: 0 }, reports: ride.chat && ride.chat.reports ? ride.chat.reports : 0 }); ride.liveCall = undefined; // v2.3 P4: next captain starts a fresh chat
   } else {
     ride.status = 'cancelled'; ride.cancelledBy = 'passenger'; ride.cancelReason = String(req.body.reason || '').slice(0, 100); ride.times.cancelled = new Date();
@@ -490,6 +545,20 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
     await push.notify(prevCaptain, 'captain', 'rideCancelledByRider', { pickup: ride.pickup.name }, { rideId: String(ride._id) });
   }
   res.json({ ride: await rideView(ride) });
+}));
+// OTA 2026-12-17: rider asks "Please give me 5 min" (once per ride); the captain answers Yes / No.
+app.post('/api/rides/:id/wait-more', requireUser, limit(10, 60 * 1000), wrap(async (req, res) => {
+  const ride = await Ride.findById(req.params.id).catch(() => null);
+  if (!ride || String(ride.passenger) !== String(req.user._id)) return res.status(404).json({ error: 'Ride not found' });
+  if (!['accepted', 'arriving'].includes(ride.status)) return res.status(400).json({ error: 'You can ask for more time only before the trip starts' });
+  const w = ride.wait;
+  if (!w || !w.applies || !(w.extendedMin > w.freeMin)) return res.status(400).json({ error: 'Extra waiting time is not available for this ride' });
+  if (w.extend && w.extend.status) return res.status(409).json({ error: 'You already asked for more time on this ride', ride: await rideView(ride) });
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, status: { $in: ['accepted', 'arriving'] }, 'wait.extend.status': { $exists: false } },
+    { $set: { 'wait.extend': { status: 'pending', askedAt: new Date() } } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'You already asked for more time on this ride' });
+  await push.notify(done.captain, 'captain', 'waitMoreAsk', { name: req.user.name, extra: w.extendedMin - w.freeMin, total: w.extendedMin }, { rideId: String(done._id) });
+  res.json({ ride: await rideView(done) });
 }));
 app.post('/api/rides/:id/rate', requireUser, wrap(async (req, res) => {
   const ride = await Ride.findById(req.params.id).catch(() => null);
@@ -570,7 +639,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const overdue = await overdueOf(u);
   await push.safe(() => overdueNudge(u, overdue));
   if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue), toRate });
-  const since = new Date(Date.now() - 15 * 60 * 1000);
+  await expireSearches();
+  const since = new Date(Date.now() - (await rideRules.getConfig()).searchTimeoutMin * 60 * 1000);
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const list = rides.map(r => ({
@@ -608,13 +678,32 @@ app.post('/api/captain/rides/:id/rate-rider', requireUser, requireCaptain, wrap(
 app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, requireNotOverdue, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (busy) return res.status(409).json({ error: 'Please complete your current ride first' });
+  const searchMin = (await rideRules.getConfig()).searchTimeoutMin; // OTA 2026-12-17: an expired search can't be taken
   const ride = await Ride.findOneAndUpdate(
-    { _id: req.params.id, status: 'searching', passenger: { $ne: req.user._id } },
+    { _id: req.params.id, status: 'searching', passenger: { $ne: req.user._id }, createdAt: { $gt: new Date(Date.now() - searchMin * 60e3) } },
     { $set: { status: 'accepted', captain: req.user._id, 'times.accepted': new Date() } }, { new: true },
   ).catch(() => null);
   if (!ride) return res.status(409).json({ error: 'This ride was taken by another captain or cancelled' });
+  { // OTA 2026-12-17: waiting charge + ride code only when BOTH apps understand them (X-SR-Features waitotp)
+    const cfg = await rideRules.getConfig(), riderApp = !!(ride.feat && ride.feat.rider), captainApp = rideRules.wants(req);
+    ride.set('feat.captain', captainApp);
+    ride.wait = rideRules.waitTerms(cfg, riderApp, captainApp);
+    ride.startOtp = rideRules.otpTerms(cfg, riderApp, captainApp);
+    await ride.save();
+  }
   await push.notify(ride.passenger, 'customer', 'rideAccepted', { captain: req.user.name, vehicle: vehicleLine(req.user.vehicle) }, { rideId: String(ride._id) });
   res.json({ ride: await rideView(ride) });
+}));
+app.post('/api/captain/rides/:id/wait-more', requireUser, requireCaptain, wrap(async (req, res) => {
+  const ride = await Ride.findOne({ _id: req.params.id, captain: req.user._id }).catch(() => null);
+  if (!ride) return res.status(404).json({ error: 'Ride not found' });
+  if (typeof req.body.accept !== 'boolean') return res.status(400).json({ error: 'Answer yes or no' });
+  const status = req.body.accept ? 'accepted' : 'declined';
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, status: { $in: ['accepted', 'arriving'] }, 'wait.extend.status': 'pending' },
+    { $set: { 'wait.extend.status': status, 'wait.extend.answeredAt': new Date() } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'There is no request for more time to answer', ride: await rideView(ride) });
+  await push.notify(done.passenger, 'customer', req.body.accept ? 'waitMoreYes' : 'waitMoreNo', { captain: req.user.name, total: done.wait.extendedMin, free: done.wait.freeMin }, { rideId: String(done._id) });
+  res.json({ ride: await rideView(done) });
 }));
 const NEXT = { accepted: 'arriving', arriving: 'ontrip', ontrip: 'completed' };
 app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(async (req, res) => {
@@ -622,7 +711,15 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   if (!ride) return res.status(404).json({ error: 'Ride not found' });
   const to = req.body.status;
   if (NEXT[ride.status] !== to && !(ride.status === 'accepted' && to === 'ontrip')) return res.status(400).json({ error: `Cannot change status from ${ride.status} to ${to}` });
+  if (to === 'ontrip' && ride.startOtp && ride.startOtp.required && rideRules.wants(req)) {
+    // OTA 2026-12-17: the captain types the rider's 4-digit code. Only asked from apps that know it (an old / rolled-back
+    // Captain app is never blocked).
+    const c = rideRules.checkOtp(ride.startOtp, req.body.otp);
+    if (c.next) { for (const [k, v] of Object.entries(c.next)) ride.set('startOtp.' + k, v); await ride.save(); }
+    if (!c.ok) return res.status(c.status).json({ error: c.error, needOtp: c.needOtp || undefined, attemptsLeft: c.attemptsLeft, lockedUntil: c.lockedUntil || undefined });
+  }
   ride.status = to; ride.times[to] = new Date();
+  if (to === 'ontrip') rideRules.applyWaitCharge(ride, ride.times.ontrip.getTime()); // waiting charge joins the fare
   if (to === 'completed') {
     const { ratePct } = await commission.getSettings();
     ride.commission = commission.commissionFor(ride.fare, ratePct); ride.commissionRatePct = ratePct;
@@ -630,7 +727,11 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
   }
   await ride.save();
   const data = { rideId: String(ride._id) };
-  if (to === 'arriving') await push.notify(ride.passenger, 'customer', 'rideArriving', { captain: req.user.name, plate: req.user.vehicle && req.user.vehicle.plate }, data);
+  if (to === 'arriving') {
+    const w = ride.wait && ride.wait.applies ? ride.wait : null, otp = ride.startOtp && ride.startOtp.required ? ride.startOtp.code : null;
+    await push.notify(ride.passenger, 'customer', w || otp ? 'rideArrivingWait' : 'rideArriving',
+      { captain: req.user.name, plate: req.user.vehicle && req.user.vehicle.plate, otp, freeMin: w ? rideRules.freeMinutes(w) : null, rate: w ? w.ratePkr : null }, data);
+  }
   if (to === 'ontrip') await push.notify(ride.passenger, 'customer', 'rideStarted', { drop: ride.drop.name }, data);
   let celebrate;
   if (to === 'completed') {
@@ -797,6 +898,12 @@ app.get('/api/admin/users/:id', requireAdmin, wrap(async (req, res) => {
 }));
 
 // ---------- admin: commission payments ----------
+// OTA 2026-12-17: ride rules (waiting charge, extra minutes, search auto-cancel, ride-start OTP)
+app.get('/api/admin/ride-rules', requireAdmin, wrap(async (req, res) => res.json({ settings: await rideRules.getConfig(), defaults: rideRules.DEFAULTS })));
+app.put('/api/admin/ride-rules', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await rideRules.saveConfig(req.body || {}) }); }
+  catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
+}));
 app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
 app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {
   try { res.json({ settings: await commission.saveSettings(req.body || {}) }); }
@@ -875,6 +982,7 @@ app.post('/api/admin/users/:id/block', requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true, blocked: u.blocked });
 }));
 app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
+  await expireSearches();
   const q = req.query.status ? { status: req.query.status } : {};
   const rides = await Ride.find(q).sort({ createdAt: -1 }).limit(300);
   res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: true }))) });

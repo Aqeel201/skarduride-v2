@@ -18,8 +18,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       method,
       // X-SR-Features: tells the server this app can chat + take in-app calls (v2.3 P4) and shows rewards (v2.3 P5:
       // welcome discount is only applied for apps that can show the struck-through fare), manualpay = "Pay online"
-      // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method), waitotp = waiting charge
+      // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -128,8 +129,11 @@ export const api = {
   nearbyCaptains: (p: LatLng, type?: VehicleType) =>
     request<{ cars: { lat: number; lng: number; heading: number; type: VehicleType }[]; nearestEtaMin: number | null }>('GET', `/captains/nearby?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}${type ? `&type=${type}` : ''}`),
   acceptRide: (id: string) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/accept`),
-  updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed') =>
-    request<{ ride: Ride; celebrate?: Celebrate }>('POST', `/captain/rides/${id}/status`, { status }),
+  updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed', otp?: string) =>
+    request<{ ride: Ride; celebrate?: Celebrate }>('POST', `/captain/rides/${id}/status`, otp !== undefined ? { status, otp } : { status }),
+  // OTA 2026-12-17: "Please give me 5 min" (rider asks once) and the captain's Yes / No
+  askWaitMore: (id: string) => request<{ ride: Ride }>('POST', `/rides/${id}/wait-more`, {}),
+  answerWaitMore: (id: string, accept: boolean) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/wait-more`, { accept }),
   rewards: () => request<Rewards>('GET', '/rewards'),
   earnings: () => request<Earnings>('GET', '/captain/earnings'),
   commission: () => request<CommissionSummary>('GET', '/captain/commission'),

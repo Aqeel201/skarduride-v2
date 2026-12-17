@@ -74,6 +74,10 @@ export function keysForPush(kind: unknown): LiveKey[] {
     case 'rideRequest': return ['requests'];
     case 'rideAccepted': case 'rideArriving': case 'rideStarted': case 'rideRequeued': return ['ride'];
     case 'rideCompleted': return ['ride', 'history'];
+    // OTA 2026-12-17: waiting / "5 more min" / ride code / search auto-cancel
+    case 'rideArrivingWait': case 'waitMoreYes': case 'waitMoreNo': return ['ride'];
+    case 'rideExpired': return ['ride', 'history'];
+    case 'waitMoreAsk': return ['requests'];
     // v2.3 P5 rewards
     case 'rewardUsed': return ['ride', 'history', 'rewards'];
     case 'bonusEarned': return ['earnings', 'commission', 'rewards'];

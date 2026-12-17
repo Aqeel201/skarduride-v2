@@ -539,6 +539,102 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(!RR.isRated({ riderRating: { tags: [] } }) && !RR.isRated({}) && !RR.isRated(null));
     });
   }
+  {
+    // OTA 2026-12-17: waiting charge, "5 more min", ride-start OTP, search auto-cancel (src/rideRules.js)
+    const RR = require('../src/rideRules');
+    const cfg = RR.normalize({});
+    const T0 = Date.parse('2026-12-17T10:00:00Z');
+    const ride = (o = {}) => ({ status: 'arriving', fare: 400, payment: { method: 'cash', status: 'unpaid' }, times: { arriving: new Date(T0) }, wait: RR.waitTerms(cfg, true, true), ...o });
+    t('ride rules: defaults 5 free min, Rs 5/min, 10 min after "5 more", 15 min search, OTP on', () => {
+      assert.deepStrictEqual({ ...RR.DEFAULTS }, { waitEnabled: true, freeWaitMin: 5, extendedFreeWaitMin: 10, waitRatePkr: 5, waitMaxPkr: 0, searchTimeoutMin: 15, otpEnabled: true, otpMaxAttempts: 5 });
+    });
+    t('ride rules: admin validation (ranges, booleans, extended >= free)', () => {
+      const v = RR.validate({ freeWaitMin: '3', waitRatePkr: 10, otpEnabled: 'false', searchTimeoutMin: 20 });
+      assert.strictEqual(v.freeWaitMin, 3); assert.strictEqual(v.waitRatePkr, 10); assert.strictEqual(v.otpEnabled, false); assert.strictEqual(v.searchTimeoutMin, 20);
+      assert.throws(() => RR.validate({ searchTimeoutMin: 1 }), /between 3 and 60/);
+      assert.throws(() => RR.validate({ waitRatePkr: -1 }), /between/);
+      assert.throws(() => RR.validate({ freeWaitMin: 'abc' }), /between/);
+      assert.throws(() => RR.validate({ freeWaitMin: 12 }), /at least/);
+      assert.strictEqual(RR.validate({}, { ...cfg, freeWaitMin: 7 }).freeWaitMin, 7);
+    });
+    t('ride rules: X-SR-Features waitotp detection', () => {
+      assert.ok(RR.wants({ headers: { 'x-sr-features': 'chat,call,rewards,manualpay,waitotp' } }));
+      assert.ok(!RR.wants({ headers: { 'x-sr-features': 'chat,call,rewards,manualpay' } }) && !RR.wants({ headers: {} }) && !RR.wants(null));
+      assert.ok(!RR.wants({ headers: { 'x-sr-features': 'waitotpx' } }));
+    });
+    t('waiting: applies only when both apps understand it and it is on', () => {
+      assert.strictEqual(RR.waitTerms(cfg, true, true).applies, true);
+      assert.strictEqual(RR.waitTerms(cfg, false, true).applies, false);
+      assert.strictEqual(RR.waitTerms(cfg, true, false).applies, false);
+      assert.strictEqual(RR.waitTerms({ ...cfg, waitEnabled: false }, true, true).applies, false);
+      assert.strictEqual(RR.waitState({ ...ride(), wait: RR.waitTerms(cfg, false, true) }, T0), null);
+    });
+    t('waiting: free 5 min, then Rs 5 per FULL minute, live phase', () => {
+      let s = RR.waitState(ride(), T0 + 4 * 60e3 + 59e3);
+      assert.strictEqual(s.phase, 'free'); assert.strictEqual(s.charge, 0); assert.strictEqual(+s.freeUntil, T0 + 5 * 60e3);
+      s = RR.waitState(ride(), T0 + 5 * 60e3 + 59e3);
+      assert.strictEqual(s.phase, 'charging'); assert.strictEqual(s.charge, 0);
+      s = RR.waitState(ride(), T0 + 8 * 60e3 + 30e3);
+      assert.strictEqual(s.chargeableMin, 3); assert.strictEqual(s.charge, 15);
+      assert.strictEqual(RR.waitState(ride({ status: 'accepted', times: {} }), T0).phase, 'enroute');
+    });
+    t('waiting: "5 more min" accepted = 10 free min; declined/pending stays 5', () => {
+      const at = T0 + 9 * 60e3;
+      assert.strictEqual(RR.waitState(ride({ wait: { ...RR.waitTerms(cfg, true, true), extend: { status: 'accepted' } } }), at).charge, 0);
+      assert.strictEqual(RR.waitState(ride({ wait: { ...RR.waitTerms(cfg, true, true), extend: { status: 'declined' } } }), at).charge, 20);
+      assert.strictEqual(RR.waitState(ride({ wait: { ...RR.waitTerms(cfg, true, true), extend: { status: 'pending' } } }), at).charge, 20);
+      assert.strictEqual(RR.waitState(ride({ wait: { ...RR.waitTerms(cfg, true, true), extend: { status: 'accepted' } } }), T0 + 12 * 60e3).charge, 10);
+    });
+    t('waiting: optional cap', () => {
+      assert.strictEqual(RR.waitState(ride({ wait: RR.waitTerms({ ...cfg, waitMaxPkr: 30 }, true, true) }), T0 + 60 * 60e3).charge, 30);
+    });
+    t('waiting: trip start freezes the charge into the fare (commission base), once', () => {
+      const r = ride();
+      assert.strictEqual(RR.applyWaitCharge(r, T0 + 8 * 60e3), 15);
+      assert.strictEqual(r.fare, 415); assert.strictEqual(r.fareBase, 400); assert.strictEqual(r.waitCharge, 15); assert.strictEqual(r.wait.minutes, 3);
+      assert.strictEqual(RR.applyWaitCharge(r, T0 + 20 * 60e3), 0); assert.strictEqual(r.fare, 415);
+      const free = ride(); assert.strictEqual(RR.applyWaitCharge(free, T0 + 3 * 60e3), 0); assert.strictEqual(free.fare, 400); assert.ok(!free.waitCharge);
+      const noArrive = ride({ status: 'accepted', times: {} }); assert.strictEqual(RR.applyWaitCharge(noArrive, T0 + 30 * 60e3), 0);
+      const old = ride({ wait: RR.waitTerms(cfg, true, false) }); assert.strictEqual(RR.applyWaitCharge(old, T0 + 30 * 60e3), 0); assert.strictEqual(old.fare, 400);
+    });
+    t('waiting: already paid online before the trip = not charged (waived)', () => {
+      const r = ride({ payment: { method: 'manual', status: 'pending' } });
+      assert.strictEqual(RR.applyWaitCharge(r, T0 + 9 * 60e3), 0); assert.strictEqual(r.fare, 400); assert.strictEqual(r.wait.waived, 'prepaid');
+      const c = ride({ payment: { method: 'easypaisa', status: 'unpaid' } });
+      assert.strictEqual(RR.applyWaitCharge(c, T0 + 9 * 60e3), 20);
+    });
+    t('OTP: 4 digits, only when both apps know it and it is on', () => {
+      for (let i = 0; i < 50; i++) assert.ok(/^\d{4}$/.test(RR.newOtp()));
+      assert.ok(RR.otpTerms(cfg, true, true).required && /^\d{4}$/.test(RR.otpTerms(cfg, true, true).code));
+      assert.deepStrictEqual(RR.otpTerms(cfg, true, false), { required: false });
+      assert.deepStrictEqual(RR.otpTerms(cfg, false, true), { required: false });
+      assert.deepStrictEqual(RR.otpTerms({ ...cfg, otpEnabled: false }, true, true), { required: false });
+      assert.strictEqual(RR.cleanOtp(' 12-34 '), '1234');
+    });
+    t('OTP: right code passes, wrong counts down, lock after max attempts, lock expires', () => {
+      const o = { required: true, code: '0427', attempts: 0, maxAttempts: 5 };
+      assert.strictEqual(RR.checkOtp(o, '0427', T0).ok, true);
+      let c = RR.checkOtp(o, '', T0); assert.strictEqual(c.status, 400); assert.ok(c.needOtp); assert.strictEqual(c.next, null);
+      c = RR.checkOtp(o, '1111', T0); assert.strictEqual(c.ok, false); assert.strictEqual(c.attemptsLeft, 4); assert.strictEqual(c.next.attempts, 1);
+      c = RR.checkOtp({ ...o, attempts: 4 }, '1111', T0); assert.strictEqual(c.status, 429); assert.strictEqual(+c.next.lockedUntil, T0 + RR.OTP_LOCK_MS);
+      const locked = { ...o, attempts: 0, lockedUntil: new Date(T0 + RR.OTP_LOCK_MS) };
+      c = RR.checkOtp(locked, '0427', T0 + 60e3); assert.strictEqual(c.status, 429); assert.ok(/4 min/.test(c.error));
+      assert.strictEqual(RR.checkOtp(locked, '0427', T0 + RR.OTP_LOCK_MS + 1).ok, true);
+    });
+    t('search auto-cancel after searchTimeoutMin', () => {
+      const r = { status: 'searching', createdAt: new Date(T0) };
+      assert.ok(!RR.searchExpired(r, cfg, T0 + 14 * 60e3 + 59e3));
+      assert.ok(RR.searchExpired(r, cfg, T0 + 15 * 60e3));
+      assert.ok(!RR.searchExpired({ ...r, status: 'accepted' }, cfg, T0 + 60 * 60e3));
+      assert.ok(RR.searchExpired(r, { ...cfg, searchTimeoutMin: 5 }, T0 + 5 * 60e3));
+    });
+    t('push: waiting / OTP / extra-time / expired alerts carry the numbers', () => {
+      const m = push.buildMessages([{ token: 'a', lang: 'en' }, { token: 'b', lang: 'ur' }], 'rideArrivingWait', { captain: 'Ali', plate: 'GLT-1', otp: '0427', freeMin: 5, rate: 5 });
+      assert.ok(m[0].body.includes('0427') && m[0].body.includes('5 min free') && m[0].body.includes('Rs 5/min') && m[1].body.includes('muft'));
+      assert.ok(push.TEMPLATES.rideExpired({ min: 15 }).en[1].includes('15 min') && /No fee/.test(push.TEMPLATES.rideExpired({ min: 15 }).en[1]));
+      assert.ok(push.TEMPLATES.waitMoreAsk({ name: 'Sara', extra: 5, total: 10 }).en[0].includes('Sara'));
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);
