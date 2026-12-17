@@ -31,6 +31,8 @@ import { autoOpenOnRequests } from '../components/sheetLogic';
 import { afterDialogs, showAlert } from '../dialog/Dialog';
 import { RateRiderSheet, type RateTarget } from '../rating/RateRiderSheet';
 import { shouldOffer } from '../rating/rateLogic';
+import { AnswerMoreTime, StartCodeSheet, WaitTimer } from '../ride/RideExtras';
+import { needsStartCode } from '../ride/waitLogic';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -182,15 +184,29 @@ function CaptainDashboard() {
     }
   };
 
-  const advance = async () => {
+  // OTA 2026-12-17: ride-start code sheet + the rider's "5 more min" request
+  const [codeSheet, setCodeSheet] = useState<{ error?: string; attemptsLeft?: number } | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const answerMore = async (yes: boolean) => {
+    if (!current) return;
+    setAnswering(true);
+    try { setCurrent((await api.answerWaitMore(current.id, yes)).ride); }
+    catch (e: any) { if (e?.data?.ride) setCurrent(e.data.ride); else showAlert(t('wt.askTitle'), e.message); }
+    finally { setAnswering(false); }
+  };
+
+  const advance = async (otp?: string) => {
     if (!current) return;
     const next = current.status === 'accepted' ? 'arriving' : current.status === 'arriving' ? 'ontrip' : 'completed';
+    // The rider's 4-digit code is needed to start (only on rides where the server asks for it).
+    if (next === 'ontrip' && otp === undefined && needsStartCode(current)) { setCodeSheet({ attemptsLeft: current.startOtp?.attemptsLeft }); return; }
     setBusyId(current.id);
     const prev = current;
     // Optimistic: "At pickup" / "Start trip" flip at once; completing waits for the server (it returns the payment state).
-    if (next !== 'completed') setCurrent({ ...current, status: next });
+    if (next !== 'completed' && otp === undefined) setCurrent({ ...current, status: next });
     try {
-      const { ride, celebrate } = await api.updateRideStatus(current.id, next);
+      const { ride, celebrate } = await api.updateRideStatus(current.id, next, otp);
+      if (otp !== undefined) setCodeSheet(null);
       if (ride.status === 'completed') {
         setCurrent(null);
         liveBus.invalidate('earnings', 'commission', 'history', 'rewards');
@@ -215,7 +231,8 @@ function CaptainDashboard() {
       } else setCurrent(ride);
     } catch (e: any) {
       setCurrent(prev);
-      showAlert(t('c.status'), e.message);
+      if (otp !== undefined && (e?.status === 400 || e?.status === 429)) setCodeSheet({ error: e.message, attemptsLeft: e?.data?.attemptsLeft });
+      else showAlert(t('c.status'), e.message);
       runPoll();
     } finally {
       setBusyId(null);
@@ -363,9 +380,12 @@ function CaptainDashboard() {
                 </View>
               </Row>
               <RideCommsButtons ride={current} style={{ marginTop: 10 }} />
+              <AnswerMoreTime ride={current} onAnswer={answerMore} busy={answering} />
+              {current.status === 'arriving' ? <WaitTimer ride={current} role="captain" /> : null}
+              {needsStartCode(current) && current.status === 'arriving' ? <Text style={[styles.meta, { marginTop: 8 }]} testID="code-needed">{t('wt.otpRequired')}</Text> : null}
             </View>
           }
-          footer={<Button title={actionLabel} onPress={advance} loading={busyId === current.id} testID="ride-action" />}>
+          footer={<Button title={actionLabel} onPress={() => advance()} loading={busyId === current.id} testID="ride-action" />}>
           <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
           <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
           <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
@@ -427,6 +447,8 @@ function CaptainDashboard() {
       )}
       <Celebration info={celebration} onClose={() => setCelebration(null)} />
       <RateRiderSheet target={rateTarget} onSubmit={submitRating} onSkip={skipRating} />
+      <StartCodeSheet visible={!!codeSheet && !!current} onClose={() => setCodeSheet(null)} onSubmit={code => advance(code)}
+        busy={!!current && busyId === current.id} error={codeSheet?.error} attemptsLeft={codeSheet?.attemptsLeft} />
     </View>
   );
 }

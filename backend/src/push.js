@@ -19,6 +19,12 @@ const T = {
   rideAccepted: (p) => ({ channel: 'rides', en: ['Captain on the way 🚗', `${p.captain} accepted your ride${p.vehicle ? ` · ${p.vehicle}` : ''}`], ur: ['Captain aa raha hai 🚗', `${p.captain} ne aap ki ride accept kar li${p.vehicle ? ` · ${p.vehicle}` : ''}`] }),
   rideArriving: (p) => ({ channel: 'rides', en: ['Your captain has arrived 📍', `${p.captain} is at the pickup point${p.plate ? ` (${p.plate})` : ''}`], ur: ['Captain pohanch gaya 📍', `${p.captain} pickup point par hai${p.plate ? ` (${p.plate})` : ''}`] }),
   rideCompleted: (p) => ({ channel: 'rides', en: ['Trip completed ✅', `Fare ${pkr(p.fare)}. Thanks for riding with SkarduRide! Tap to rate your captain.`], ur: ['Safar mukammal ✅', `Kiraya ${pkr(p.fare)}. SkarduRide istemal karne ka shukriya! Captain ko rating dein.`] }),
+  // OTA 2026-12-17: waiting charge, "5 more min", ride-start code, search auto-cancel
+  rideArrivingWait: (p) => ({ channel: 'rides', en: ['Your captain has arrived 📍', `${p.captain} is at the pickup point${p.plate ? ` (${p.plate})` : ''}.${p.otp ? ` Your ride code: ${p.otp}.` : ''}${p.freeMin != null ? ` ${p.freeMin} min free waiting, then ${pkr(p.rate)}/min.` : ''}`], ur: ['Captain pohanch gaya 📍', `${p.captain} pickup point par hai${p.plate ? ` (${p.plate})` : ''}.${p.otp ? ` Aap ka ride code: ${p.otp}.` : ''}${p.freeMin != null ? ` ${p.freeMin} min muft intezar, phir ${pkr(p.rate)}/min.` : ''}`] }),
+  waitMoreAsk: (p) => ({ channel: 'rides', en: [`⏳ ${p.name || 'Rider'} asks for ${p.extra || 5} more min`, `Can you wait? Yes = ${p.total || 10} min free waiting. Open the app to answer.`], ur: [`⏳ ${p.name || 'Rider'} ${p.extra || 5} min aur maang rahe hain`, `Intezar kar sakte hain? Han = ${p.total || 10} min muft intezar. Jawab ke liye app kholein.`] }),
+  waitMoreYes: (p) => ({ channel: 'rides', en: ['Captain will wait ✅', `${p.captain || 'Your captain'} agreed: ${p.total || 10} min free waiting.`], ur: ['Captain intezar karega ✅', `${p.captain || 'Captain'} maan gaya: ${p.total || 10} min muft intezar.`] }),
+  waitMoreNo: (p) => ({ channel: 'rides', en: ['Captain can\'t wait longer', `Please come to the pickup soon. Free waiting stays ${p.free != null ? p.free : 5} min.`], ur: ['Captain zyada intezar nahi kar sakta', `Jaldi pickup par aa jayein. Muft intezar ${p.free != null ? p.free : 5} min hi hai.`] }),
+  rideExpired: (p) => ({ channel: 'rides', en: ['No captain found 😕', `Nobody accepted within ${p.min || 15} min, so we cancelled your request. No fee. Please try again.`], ur: ['Koi captain nahi mila 😕', `${p.min || 15} min mein kisi ne accept nahi kiya, is liye request cancel kar di. Koi fee nahi. Dobara koshish karein.`] }),
   rideStarted: (p) => ({ channel: 'rides', en: ['Trip started 🛣️', `On the way to ${p.drop}. Have a safe ride!`], ur: ['Safar shuru 🛣️', `${p.drop} ki taraf rawana. Safar mubarak!`] }),
   rideCancelledByRider: (p) => ({ channel: 'rides', en: ['Ride cancelled by rider', `The rider cancelled the trip from ${p.pickup}. You can take new requests now.`], ur: ['Rider ne ride cancel kar di', `${p.pickup} wali ride cancel ho gayi. Ab nayi requests le sakte hain.`] }),
   rideRequeued: () => ({ channel: 'rides', en: ['Finding you another captain', 'Your captain had to leave the ride. We are looking for another one.'], ur: ['Doosra captain dhoonda ja raha hai', 'Captain ride chhor gaya. Hum doosra captain dhoond rahe hain.'] }),
@@ -42,7 +48,7 @@ const T = {
   missedCall: (p) => ({ channel: 'chat', en: ['📞 Missed call', `${p.name || 'Someone'} tried to call you. Tap to call back.`], ur: ['📞 Missed call', `${p.name || 'Kisi'} ne aap ko call ki thi. Wapas call karne ke liye tap karein.`] }),
 };
 // Alerts that are useless once old (a ride request is taken or expires within minutes): Expo/FCM drop them after ttl seconds.
-const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600 };
+const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600, waitMoreAsk: 600 };
 const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer', manual: 'online transfer' };
 
 /** Build Expo messages for these token rows; text in each phone's language. */

@@ -147,7 +147,7 @@
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
       <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
@@ -486,6 +486,36 @@
   const CHANNEL = { bank: 'Bank / Raast', easypaisa: 'Easypaisa', jazzcash: 'JazzCash' };
   const fareMethod = p => p.method === 'manual' ? `${FARE_METHOD.manual} · ${CHANNEL[p.channel] || p.channel || ''}` : (FARE_METHOD[p.method] || p.method);
   const payToLine = t => !t ? '' : [t.bankName, t.title, t.iban, t.raast ? 'Raast ' + t.raast : '', t.number].filter(Boolean).map(esc).join(' · ');
+  // ---------- OTA 2026-12-17: ride rules (waiting charge, extra minutes, search auto-cancel, ride code) ----------
+  let rrEditing = false;
+  function renderRideRules(c) {
+    if (rrEditing && $('rrForm')) return;
+    $('rrConfig').innerHTML = `
+      <h3>Ride rules <small class="muted">only for apps with the Dec 2026 update; older apps are never charged / asked for a code</small></h3>
+      <form id="rrForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="waitEnabled" ${c.waitEnabled ? 'checked' : ''}/> ⏱️ Waiting charge on</label>
+          <label>Free waiting (min)<input name="freeWaitMin" type="number" min="0" max="30" value="${esc(c.freeWaitMin)}" /></label>
+          <label>Free waiting after "5 more min" Yes (min)<input name="extendedFreeWaitMin" type="number" min="0" max="60" value="${esc(c.extendedFreeWaitMin)}" /></label>
+          <label>Charge per minute (Rs)<input name="waitRatePkr" type="number" min="0" max="100" value="${esc(c.waitRatePkr)}" /></label>
+          <label>Max waiting charge (Rs, 0 = no cap)<input name="waitMaxPkr" type="number" min="0" max="5000" step="10" value="${esc(c.waitMaxPkr)}" /></label>
+          <label>Auto-cancel search after (min)<input name="searchTimeoutMin" type="number" min="3" max="60" value="${esc(c.searchTimeoutMin)}" /><span class="hint">No captain accepted → cancelled, no fee.</span></label>
+          <label class="switch"><input type="checkbox" name="otpEnabled" ${c.otpEnabled ? 'checked' : ''}/> 🔐 Ride-start code (OTP) on</label>
+          <label>Wrong codes before a 5-min lock<input name="otpMaxAttempts" type="number" min="3" max="10" value="${esc(c.otpMaxAttempts)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="rrMsg" class="error"></span><button class="btn" id="rrSave" type="button">Save ride rules</button></div>`;
+    $('rrForm').addEventListener('input', () => { rrEditing = true; });
+    $('rrSave').onclick = async () => {
+      const f = $('rrForm'), msg = $('rrMsg');
+      const body = { waitEnabled: f.waitEnabled.checked, otpEnabled: f.otpEnabled.checked };
+      ['freeWaitMin', 'extendedFreeWaitMin', 'waitRatePkr', 'waitMaxPkr', 'searchTimeoutMin', 'otpMaxAttempts'].forEach(k => { body[k] = Number(f[k].value); });
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/ride-rules', { method: 'PUT', body: JSON.stringify(body) }); rrEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -679,7 +709,9 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        $('rides').innerHTML = rideRows((await api('/admin/rides' + (st ? '?status=' + st : ''))).rides);
+        const [rl, rr] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null)]);
+        $('rides').innerHTML = rideRows(rl.rides);
+        if (rr && rr.settings) renderRideRules(rr.settings);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {
