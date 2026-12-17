@@ -1,9 +1,11 @@
 // Native Google Sign-In (Android). Returns a Google ID token for the backend to verify.
 import { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } from '@react-native-google-signin/google-signin';
 import { GOOGLE_WEB_CLIENT_ID } from '../config';
+import { IS_AMAZON } from '../variant';
 
 let configured = false;
-export const googleAvailable = true;
+// Amazon (Fire OS) has no Google Play services, so Google sign-in cannot work there: hide the button.
+export const googleAvailable = !IS_AMAZON;
 
 export type GoogleResult = { idToken: string; email: string; name: string } | { cancelled: true } | { error: 'unavailable' | 'failed' };
 

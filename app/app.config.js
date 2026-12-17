@@ -39,9 +39,17 @@ const VARIANTS = {
 const fs = require('fs');
 const path = require('path');
 
+// Store builds: STORE=amazon (rider app only) -> Amazon Appstore build: no in-app APK updater, no "Download app" APK links,
+// no Google sign-in (Fire OS has no Google Play services), no OTA (an OTA from the GitHub build would bring those back).
+// Own versionCode above the GitHub line; it is the same package, so it installs over / under it like any update.
+const STORES = {
+  amazon: { version: '2.3.2-amazon', versionCode: 12 },
+};
+
 module.exports = ({ config }) => {
   const key = process.env.APP_VARIANT === 'captain' ? 'captain' : 'customer';
-  const v = VARIANTS[key];
+  const storeKey = key === 'customer' && STORES[process.env.STORE] ? process.env.STORE : null;
+  const v = { ...VARIANTS[key], ...(storeKey ? STORES[storeKey] : {}) };
   const a = v.assets;
   const plugins = (config.plugins || []).map(p => {
     if (Array.isArray(p) && p[0] === 'expo-splash-screen') {
@@ -51,7 +59,8 @@ module.exports = ({ config }) => {
   });
   const gsPath = process.env.GOOGLE_SERVICES_JSON || './google-services.json';
   const hasFirebase = fs.existsSync(path.resolve(__dirname, gsPath));
-  const easProjectId = process.env.EAS_PROJECT_ID || v.easProjectId || undefined; // per app: rider and Captain are separate EAS projects
+  const easProjectId = process.env.EAS_PROJECT_ID || v.easProjectId || undefined;
+  const otaOn = !!easProjectId && !storeKey; // store builds update through their store only // per app: rider and Captain are separate EAS projects
   plugins.push(['expo-notifications', { icon: `${a}/android-icon-monochrome.png`, color: v.iconBg === '#0B1F1A' ? '#F5A524' : v.iconBg, defaultChannel: 'rides' }]);
   return {
     ...config,
@@ -81,7 +90,7 @@ module.exports = ({ config }) => {
     // runtimeVersion = app version: an OTA only reaches APKs with the same versionName (2.3.1 / 1.1.1 ...).
     // ON_LOAD + fallbackToCacheTimeout 0: the app opens instantly from what it has; a new update is
     // downloaded in the background and applied on the next launch. See docs/OTA.md.
-    ...(easProjectId ? {
+    ...(otaOn ? {
       runtimeVersion: { policy: 'appVersion' },
       updates: {
         enabled: true,
@@ -92,6 +101,6 @@ module.exports = ({ config }) => {
       },
     } : { updates: { enabled: false } }),
     plugins,
-    extra: { ...config.extra, variant: key, pushReady: hasFirebase && !!easProjectId, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },
+    extra: { ...config.extra, variant: key, store: storeKey || undefined, pushReady: hasFirebase && !!easProjectId, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },
   };
 };

@@ -19,7 +19,7 @@ import { usePush } from '../notifications/usePush';
 import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../theme';
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
-import { APP_NAME, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
+import { APP_NAME, IS_AMAZON, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
 import { showAlert } from '../dialog/Dialog';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -52,6 +52,7 @@ export default function ProfileScreen() {
   useEffect(() => { setEcName(user?.emergencyContact?.name ?? ''); setEcPhone(user?.emergencyContact?.phone ?? ''); }, [user?.emergencyContact?.name, user?.emergencyContact?.phone]);
   // Link to the other app's latest APK (falls back to the releases page).
   useEffect(() => {
+    if (IS_AMAZON) return; // Amazon build: no APK download links
     api.appVersion(IS_CAPTAIN_APP ? 'customer' : 'captain').then(v => v.apkUrl && setOtherAppUrl(v.apkUrl)).catch(() => {});
   }, []);
   if (!user) return null;
@@ -138,7 +139,7 @@ export default function ProfileScreen() {
         <Card style={[styles.promo, styles.promoStrong]}>
           <Text style={styles.promoTitle}>🧑‍✈️  {t('pr.captainMoved')}</Text>
           <Text style={styles.promoSub}>{t('pr.captainMovedSub')}</Text>
-          <Button title={t('pr.captainAppBtn')} variant="accent" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} />
+          {!IS_AMAZON ? <Button title={t('pr.captainAppBtn')} variant="accent" style={{ marginTop: 12, height: 46 }} onPress={() => Linking.openURL(otherAppUrl)} /> : null}
         </Card>
       ) : null}
 
@@ -219,6 +220,10 @@ export default function ProfileScreen() {
 
       {/* App */}
       <Group title={t('set.app')}>
+        {IS_AMAZON ? (
+          // Amazon build: updates come from the Appstore (an in-app APK download fails on Fire OS), no APK links.
+          <SettingRow icon="ℹ️" title={APP_NAME} sub={t('set.version', { v: CURRENT_VERSION })} last testID="set-version" />
+        ) : <>
         <SettingRow icon="⬆️" title={t('pr.updates')} sub={t('set.version', { v: CURRENT_VERSION })} value={updValue}
           open={open === 'upd' || upd.status === 'available'} onPress={() => { if (open !== 'upd' && upd.status !== 'checking') check(); toggle('upd'); }} testID="set-updates">
           {upd.status === 'latest' ? <Text style={[styles.row, styles.ok]}>✓ {t('pr.upToDate')}</Text> : null}
@@ -244,6 +249,7 @@ export default function ProfileScreen() {
         ) : (
           <SettingRow icon="🧑‍✈️" title={t('pr.captainAppBtn')} value={t('set.otherApp')} onPress={() => Linking.openURL(otherAppUrl)} link last />
         )}
+        </>}
       </Group>
 
       {/* Help & safety */}
