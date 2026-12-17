@@ -222,6 +222,7 @@ async function commissionAfter(C, fare) {
   const sends = [];
   for (let i = 0; i < 4; i++) sends.push((await call('POST', '/auth/request-otp', { phone: lim })).status);
   ok(sends.slice(0, 3).every(x => x === 200) && sends[3] === 429, 'OTP limited to 3 sends per number per 10 min (' + sends.join(',') + ')');
+  await require('./reviewer')(BASE, ok, sfx); // store reviewer login (REVIEWER_LOGIN)
   // cancel flow
   const r2 = await call('POST', '/rides', { pickup: drop, drop: pickup, vehicleType: 'bike' }, P.token);
   const cx = await call('POST', `/rides/${r2.ride.id}/cancel`, { reason: 'test' }, P.token);

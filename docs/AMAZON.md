@@ -1,0 +1,18 @@
+# Amazon Appstore build
+
+Fire OS has no Google Play services and blocks sideloaded APK updates, so the Amazon build differs from the GitHub APK:
+
+- `STORE=amazon` (rider app only; ignored for `APP_VARIANT=captain`), see `app/app.config.js` `STORES`.
+- Own version line: `2.3.2-amazon` / versionCode 12 (GitHub line is 2.3.2 / 11). Same package `com.skarduride.app`, same upload key.
+- Hidden: in-app "Check for updates" + update banner (APK download), "Download Captain app" APK links, "Continue with Google".
+- OTA (expo-updates) is OFF in this build: an OTA published from the GitHub build would bring the hidden parts back.
+  Ship Amazon changes as a new APK with a higher versionCode through the Amazon console.
+- Push notifications need FCM, which Fire OS lacks: registration fails quietly (no crash), the app keeps polling.
+
+Build: `STORE=amazon npx expo prebuild --platform android --clean` then `./gradlew assembleRelease` (signing props from gradle.properties).
+
+## Reviewer login (backend)
+
+Env `REVIEWER_LOGIN="03XXXXXXXXX:NNNNNN"` on Vercel: that ONE number logs in with that fixed code, no SMS is sent and the
+code is never returned by the API; it is not limited to 3 sends per 10 min; name is optional (defaults to "App Reviewer").
+Every other number keeps the normal OTP provider; global demo OTP stays off. Unset the var to turn it off.

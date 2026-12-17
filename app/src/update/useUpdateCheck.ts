@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
 import type { AppVersion } from '../types';
-import { APP_VARIANT, BUILT_VARIANT, VARIANT_VERSIONS } from '../variant';
+import { APP_VARIANT, BUILT_VARIANT, IS_AMAZON, VARIANT_VERSIONS } from '../variant';
 
 // A web preview opened as the other app (?app=captain on the rider build) must not show the rider's version.
 export const CURRENT_VERSION = APP_VARIANT !== BUILT_VARIANT ? VARIANT_VERSIONS[APP_VARIANT] : (Constants.expoConfig?.version ?? '0.0.0');
@@ -39,5 +39,5 @@ export function useUpdateCheck() {
   return { state, check };
 }
 
-/** APK updates only make sense on Android. */
-export const updatesSupported = Platform.OS === 'android';
+/** APK updates only make sense on Android, and never in a store build (the store updates it; Fire OS blocks the APK). */
+export const updatesSupported = Platform.OS === 'android' && !IS_AMAZON;

@@ -90,6 +90,16 @@ function limit(max, windowMs) {
   };
 }
 
+// App-store reviewer login (e.g. Amazon Appstore): ONE fixed test number + fixed code, no SMS sent.
+// Env REVIEWER_LOGIN="03XXXXXXXXX:NNNNNN" (unset = off). Real users are unaffected; global demo OTP stays off.
+function reviewerLogin() {
+  const m = String(process.env.REVIEWER_LOGIN || '').trim().match(/^(\+?\d[\d\s-]*):(\d{6})$/);
+  if (!m) return null;
+  const phone = normPhone(m[1]);
+  return phone ? { phone, code: m[2] } : null;
+}
+const isReviewerPhone = phone => { const r = reviewerLogin(); return !!r && r.phone === phone; };
+
 function normPhone(p) {
   let d = String(p || '').replace(/[^\d+]/g, '');
   if (d.startsWith('+92')) d = '0' + d.slice(3);
@@ -188,9 +198,11 @@ app.post('/api/auth/request-otp', limit(8, 10 * 60 * 1000), wrap(async (req, res
   if (!phone) return res.status(400).json({ error: 'Enter a valid Pakistani mobile number (03XXXXXXXXX)' });
   // Per-number limit (on top of the per-IP limit): at most 3 codes per 10 minutes.
   const recent = await OtpSend.countDocuments({ phone, createdAt: { $gte: new Date(Date.now() - OTP_SEND_WINDOW_MS) } });
-  if (recent >= OTP_MAX_SENDS) return res.status(429).json({ error: 'Too many codes requested for this number. Please wait 10 minutes.' });
+  if (recent >= OTP_MAX_SENDS && !isReviewerPhone(phone)) return res.status(429).json({ error: 'Too many codes requested for this number. Please wait 10 minutes.' });
   let sent;
-  try { sent = await sendOtp(phone); } catch (e) {
+  const reviewer = reviewerLogin();
+  if (reviewer && reviewer.phone === phone) sent = { code: reviewer.code, provider: 'reviewer', demo: false }; // store review: no SMS, code never returned
+  else try { sent = await sendOtp(phone); } catch (e) {
     console.error('OTP not sent:', e.message);
     return res.status(503).json({ error: 'Could not send the code right now. Please try again shortly.' });
   }
@@ -212,7 +224,7 @@ app.post('/api/auth/verify-otp', limit(20, 10 * 60 * 1000), wrap(async (req, res
   if (!checkOtp(phone, code, otp.codeHash)) { otp.attempts++; await otp.save(); return res.status(400).json({ error: 'Wrong code' }); }
   let user = await User.findOne({ phone });
   if (!user) {
-    const name = String(req.body.name || '').trim();
+    const name = String(req.body.name || '').trim() || (isReviewerPhone(phone) ? 'App Reviewer' : '');
     if (name.length < 2) return res.status(400).json({ error: 'New account: please enter your name', needName: true });
     user = await User.create({ phone, name });
   }
