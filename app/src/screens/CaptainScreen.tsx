@@ -33,6 +33,8 @@ import { RateRiderSheet, type RateTarget } from '../rating/RateRiderSheet';
 import { shouldOffer } from '../rating/rateLogic';
 import { AnswerMoreTime, StartCodeSheet, WaitTimer } from '../ride/RideExtras';
 import { needsStartCode } from '../ride/waitLogic';
+import { BusyAreas, SurgeChip, useDemand } from '../surge/Surge';
+import { heatForMap, surgeExtra } from '../surge/logic';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -261,6 +263,8 @@ function CaptainDashboard() {
 
   const overdue = commissionInfo?.overdue ?? serverBlock;
   const blocked = !!(overdue?.blocked || serverBlock?.blocked);
+  // 18 Dec 2026 demand pricing: busy areas (card + map heat) while online and free
+  const demand = useDemand(myPos, online && !current && !blocked);
   const payLine = (() => {
     const p = current?.payment;
     if (!current || !p || p.method === 'cash') return current ? { text: t('c.payCash', { fare: pkr(current.fare) }), color: colors.text } : null;
@@ -317,6 +321,7 @@ function CaptainDashboard() {
             </Row>
             <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
             <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
+            {r.surge && r.surge.multiplier > 1 ? <SurgeChip multiplier={r.surge.multiplier} extra={surgeExtra(r)} /> : null}
             {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
             <Row style={{ gap: 10, marginTop: 10 }}>
               <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
@@ -343,6 +348,7 @@ function CaptainDashboard() {
           captain={current ? myPos : null}
           captainHeading={fix?.heading ?? null}
           vehicleType={user!.vehicle!.type}
+          heat={!current && online && !blocked ? heatForMap(demand?.zones) : null}
           pickup={current?.pickup ?? null}
           drop={current?.drop ?? null}
           route={current && myPos ? (nav.route?.coordinates ?? (leg === 'drop' ? route : null)) : route}
@@ -423,6 +429,7 @@ function CaptainDashboard() {
           <OverdueBanner data={commissionInfo} onPaid={setCommission} />
           {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
           {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
+          {online && !blocked ? <BusyAreas demand={demand} onZone={z => navigateTo(z.lat, z.lng)} style={{ marginBottom: 14 }} /> : null}
           {earnings ? (
             <Row style={{ gap: 10, marginBottom: 14 }}>
               <Stat label={t('c.todayEarn')} value={pkr(earnings.today.net)} />

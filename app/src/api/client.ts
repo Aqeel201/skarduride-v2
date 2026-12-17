@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
 import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
-import type { Celebrate, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, RideToRate, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { Celebrate, Demand, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, RideToRate, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -19,8 +19,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       // X-SR-Features: tells the server this app can chat + take in-app calls (v2.3 P4) and shows rewards (v2.3 P5:
       // welcome discount is only applied for apps that can show the struck-through fare), manualpay = "Pay online"
       // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method), waitotp = waiting charge
-      // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them),
+      // surge = demand pricing + quiet-time discount (18 Dec 2026, Rider 2.3.3 / Captain 1.1.3; older apps: normal fares).
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -98,8 +99,12 @@ export const api = {
     request<{ user: User; kyc: KycInfo }>('POST', '/kyc/submit', data),
 
   estimate: (pickup: Place, drop: Place) => request<Estimate>('POST', '/fare/estimate', { pickup, drop }),
-  requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType, paymentMethod: PaymentMethod = 'cash') =>
-    request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod }),
+  /** surgeAccepted = the demand multiplier the rider saw (18 Dec 2026); the server answers 409 surgeChanged if it rose. */
+  requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType, paymentMethod: PaymentMethod = 'cash', surgeAccepted = 1) =>
+    request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod, surgeAccepted }),
+  /** 18 Dec 2026: busy areas for the Captain app (where riders wait and captains are few). */
+  captainDemand: (at?: { lat: number; lng: number } | null) =>
+    request<Demand>('GET', '/captain/demand' + (at && Number.isFinite(at.lat) && Number.isFinite(at.lng) ? `?lat=${at.lat.toFixed(4)}&lng=${at.lng.toFixed(4)}` : '')),
   paymentMethods: () => request<{ methods: PaymentOption[] }>('GET', '/payments/methods'),
   setRidePayment: (id: string, method: PaymentMethod) => request<{ ride: Ride }>('POST', `/rides/${id}/payment`, { method }),
   payRideManual: (id: string, body: { channel: import('../types').TransferChannel; tid: string; proofMediaId?: string }) =>

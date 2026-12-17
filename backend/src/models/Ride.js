@@ -65,6 +65,10 @@ const RideSchema = new Schema({
     extend: { status: { type: String, enum: ['pending', 'accepted', 'declined'] }, askedAt: Date, answeredAt: Date },
   },
   startOtp: { required: Boolean, code: String, attempts: Number, maxAttempts: Number, lockedUntil: Date, verifiedAt: Date },
+  // 18 Dec 2026 demand pricing (src/surge.js). Additive; set only on rides booked by apps sending X-SR-Features surge.
+  // multiplier > 1: `fare` is baseFare x multiplier (captain earns it). multiplier < 1: quiet time, `fare` = baseFare and
+  // the rider's discount (reward.kind 'quiet') is paid from SkarduRide's share.
+  surge: { multiplier: Number, level: String, baseFare: Number, demand: Number, supply: Number },
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });

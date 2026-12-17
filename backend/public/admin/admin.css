@@ -209,3 +209,9 @@ tr.ride-row.flagged td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
 .tiers-form .tier-row { display: grid; grid-template-columns: 1fr 1fr 32px; gap: 8px; margin-bottom: 8px; align-items: end; }
 .tiers-form .tier-row .mini { height: 44px; }
 .rw-section h4 .switch { color: var(--text); }
+
+/* 18 Dec 2026 demand pricing */
+.sg-tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(127,127,127,.15)}
+.sg-tag.hi{background:rgba(245,165,36,.18);color:#b46a00}
+.sg-tag.lo{background:rgba(43,181,148,.18);color:#127a5f}
+#sgConfig h4{margin:16px 0 8px}

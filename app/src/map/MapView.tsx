@@ -22,6 +22,7 @@ export type MapState = {
   route?: [number, number][] | null;
   trackRoute?: boolean;         // shrink the route line under the moving car
   nearby?: NearbyCar[] | null;  // anonymous online captains on the rider's home map
+  heat?: { lat: number; lng: number; color: string; label: string }[] | null; // 18 Dec 2026: captain busy areas
   etaLabel?: string | null;     // bubble above the pickup / drop pin ("4 min<small>1.2 km</small>")
   etaTarget?: 'pickup' | 'drop' | null;
   nav?: boolean;                // captain navigation: camera follows the car, tilted, heading-up

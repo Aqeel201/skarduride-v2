@@ -28,6 +28,8 @@ import { rideSheetDefaultOpen } from '../components/sheetLogic';
 import { showAlert } from '../dialog/Dialog';
 import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
 import { showRiderCode } from '../ride/waitLogic';
+import { SurgeBanner } from '../surge/Surge';
+import { acceptedMultiplier, isQuietReward, isWelcomeReward, multLabel, surgeChange } from '../surge/logic';
 
 const celebrateOnce = onceTracker(); // v2.3 P5: confetti once per discounted ride
 
@@ -118,10 +120,11 @@ export default function PassengerScreen() {
     if (last.status === 'completed') {
       setFinished(last); setStars(5);
       liveBus.invalidate('rewards');
-      if (last.discount && last.reward && celebrateOnce(last.id)) {
-        const left = Math.max(0, last.reward.of - last.reward.n);
-        setCelebration({ emoji: '🥳', title: t('rw.cel.riderTitle'), amount: pkr(last.discount),
-          sub: left > 0 ? t('rw.cel.riderSub', { n: last.reward.n, of: last.reward.of, left }) : t('rw.cel.riderLast') });
+      if (isWelcomeReward(last) && last.reward && celebrateOnce(last.id)) { // quiet-time discounts get no confetti
+        const n = last.reward.n ?? 1, of = last.reward.of ?? 1;
+        const left = Math.max(0, of - n);
+        setCelebration({ emoji: '🥳', title: t('rw.cel.riderTitle'), amount: pkr(last.discount!),
+          sub: left > 0 ? t('rw.cel.riderSub', { n, of, left }) : t('rw.cel.riderLast') });
       }
     }
     else if (last.cancelledBy !== 'passenger') {
@@ -170,15 +173,23 @@ export default function PassengerScreen() {
     setPlace(field, { ...p, name: await reverseGeocode(p) });
   };
 
-  const requestRide = async () => {
+  const requestRide = async (surgeOk = acceptedMultiplier(estimate)) => {
     if (!pickup || !drop) return;
     setBusy(true);
     try {
-      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod);
+      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod, surgeOk);
       setRide(ride);
       liveBus.invalidate('history');
     } catch (e: any) {
-      if (e.data?.ride) setRide(e.data.ride);
+      const up = surgeChange(e); // 18 Dec 2026: demand rose since the estimate -> show the new fare, book only on Yes
+      if (up) {
+        setEstimate(cur => cur ? { ...cur, surge: { multiplier: up.multiplier, level: up.multiplier >= 1.3 ? 'high' : 'busy' },
+          options: cur.options.map(o => o.type === vehicle ? { ...o, fareBase: up.baseFare, fare: up.fare, discount: undefined, payable: undefined } : o) } : cur);
+        showAlert(t('sg.changedTitle'), t('sg.changedMsg', { vehicle: VEHICLES[vehicle].label, fare: pkr(up.fare), mult: multLabel(up.multiplier) }), [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('sg.bookNew', { fare: pkr(up.fare) }), onPress: () => { requestRide(up.multiplier); } },
+        ], { icon: '⚡' });
+      } else if (e.data?.ride) setRide(e.data.ride);
       else showAlert(t('p.requestTitle'), e.message);
     } finally {
       setBusy(false);
@@ -309,6 +320,7 @@ export default function PassengerScreen() {
                 <Text style={styles.h2}>{t('p.chooseRide')}</Text>
                 {estimate ? <Text style={styles.meta}>{km(estimate.distanceKm)} · {mins(estimate.durationMin)}</Text> : null}
               </Row>
+              <SurgeBanner surge={estimate?.surge} />
               <Row style={{ gap: 8 }}>
                 {(['bike', 'mini', 'car'] as VehicleType[]).map(v => {
                   const opt = estimate?.options.find(o => o.type === v);
@@ -326,7 +338,7 @@ export default function PassengerScreen() {
           }
           footer={
             <View>
-              <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={requestRide} loading={busy} disabled={!estimate} testID="book-ride" />
+              <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={() => requestRide()} loading={busy} disabled={!estimate} testID="book-ride" />
               <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </View>
           }>
@@ -472,7 +484,9 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
           <Chip text={`${VEHICLES[ride.vehicleType].icon} ${VEHICLES[ride.vehicleType].label}`} />
           <PriceTag {...ridePrice(ride)} size={20} testID="ride-fare" />
         </Row>
-        {ride.discount && ride.reward ? <RewardPill n={ride.reward.n} of={ride.reward.of} amount={ride.discount} style={{ marginTop: 6 }} /> : null}
+        {isWelcomeReward(ride) && ride.reward ? <RewardPill n={ride.reward.n ?? 1} of={ride.reward.of ?? 1} amount={ride.discount!} style={{ marginTop: 6 }} /> : null}
+        {isQuietReward(ride) ? <Chip text={t('sg.quietPill', { amount: pkr(ride.discount!) })} /> : null}
+        {ride.surge && ride.surge.multiplier > 1 ? <Text style={styles.meta} testID="ride-surge">{t('sg.rideSurge', { mult: multLabel(ride.surge.multiplier) })}</Text> : null}
       </View>
       {isOnline(ride.payment?.method) || canSwitchToTransfer(ride, methods) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
 

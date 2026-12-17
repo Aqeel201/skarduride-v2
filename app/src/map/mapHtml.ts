@@ -29,6 +29,7 @@ export const mapHtml = (errorText: string, dark = false) => {
   .car{width:44px;height:44px;will-change:transform}
   .car svg{width:100%;height:100%;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35))}
   .nearby{width:30px;height:30px;transition:opacity .6s}
+  .heat-lbl{padding:2px 7px;border-radius:999px;color:#fff;font:800 12px system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.3)}
   .nearby svg{width:100%;height:100%;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
   .me{width:18px;height:18px;border-radius:50%;background:#1A73E8;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);position:relative}
   .me:before{content:'';position:absolute;left:-9px;top:-9px;width:30px;height:30px;border-radius:50%;background:rgba(26,115,232,.35);animation:pulse 2s ease-out infinite;z-index:-1}
@@ -178,6 +179,11 @@ export const mapHtml = (errorText: string, dark = false) => {
   // ---- layers: accuracy circle, route (casing + line) ----
   function fc(features) { return { type: 'FeatureCollection', features: features || [] }; }
   function addLayers() {
+    // 18 Dec 2026: captain busy areas (demand heat), drawn under everything else
+    heatKey = ''; // (re)added layers start empty: draw the areas again
+    map.addSource('heat', { type: 'geojson', data: fc() });
+    map.addLayer({ id: 'heat-fill', type: 'fill', source: 'heat', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.22 } });
+    map.addLayer({ id: 'heat-line', type: 'line', source: 'heat', paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 1.5] } });
     map.addSource('acc', { type: 'geojson', data: fc() });
     map.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#1A73E8', 'fill-opacity': 0.12 } });
     map.addLayer({ id: 'acc-line', type: 'line', source: 'acc', paint: { 'line-color': '#1A73E8', 'line-opacity': 0.35, 'line-width': 1 } });
@@ -277,6 +283,24 @@ export const mapHtml = (errorText: string, dark = false) => {
     if (t < 1) car.raf = requestAnimationFrame(frame);
   }
 
+  // ---- 18 Dec 2026: busy areas (captain): translucent circles + "1.3x" labels ----
+  var heatMarkers = [], heatKey = '';
+  function setHeat(list) {
+    list = (list || []).filter(function (z) { return z && isFinite(z.lat) && isFinite(z.lng); });
+    var key = JSON.stringify(list);
+    if (key === heatKey) return;
+    heatKey = key;
+    try {
+      var src = map.getSource('heat');
+      if (src) src.setData(fc(list.map(function (z) { var f = circle(z, 1200); f.properties = { color: z.color }; return f; })));
+      heatMarkers.forEach(function (m) { m.remove(); });
+      heatMarkers = list.map(function (z) {
+        var d = el('heat-lbl', String(z.label || '')); d.style.background = z.color;
+        return new maplibregl.Marker({ element: d, anchor: 'center' }).setLngLat([z.lng, z.lat]).addTo(map);
+      });
+    } catch (e) { post({ type: 'error', message: 'heat: ' + String(e && e.message || e) }); }
+  }
+
   // ---- nearby cars (anonymous; matched to the closest old car so they glide instead of blinking) ----
   var near = [];
   function setNearby(list) {
@@ -334,6 +358,7 @@ export const mapHtml = (errorText: string, dark = false) => {
     setCar(s.captain, s.captainHeading, s.vehicleType || 'car');
     setMe(s.captain && s.nav ? null : s.me, s.meAccuracy);
     setNearby(s.nearby);
+    setHeat(s.heat);
     drawRoute();
     if (markers.car && s.captainHeading == null && s.route && (!prev.route || prev.route.length !== s.route.length) && car.pos) {
       car.hd = routeHeading(car.pos, car.hd); car.toHd = car.hd; markers.car.setRotation(car.hd);
