@@ -20,7 +20,10 @@ module.exports = async function surgeTest({ ok, BASE, P, C }) {
   const sfx = P.user.phone.slice(-7);
   // remote point only this run uses (no real / other test rides or captains nearby)
   const rnd = (Number(sfx) % 997) / 997;
-  const at = { name: 'Surge Test Chowk', lat: +(35.9 + rnd * 0.3).toFixed(5), lng: +(76.3 + rnd * 0.3).toFixed(5) };
+  // snapped so the 6 seeds (lat +0 .. +0.005) stay inside one 0.02-degree busy-area cell (src/surge.js heat CELL);
+  // an unsnapped point could straddle a cell edge and split the seeded area in two
+  const snap = v => +(Math.round(v / 0.02) * 0.02 - 0.003).toFixed(5);
+  const at = { name: 'Surge Test Chowk', lat: snap(35.9 + rnd * 0.3), lng: +(Math.round((76.3 + rnd * 0.3) / 0.02) * 0.02).toFixed(5) };
   const to = { name: 'Surge Test Bazaar', lat: +(at.lat + 0.03).toFixed(5), lng: +(at.lng + 0.02).toFixed(5) };
   const fakeIds = [];
   const cleanup = async () => {
