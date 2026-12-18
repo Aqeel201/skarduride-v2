@@ -6,6 +6,7 @@ type Native = {
   isAppInstalled(pkg: string): boolean;
   launchApp(pkg: string): Promise<boolean>;
   copyText(text: string): Promise<boolean>;
+  canInstallPackages?(): boolean;
   setCallAudio?(active: boolean, speaker: boolean): Promise<boolean>;
   startRingtone?(): Promise<boolean>;
   stopRingtone?(): Promise<boolean>;
@@ -25,3 +26,6 @@ export const startRingtone = () => safe(native?.startRingtone && (() => native!.
 export const stopRingtone = () => safe(native?.stopRingtone && (() => native!.stopRingtone!()));
 export const startRingback = () => safe(native?.startRingback && (() => native!.startRingback!()));
 export const stopRingback = () => safe(native?.stopRingback && (() => native!.stopRingback!()));
+
+// In-app updater: true/false from Android, null when this native build has no such function (then just try the installer).
+export const canInstallPackages = (): boolean | null => { try { return native?.canInstallPackages ? native.canInstallPackages() : null; } catch { return null; } };

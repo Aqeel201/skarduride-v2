@@ -32,6 +32,13 @@ class SkardurideUtilsModule : Module() {
       ctx.packageManager.getLaunchIntentForPackage(pkg) != null
     }
 
+    // In-app updater (Rider 2.3.4 / Captain 1.1.4): may this app open the package installer?
+    // Android 8+ asks the user once per app ("Install unknown apps"); older versions use the global setting.
+    Function("canInstallPackages") {
+      val ctx = appContext.reactContext ?: return@Function true
+      if (Build.VERSION.SDK_INT >= 26) ctx.packageManager.canRequestPackageInstalls() else true
+    }
+
     AsyncFunction("launchApp") { pkg: String ->
       val ctx: Context = appContext.currentActivity ?: appContext.reactContext ?: return@AsyncFunction false
       val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return@AsyncFunction false
