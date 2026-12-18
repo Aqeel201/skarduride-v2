@@ -10,6 +10,7 @@ import { Button, Segmented } from '../components/ui';
 import { APP_NAME, APP_VARIANT } from '../variant';
 import { guideFor, pick, type GuideStep } from './guide';
 import { GUIDE_IMAGES, SHOT_RATIO } from './guideImages';
+import { GuideVideoCard } from './GuideVideoCard';
 
 export function HelpGuide({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const styles = useStyles();
@@ -29,6 +30,7 @@ export function HelpGuide({ visible, onClose }: { visible: boolean; onClose: () 
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }}>
           <Text style={styles.h1}>{t('hg.heading', { app: APP_NAME })}</Text>
           <Text style={styles.intro}>{t('hg.intro', { n: steps.length })}</Text>
+          <GuideVideoCard />
           <View style={{ marginTop: 12 }}>
             <Segmented options={LANGUAGES.map(l => ({ value: l.code, label: l.label }))} value={lang} onChange={setLang} />
           </View>
