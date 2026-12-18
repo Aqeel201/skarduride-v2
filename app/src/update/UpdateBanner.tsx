@@ -1,10 +1,13 @@
 // Checks once per app launch (Android) and shows a dismissible banner when a newer APK exists.
+// "Update" downloads the APK inside the app (same shared download as Profile > App updates) and opens the installer.
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '../i18n/LanguageContext';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { AppVersion } from '../types';
+import { useApkInstaller } from './apkInstaller';
+import { percentOf } from './installerLogic';
 import { updatesSupported, useUpdateCheck } from './useUpdateCheck';
 
 export default function UpdateBanner() {
@@ -13,6 +16,7 @@ export default function UpdateBanner() {
   const { t } = useT();
   const { check } = useUpdateCheck();
   const [info, setInfo] = useState<AppVersion | null>(null);
+  const inst = useApkInstaller();
 
   useEffect(() => {
     if (!updatesSupported) return;
@@ -21,14 +25,29 @@ export default function UpdateBanner() {
   }, [check]);
 
   if (!info) return null;
+  const s = inst.state;
+  const action = () => {
+    if (s.phase === 'error') inst.retry();
+    else if (s.phase === 'needsPermission') inst.allowAndInstall();
+    else if (s.phase === 'installing') inst.install();
+    else inst.start({ versionCode: info.versionCode, latestVersion: info.latestVersion, apkUrl: info.apkUrl });
+  };
   return (
     <View style={[styles.wrap, { top: insets.top + 8 }]} pointerEvents="box-none">
       <View style={styles.banner}>
-        <Text style={styles.text} numberOfLines={2}>⬆️  {t('upd.banner', { v: info.latestVersion })}</Text>
-        <Pressable onPress={() => Linking.openURL(info.apkUrl)} style={styles.btn} hitSlop={6}>
-          <Text style={styles.btnText}>{t('upd.view')}</Text>
-        </Pressable>
-        <Pressable onPress={() => setInfo(null)} hitSlop={10} accessibilityLabel={t('upd.later')}>
+        <Text style={styles.text} numberOfLines={2}>⬆️  {s.phase === 'downloading' ? t('upd.bannerDownloading', { p: percentOf(s.progress) })
+          : s.phase === 'error' ? t(s.kind === 'install' ? 'upd.installFailed' : 'upd.failed')
+          : s.phase === 'needsPermission' ? t('upd.permTitle')
+          : s.phase === 'installing' ? t('upd.downloaded')
+          : t('upd.banner', { v: info.latestVersion })}</Text>
+        {s.phase === 'downloading' ? (
+          <Pressable onPress={inst.cancel} style={styles.btn} hitSlop={6}><Text style={styles.btnText}>{t('upd.cancel')}</Text></Pressable>
+        ) : (
+          <Pressable onPress={action} style={styles.btn} hitSlop={6} testID="upd-banner-btn">
+            <Text style={styles.btnText}>{t(s.phase === 'error' ? 'upd.retry' : s.phase === 'needsPermission' ? 'upd.permOpen' : s.phase === 'installing' ? 'upd.installNow' : 'upd.view')}</Text>
+          </Pressable>
+        )}
+        <Pressable onPress={() => { if (s.phase === 'downloading') inst.cancel(); setInfo(null); }} hitSlop={10} accessibilityLabel={t('upd.later')}>
           <Text style={styles.close}>✕</Text>
         </Pressable>
       </View>

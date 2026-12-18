@@ -17,6 +17,7 @@ import { LANGUAGES, useT } from '../i18n/LanguageContext';
 import { unregisterPush } from '../notifications/push';
 import { usePush } from '../notifications/usePush';
 import { makeStyles, radius, THEME_MODES, useTheme, type ThemeMode } from '../theme';
+import { ApkUpdatePanel } from '../update/ApkUpdatePanel';
 import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
 import { APP_NAME, IS_AMAZON, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
@@ -235,8 +236,7 @@ export default function ProfileScreen() {
               {(lang === 'ur' && upd.info.notesUr?.length ? upd.info.notesUr : upd.info.notes).map((n, i) => (
                 <Text key={i} style={styles.row}>• {n}</Text>
               ))}
-              <Button title={t('pr.download')} style={{ marginTop: 12 }} onPress={() => Linking.openURL(upd.info.apkUrl)} />
-              <Text style={styles.hint}>{t('pr.installHint')}</Text>
+              <ApkUpdatePanel info={upd.info} />
             </View>
           ) : (
             <Button title={t('pr.checkUpdates')} variant="outline" style={{ marginTop: 8, height: 44 }} loading={upd.status === 'checking'} onPress={check} />

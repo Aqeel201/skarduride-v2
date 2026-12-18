@@ -13,7 +13,7 @@ export const APP_VARIANT: AppVariant = (fromUrl ?? fromConfig) === 'captain' ? '
 export const BUILT_VARIANT: AppVariant = fromConfig === 'captain' ? 'captain' : 'customer';
 /** Version names per app, for web previews that switch variant by URL (the phone reads its own from expoConfig).
  *  Kept equal to app.config.js by test/version.test.ts. */
-export const VARIANT_VERSIONS: Record<AppVariant, string> = { customer: '2.3.3', captain: '1.1.3' };
+export const VARIANT_VERSIONS: Record<AppVariant, string> = { customer: '2.3.4', captain: '1.1.4' };
 /** Store build (app.config.js STORE): 'amazon' hides the APK self-updater, APK download links and Google sign-in. */
 export const STORE: string | null = Constants.expoConfig?.extra?.store ?? null;
 export const IS_AMAZON = STORE === 'amazon';

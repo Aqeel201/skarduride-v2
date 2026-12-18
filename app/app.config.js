@@ -8,8 +8,8 @@ const VARIANTS = {
     name: 'SkarduRide',
     slug: 'skarduride',
     package: 'com.skarduride.app',
-    version: '2.3.3',
-    versionCode: 13,
+    version: '2.3.4',
+    versionCode: 15,
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
@@ -21,8 +21,8 @@ const VARIANTS = {
     name: 'SkarduRide Captain',
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.3',
-    versionCode: 5,
+    version: '1.1.4',
+    versionCode: 6,
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
@@ -43,7 +43,7 @@ const path = require('path');
 // no Google sign-in (Fire OS has no Google Play services), no OTA (an OTA from the GitHub build would bring those back).
 // Own versionCode above the GitHub line; it is the same package, so it installs over / under it like any update.
 const STORES = {
-  amazon: { version: '2.3.3-amazon', versionCode: 14 }, // 12 = 2.3.2-amazon (built 17 Dec); GitHub 2.3.3 took 13
+  amazon: { version: '2.3.4-amazon', versionCode: 16 }, // 12 = 2.3.2-amazon (built 17 Dec), 14 = 2.3.3-amazon; GitHub 2.3.3 took 13, 2.3.4 took 15
 };
 
 module.exports = ({ config }) => {
@@ -74,6 +74,8 @@ module.exports = ({ config }) => {
     ios: { ...config.ios, bundleIdentifier: v.package },
     android: {
       ...config.android,
+      // In-app APK updater needs REQUEST_INSTALL_PACKAGES (app.json); store builds update through their store, so it is removed there.
+      ...(storeKey ? { blockedPermissions: [...(config.android?.blockedPermissions || []), 'android.permission.REQUEST_INSTALL_PACKAGES'] } : {}),
       package: v.package,
       versionCode: v.versionCode,
       ...(hasFirebase ? { googleServicesFile: gsPath } : {}),
