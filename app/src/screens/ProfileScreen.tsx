@@ -22,6 +22,7 @@ import { CURRENT_VERSION, useUpdateCheck } from '../update/useUpdateCheck';
 import { VEHICLES } from '../utils/format';
 import { APP_NAME, IS_AMAZON, IS_CAPTAIN_APP, RELEASES_URL } from '../variant';
 import { showAlert } from '../dialog/Dialog';
+import { HelpGuide } from '../help/HelpGuide';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthYear = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
@@ -43,6 +44,7 @@ export default function ProfileScreen() {
   const [ecSaving, setEcSaving] = useState(false);
   const avatar = usePhotoEditor('avatar');
   const vehiclePhoto = usePhotoEditor('vehicle');
+  const [guideOpen, setGuideOpen] = useState(false); // 18 Dec 2026: How-to-use guide
   const [open, setOpen] = useState<string | null>(null); // the settings row that is open (one at a time)
   // Live: stats (completed rides on this app's side, km, rating) + account (KYC status, photo, name)
   // refresh when Profile comes into view or after a ride.
@@ -254,6 +256,7 @@ export default function ProfileScreen() {
 
       {/* Help & safety */}
       <Group title={t('set.support')}>
+        <SettingRow icon="📖" title={t('hg.row')} sub={t('hg.rowSub')} onPress={() => setGuideOpen(true)} link testID="set-howto" />
         <SettingRow icon="💬" title={t('pr.help')} open={open === 'help'} onPress={() => toggle('help')} testID="set-help">
           <Text style={styles.row}>{t('pr.helpText')}</Text>
           <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 44 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
@@ -267,6 +270,7 @@ export default function ProfileScreen() {
       <Group title={t('set.more')}>
         <SettingRow icon="🗑️" title={t('pr.deleteAccount')} danger onPress={deleteAccount} link last testID="delete-account" />
       </Group>
+      <HelpGuide visible={guideOpen} onClose={() => setGuideOpen(false)} />
       <Text style={styles.version}>{APP_NAME} v{CURRENT_VERSION} · {t('pr.madeIn')}</Text>
     </KeyboardAwareScrollView>
   );

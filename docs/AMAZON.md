@@ -3,7 +3,7 @@
 Fire OS has no Google Play services and blocks sideloaded APK updates, so the Amazon build differs from the GitHub APK:
 
 - `STORE=amazon` (rider app only; ignored for `APP_VARIANT=captain`), see `app/app.config.js` `STORES`.
-- Own version line: `2.3.4-amazon` / versionCode 16 next (2.3.2-amazon was vc12, 2.3.3-amazon vc14; GitHub line is 2.3.4 / 15 since 18 Dec 2026). Same package `com.skarduride.app`, same upload key.
+- Own version line: `2.3.5-amazon` / versionCode 18 next (2.3.2-amazon was vc12, 2.3.3-amazon vc14, 2.3.4-amazon vc16 (not built); GitHub line is 2.3.5 / 17 since 18 Dec 2026). Same package `com.skarduride.app`, same upload key.
 - Hidden: in-app "Check for updates" + update banner (in-app APK download/installer; `REQUEST_INSTALL_PACKAGES` is blocked in this build), "Download Captain app" APK links, "Continue with Google".
 - OTA (expo-updates) is OFF in this build: an OTA published from the GitHub build would bring the hidden parts back.
   Ship Amazon changes as a new APK with a higher versionCode through the Amazon console.

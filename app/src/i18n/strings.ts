@@ -1,6 +1,18 @@
 // All user-facing app text. English is the default; Roman Urdu is the alternative.
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
+  // 18 Dec 2026: How-to-use guide (src/help)
+  'hg.row': 'How to use this app',
+  'hg.rowSub': 'Step-by-step guide with pictures',
+  'hg.title': 'How to use',
+  'hg.heading': 'How to use {app}',
+  'hg.intro': '{n} simple steps. Tap a picture to see it bigger.',
+  'hg.zoom': 'Zoom',
+  'hg.tapClose': 'tap to close',
+  'hg.close': 'Close',
+  'hg.more': 'Still need help?',
+  'hg.moreSub': 'Send us an email and we will help you.',
+  'hg.done': 'Got it',
   // 18 Dec 2026: demand pricing (surge) + quiet time
   'sg.high': '⚡ High demand · fares {mult}',
   'sg.busy': '🔥 Busy right now · fares {mult}',
@@ -731,6 +743,18 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ur: Record<StringKey, string> = {
+  // 18 Dec 2026: How-to-use guide (src/help)
+  'hg.row': 'App kaise istemal karein',
+  'hg.rowSub': 'Tasveeron ke sath qadam ba qadam guide',
+  'hg.title': 'Kaise istemal karein',
+  'hg.heading': '{app} kaise istemal karein',
+  'hg.intro': '{n} aasan qadam. Tasveer bari dekhne ke liye us par tap karein.',
+  'hg.zoom': 'Bara karein',
+  'hg.tapClose': 'band karne ke liye tap karein',
+  'hg.close': 'Band karein',
+  'hg.more': 'Mazeed madad chahiye?',
+  'hg.moreSub': 'Hamein email karein, hum madad karenge.',
+  'hg.done': 'Samajh gaya',
   // 18 Dec 2026: demand pricing (surge) + quiet time
   'sg.high': '⚡ Zyada demand · kiraya {mult}',
   'sg.busy': '🔥 Abhi rush hai · kiraya {mult}',
