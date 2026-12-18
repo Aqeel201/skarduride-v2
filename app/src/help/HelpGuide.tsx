@@ -8,6 +8,7 @@ import { LANGUAGES, useT } from '../i18n/LanguageContext';
 import { makeStyles, radius, useTheme } from '../theme';
 import { Button, Segmented } from '../components/ui';
 import { APP_NAME, APP_VARIANT } from '../variant';
+import { SUPPORT_EMAIL, supportMailto } from '../config';
 import { guideFor, pick, type GuideStep } from './guide';
 import { GUIDE_IMAGES, SHOT_RATIO } from './guideImages';
 import { GuideVideoCard } from './GuideVideoCard';
@@ -52,7 +53,8 @@ export function HelpGuide({ visible, onClose }: { visible: boolean; onClose: () 
             <Text style={styles.stepTitle}>💬  {t('hg.more')}</Text>
             <Text style={styles.body}>{t('hg.moreSub')}</Text>
             <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 44 }}
-              onPress={() => Linking.openURL(`mailto:aqeelah633@gmail.com?subject=${encodeURIComponent(APP_NAME + ' help')}`)} />
+              onPress={() => Linking.openURL(supportMailto(APP_NAME + ' help'))} />
+            <Text selectable style={[styles.body, { marginTop: 8, textAlign: 'center' }]}>✉️ {SUPPORT_EMAIL}</Text>
           </View>
           <Button title={t('hg.done')} onPress={onClose} style={{ marginTop: 18 }} testID="help-done" />
         </ScrollView>

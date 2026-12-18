@@ -9,3 +9,7 @@ export const SKARDU_CENTER = { lat: 35.2975, lng: 75.6333 };
 export const POLL_MS = 3000; // captain 'waiting for requests' poll; all live intervals: src/live/policy.ts
 // Google Sign-In: Web OAuth client ID (public identifier; it is the ID-token audience the backend checks).
 export const GOOGLE_WEB_CLIENT_ID = '884166827230-so5q7nr96theko8ohvbqqdn5v1026l3h.apps.googleusercontent.com';
+
+// Support / contact email shown everywhere in the apps (Help & safety, How-to guide).
+export const SUPPORT_EMAIL = 'skarduride.support@gmail.com';
+export const supportMailto = (subject: string) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`;

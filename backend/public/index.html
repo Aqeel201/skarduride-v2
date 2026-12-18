@@ -32,7 +32,7 @@
     <a class="primary" href="https://github.com/Aqeel201/skarduride-v2/releases/latest">Download Android app</a>
     <a class="ghost" href="/pricing">See fares</a>
   </div>
-  <small><a href="/pricing" style="color:inherit;padding:0">Fares</a> · <a href="/terms" style="color:inherit;padding:0">Terms</a> · <a href="/privacy" style="color:inherit;padding:0">Privacy</a> · <a href="/refund" style="color:inherit;padding:0">Refund &amp; cancellation</a> · <a href="/contact" style="color:inherit;padding:0">Contact &amp; support</a><br>Support: <a href="mailto:aqeelah633@gmail.com" style="color:inherit;padding:0">aqeelah633@gmail.com</a> · <a href="tel:+923499535156" style="color:inherit;padding:0">+92 349 9535156</a> · Skardu, Gilgit-Baltistan<br>API status: <span id="st">checking…</span> · <a href="/admin" style="color:inherit;padding:0">Admin</a></small>
+  <small><a href="/pricing" style="color:inherit;padding:0">Fares</a> · <a href="/terms" style="color:inherit;padding:0">Terms</a> · <a href="/privacy" style="color:inherit;padding:0">Privacy</a> · <a href="/refund" style="color:inherit;padding:0">Refund &amp; cancellation</a> · <a href="/contact" style="color:inherit;padding:0">Contact &amp; support</a><br>Support: <a href="mailto:skarduride.support@gmail.com" style="color:inherit;padding:0">skarduride.support@gmail.com</a> · Skardu, Gilgit-Baltistan<br>API status: <span id="st">checking…</span> · <a href="/admin" style="color:inherit;padding:0">Admin</a></small>
 </main>
 <script>
   fetch('/api/health').then(r => r.json()).then(j => { document.getElementById('st').textContent = j.db === 'up' ? 'online ✓' : 'degraded'; })
