@@ -6,7 +6,7 @@ Content rating: Everyone (no mature content; shares user location with the capta
 Price: Free, no in-app purchases, no ads
 Supported devices: Android 7.0+ (minSdk 24), armeabi-v7a + arm64-v8a (32-bit and 64-bit phones and Fire tablets)
 Permissions: location (while using the app), internet
-Contact email: aqeelah633@gmail.com
+Contact email: skarduride.support@gmail.com
 Website: https://skarduride-v2.vercel.app
 Privacy policy URL: https://skarduride-v2.vercel.app/privacy
 Terms of service URL: https://skarduride-v2.vercel.app/terms

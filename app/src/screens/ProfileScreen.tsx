@@ -7,7 +7,7 @@ import { CommissionCard } from '../components/Commission';
 import { KeyboardAwareScrollView } from '../components/KeyboardAware';
 import { Avatar } from '../components/Avatar';
 import { Button, Card, Chip, Input, Row, Segmented } from '../components/ui';
-import { API_URL } from '../config';
+import { API_URL, SUPPORT_EMAIL, supportMailto } from '../config';
 import { mediaUri } from '../media/mediaUtils';
 import { usePhotoEditor } from '../media/usePhotoEditor';
 import type { ProfileStats } from '../types';
@@ -259,7 +259,8 @@ export default function ProfileScreen() {
         <SettingRow icon="📖" title={t('hg.row')} sub={t('hg.rowSub')} onPress={() => setGuideOpen(true)} link testID="set-howto" />
         <SettingRow icon="💬" title={t('pr.help')} open={open === 'help'} onPress={() => toggle('help')} testID="set-help">
           <Text style={styles.row}>{t('pr.helpText')}</Text>
-          <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 44 }} onPress={() => Linking.openURL('mailto:aqeelah633@gmail.com?subject=SkarduRide%20support')} />
+          <Button title={t('pr.support')} variant="outline" style={{ marginTop: 12, height: 44 }} onPress={() => Linking.openURL(supportMailto('SkarduRide support'))} />
+          <Text selectable style={[styles.row, { marginTop: 8, textAlign: 'center' }]} testID="support-email">✉️ {SUPPORT_EMAIL}</Text>
         </SettingRow>
         <SettingRow icon="🆘" title={t('set.sos')} sub={t('set.sosSub')} value="📞" danger onPress={() => Linking.openURL('tel:1122')} link last testID="set-sos" />
       </Group>
