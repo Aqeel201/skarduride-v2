@@ -1,12 +1,13 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.3.3',
-  versionCode: 13,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.3/SkarduRide-v2.3.3.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.3',
+  latestVersion: '2.3.4',
+  versionCode: 15,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.4/SkarduRide-v2.3.4.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.4',
   notes: [
+    'Updates install inside the app: download with a progress bar, then tap Install (no browser needed)',
     'Fair fares by demand: see "High demand" when captains are few, and get up to 10% off in quiet time',
     'Waiting time, "5 more min" request and a ride-start code for safer pickups',
     'Pay online: send the fare by bank transfer (IBAN / Raast), enter the TID and SkarduRide confirms it',
@@ -20,6 +21,7 @@ module.exports = {
     'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
+    'Updates ab app ke andar install: progress bar ke sath download, phir Install dabayein (browser ki zaroorat nahi)',
     'Demand ke hisaab se kiraya: captains kam hon to "Zyada demand" nazar aayega, quiet time mein 10% tak off',
     'Intezar ka waqt, "5 min aur" request aur ride-start code, mehfooz pickup ke liye',
     'Online payment: kiraya bank transfer (IBAN / Raast) se bhejein, TID daalein, SkarduRide confirm karega',
@@ -36,11 +38,12 @@ module.exports = {
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
   // Served by /api/app/version?app=captain. Bump with each Captain APK.
   captain: {
-    latestVersion: '1.1.3',
-    versionCode: 5,
-    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.3/SkarduRide-Captain-v1.1.3.apk',
-    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.3',
+    latestVersion: '1.1.4',
+    versionCode: 6,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.4/SkarduRide-Captain-v1.1.4.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.4',
     notes: [
+      'Updates install inside the app: download with a progress bar, then tap Install (no browser needed)',
       'Busy areas: see on the map and in a card where riders are waiting, and earn more on surge rides',
       'Waiting charge timer, rider\'s "5 more min" request and the ride-start code',
       'Rate your rider after each trip (stars, quick tags, note)',
@@ -55,6 +58,7 @@ module.exports = {
       'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
+      'Updates ab app ke andar install: progress bar ke sath download, phir Install dabayein (browser ki zaroorat nahi)',
       'Rush wale ilaqay: map aur card par dekhein kahan riders intezar mein hain, surge rides par zyada kamai',
       'Intezar charge timer, rider ki "5 min aur" request aur ride-start code',
       'Har trip ke baad rider ko rating dein (stars, tags, note)',
