@@ -52,4 +52,4 @@ Rule of thumb: if `npx expo prebuild` would produce a different `android/` folde
 
 ## Release flow (unchanged)
 
-New APKs are still built locally (`scripts/build-apk.sh`, same upload keystore) and released on GitHub; `/api/app/version` (backend/src/appVersion.js) still drives the in-app "update available" banner for APK updates. OTA updates do not touch `/api/app/version`.
+New APKs are still built locally (`scripts/build-apk.sh`, same upload keystore) and released on GitHub; `/api/app/version` (backend/src/appVersion.js) still drives the in-app "update available" banner for APK updates. From Rider 2.3.4 / Captain 1.1.4 the APK is downloaded and installed inside the app (docs/IN_APP_UPDATE.md); the `apkUrl` must be a direct APK download link. OTA updates do not touch `/api/app/version`.
