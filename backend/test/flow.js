@@ -150,6 +150,12 @@ async function commissionAfter(C, fare) {
   const sfx = String(Date.now()).slice(-7);
   const P = await login('0300' + sfx, 'Test Passenger');
   const C = await login('0311' + sfx, 'Test Captain');
+  // 19 Dec 2026 multi offers: the older suites count money with only the Weekly challenge running (daily / welcome
+  // bonuses would change their totals). test/offers.js turns the default offers back on and checks them.
+  if (process.env.ADMIN_PASSWORD) {
+    const A0 = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
+    await call('PUT', '/admin/rewards/settings', { captainOffers: [{ id: 'weekly', name: 'Weekly challenge', nameUr: 'Hafta-war challenge', days: 7, tiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }] }] }, A0);
+  }
   const pickup = { name: 'Yadgar Chowk', lat: 35.2975, lng: 75.6335 };
   const drop = { name: 'Skardu Airport', lat: 35.3355, lng: 75.5361 };
   const est = await call('POST', '/fare/estimate', { pickup, drop });

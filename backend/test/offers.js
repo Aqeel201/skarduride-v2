@@ -60,6 +60,7 @@ module.exports = async function offersTest({ ok, BASE, P, C, pickup, drop }) {
     ok(old.challenge && old.challenge.key === byId(cap, 'weekly').key && Array.isArray(old.challenge.tiers), 'offers: old app (no feature header) still gets the single weekly challenge');
 
     // ---- one ride counts for every offer: parallel bonuses ----
+    const cr0 = Object.fromEntries(cap.offers.map(o => [o.id, o.credited])); // bonuses earlier suites already got this round
     const nd = byId(cap, 'daily').count, nw = byId(cap, 'weekly').count, nwe = byId(cap, 'welcome').count;
     const offers = cap.offers.map(o => ({ id: o.id, name: o.name, nameUr: o.nameUr, days: o.days, oneTime: o.oneTime }));
     const withTiers = tiers => offers.map(o => ({ ...o, tiers: tiers[o.id] }));
@@ -75,7 +76,7 @@ module.exports = async function offersTest({ ok, BASE, P, C, pickup, drop }) {
     const got2 = done.celebrate ? done.celebrate.bonuses : [];
     ok(got2.length === 1 && got2[0].offer === 'welcome' && got2[0].amount === 33, 'offers: 2nd ride unlocks the new-captain welcome bonus only (daily/weekly tiers paid once)');
     cap = await get();
-    ok(byId(cap, 'daily').credited === 11 && byId(cap, 'weekly').credited === 22 && byId(cap, 'welcome').credited === 33 && byId(cap, 'welcome').done, 'offers: each offer shows its own credited amount');
+    ok(byId(cap, 'daily').credited - cr0.daily === 11 && byId(cap, 'weekly').credited - cr0.weekly === 22 && byId(cap, 'welcome').credited - cr0.welcome === 33 && byId(cap, 'welcome').done, `offers: each offer shows its own credited amount (${cap.offers.map(o => o.id + ' ' + o.credited + '-' + cr0[o.id]).join(', ')})`);
     ok(byId(cap, 'weekly').next && byId(cap, 'weekly').next.left === 1, 'offers: weekly shows rides left to the next bonus');
     const mine = await bonuses.find({ captain: capId, createdAt: { $gte: t0 } }).toArray();
     ok(mine.length === 3 && mine.find(b => b.offer === 'weekly').periodKey.startsWith('cap:week:') && mine.find(b => b.offer === 'daily').periodKey.startsWith('off:daily:1d:'), 'offers: bonuses stored per offer + round');
@@ -91,7 +92,7 @@ module.exports = async function offersTest({ ok, BASE, P, C, pickup, drop }) {
     // ---- admin live view ----
     const rep = await call('GET', '/admin/rewards/report?period=today', null, A);
     const row = rep.challenge && rep.challenge.captains.find(x => String(x.id) === C.user.id);
-    ok(row && row.offers.length === 3 && row.offers.find(o => o.id === 'welcome').credited === 33 && rep.challenge.offers.length === 3, 'offers: admin live view shows every offer per captain');
+    ok(row && row.offers.length === 3 && row.offers.find(o => o.id === 'welcome').credited - cr0.welcome === 33 && rep.challenge.offers.length === 3, 'offers: admin live view shows every offer per captain');
     const rc = rep.captains && rep.captains.find(x => String(x.id) === C.user.id);
     ok(rc && rc.offers && rc.offers['Daily quest'] >= 11, 'offers: admin per-captain bonuses split by offer');
 
@@ -120,6 +121,7 @@ module.exports = async function offersTest({ ok, BASE, P, C, pickup, drop }) {
   } finally {
     await users.updateOne({ _id: capId }, { $set: { captainSince: saved && saved.captainSince ? saved.captainSince : null } });
     await bonuses.deleteMany({ captain: capId, createdAt: { $gte: t0 } });
-    await call('PUT', '/admin/rewards/settings', { captainEnabled: true, captainOffers: 'default', captainPeriod: 'week', captainTiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }], captainMinKm: 1, captainMaxPerRider: 3 }, A);
+    // back to what flow.js set for the other suites: only the Weekly challenge (their money totals assume that)
+    await call('PUT', '/admin/rewards/settings', { captainEnabled: true, captainOffers: [{ id: 'weekly', name: 'Weekly challenge', nameUr: 'Hafta-war challenge', days: 7, tiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }] }], captainMinKm: 1, captainMaxPerRider: 3 }, A);
   }
 };
