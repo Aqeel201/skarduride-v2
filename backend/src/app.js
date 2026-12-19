@@ -32,6 +32,7 @@ const rewards = require('./rewards');
 const manualPay = require('./manualPay');
 const rideRules = require('./rideRules');
 const surge = require('./surge');
+const offerFare = require('./offerFare');
 const cnicVerify = require('./cnicVerify');
 // 19 Dec 2026: Captain apps that auto-read the CNIC and send its expiry / birth date send X-SR-Features: ...,cnicauto
 const wantsCnicAuto = req => /(^|,)\s*cnicauto\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
@@ -172,7 +173,33 @@ async function rideView(r, opts = {}) {
     chat: chatRoutes.rideChatSummary(r), // v2.3 P4: unread badge, open / read-only, ringing call (new field)
     // 18 Dec 2026 demand pricing (src/surge.js): multiplier + level the ride was booked at; baseFare = normal fare (new fields)
     surge: r.surge && r.surge.multiplier && r.surge.multiplier !== 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined,
+    offer: await offerView(r), // 20 Dec 2026 "Offer your fare" (new field)
   };
+}
+// 20 Dec 2026 "Offer your fare" (src/offerFare.js): what the rider offered and, while searching, the captains' counters
+// (shown to the ride's rider only). Rides without an offer return undefined.
+async function offerView(r) {
+  const o = r.offer;
+  if (!o || !o.amount) return undefined;
+  const req = (reqCtx.getStore() || {}).req;
+  const viewer = req && req.user ? String(req.user._id) : null;
+  const pid = r.passenger && (r.passenger._id || r.passenger);
+  const out = { amount: o.amount, baseFare: o.baseFare, pct: offerFare.pctOf(r.fare, o.baseFare), agreed: r.status === 'searching' ? undefined : r.fare };
+  if (r.status === 'searching' && viewer && String(pid) === viewer) {
+    const cfg = await offerFare.getConfig();
+    const b = offerFare.bounds(o.baseFare, cfg);
+    out.max = b.max; out.min = b.min;
+    const pend = (o.counters || []).filter(c => c.status === 'pending' && c.amount >= r.fare);
+    const caps = pend.length ? await User.find({ _id: { $in: pend.map(c => c.captain) }, online: true, blocked: { $ne: true } }).select('name rating ratingCount vehicle location photo avatarUrl').lean() : [];
+    const byId = new Map(caps.map(c => [String(c._id), c]));
+    out.counters = pend.filter(c => byId.has(String(c.captain))).map(c => {
+      const u = byId.get(String(c.captain));
+      return { id: c._id, amount: c.amount, at: c.at, captain: { name: u.name, rating: u.rating || 5, ratingCount: u.ratingCount || 0, avatarUrl: avatarUrl(u),
+        vehicle: u.vehicle ? { type: u.vehicle.type, model: u.vehicle.model, color: u.vehicle.color } : undefined,
+        awayKm: u.location && u.location.lat != null && r.pickup ? +haversineKm(u.location, r.pickup).toFixed(1) : null } };
+    }).sort((a, b2) => a.amount - b2.amount);
+  }
+  return out;
 }
 // OTA 2026-12-17 (src/rideRules.js): new ride fields. Older apps ignore unknown fields, and the OTP code is shown ONLY to
 // the ride's rider (never to the captain, never in lists of other people's rides).
@@ -549,7 +576,16 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
     options.forEach(o => { const d = surge.quietDiscount(o.fare, surgeInfo.multiplier, ratePct, rw.minRiderPays); if (d > 0) { o.discount = d; o.payable = o.fare - d; o.quiet = true; } });
     if (!options.some(o => o.quiet)) surgeInfo = { multiplier: 1, level: 'normal' };
   }
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo });
+  // 20 Dec 2026 "Offer your fare": allowed range per vehicle (apps sending X-SR-Features offerfare only)
+  let offer;
+  if (offerFare.wants(req)) {
+    const ocfg = await offerFare.getConfig();
+    if (ocfg.enabled) {
+      offer = { enabled: true, minPct: ocfg.minPct, maxPct: ocfg.maxPct, step: offerFare.STEP };
+      options.forEach(o => { const b = offerFare.bounds(o.fare, ocfg); o.offerMin = b.min; o.offerMax = b.max; o.offerPicks = offerFare.suggestions(o.fare, ocfg); });
+    }
+  }
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo, offer });
 }));
 
 // ---------- passenger rides ----------
@@ -568,7 +604,19 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   // 18 Dec 2026 demand pricing (src/surge.js), only for apps sending X-SR-Features surge. The rider app sends the
   // multiplier it showed (surgeAccepted); if demand rose since then the rider must see the new fare first (409).
   let sg = null;
-  if (surge.wants(req)) {
+  // 20 Dec 2026 "Offer your fare": the rider names the price (inside the admin range around today's normal fare)
+  let custom = null;
+  const ocfgB = offerFare.wants(req) ? await offerFare.getConfig() : null;
+  if (ocfgB && req.body.offerFare != null && req.body.offerFare !== '') {
+    const ocfg = ocfgB;
+    if (!ocfg.enabled) return res.status(400).json({ error: 'Offering your own fare is switched off right now. Please book at the normal fare.' });
+    let refFare = baseFare;
+    if (surge.wants(req)) { const m = await surge.measure(pickup, { Ride, User }, null, { excludePassenger: req.user._id }); if (m.multiplier > 1) refFare = surge.surgedFare(baseFare, m.multiplier); }
+    const c = offerFare.cleanOffer(req.body.offerFare, refFare, ocfg);
+    if (c.error) return res.status(400).json({ error: c.error, offerRange: c.min != null ? { min: c.min, max: c.max } : undefined });
+    if (c.amount !== refFare) custom = { amount: c.amount, baseFare: refFare };
+  }
+  if (surge.wants(req) && !custom) {
     sg = await surge.measure(pickup, { Ride, User }, null, { excludePassenger: req.user._id });
     const seen = Number(req.body.surgeAccepted);
     if (sg.multiplier > 1 && !(Number.isFinite(seen) && seen + 1e-9 >= sg.multiplier)) {
@@ -578,12 +626,14 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   }
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
-    distanceKm: r.km, durationMin: r.min, fare: sg && sg.multiplier > 1 ? surge.surgedFare(baseFare, sg.multiplier) : baseFare,
+    distanceKm: r.km, durationMin: r.min, fare: custom ? custom.amount : sg && sg.multiplier > 1 ? surge.surgedFare(baseFare, sg.multiplier) : baseFare,
     payment: { method: paymentMethod, status: 'unpaid' },
+    ...(custom ? { offer: { amount: custom.amount, baseFare: custom.baseFare, counters: [] } } : {}),
     feat: { rider: rideRules.wants(req) }, // OTA 2026-12-17: this rider app shows waiting charge + ride code
     ...(sg && sg.multiplier !== 1 ? { surge: { multiplier: sg.multiplier, level: sg.level, baseFare, demand: sg.demand, supply: sg.supply } } : {}),
   });
-  if (wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer
+  if (!custom && ocfgB && ocfgB.enabled) { ride.offer = { amount: ride.fare, baseFare: ride.fare, counters: [] }; await ride.save(); } // new apps can see counters
+  if (!custom && wantsRewards(req) && await rewards.applyWelcome(ride, req.user)) await ride.save(); // v2.3 P5: reserve the welcome offer (a rider-chosen price carries no discount)
   if (sg && sg.multiplier < 1) { // quiet time: SkarduRide pays the discount from its share; captain still earns the full fare
     if (ride.discount > 0) ride.surge = undefined; // welcome offer already applies: no stacking
     else {
@@ -650,6 +700,7 @@ app.post('/api/rides/:id/cancel', requireUser, wrap(async (req, res) => {
   const prevCaptain = ride.captain;
   if (isC) { // captain backs out: put the ride back in the queue
     ride.status = 'searching'; ride.captain = undefined; ride.times.accepted = undefined; ride.times.arriving = undefined;
+    if (ride.offer && ride.offer.amount) { ride.fare = ride.offer.amount; ride.offer.counters = []; } // 20 Dec 2026: back to the rider's own offer
     ride.set('feat.captain', undefined); ride.set('wait', undefined); ride.set('startOtp', undefined); // OTA 2026-12-17: next captain gets fresh terms + a new code
     ride.set('chat', { count: 0, unread: { rider: 0, captain: 0 }, reports: ride.chat && ride.chat.reports ? ride.chat.reports : 0 }); ride.liveCall = undefined; // v2.3 P4: next captain starts a fresh chat
   } else {
@@ -785,16 +836,28 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue), toRate });
   await expireSearches();
   const since = new Date(Date.now() - (await rideRules.getConfig()).searchTimeoutMin * 60 * 1000);
-  const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
+  const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id }, 'offer.counters': { $not: { $elemMatch: { captain: u._id, status: 'declined' } } } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
+  const ocfg = await offerFare.getConfig();
   const list = rides.map(r => ({
     id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
     passenger: r.passenger ? { name: r.passenger.name, rating: riderRating1(r.passenger), ratingCount: r.passenger.riderRatingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
     surge: r.surge && r.surge.multiplier > 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined, // 18 Dec 2026 (new field)
+    offer: reqOffer(r, u, ocfg), // 20 Dec 2026 "Offer your fare" (new field)
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list, toRate });
 }));
+// 20 Dec 2026 "Offer your fare": what a captain sees on a request that has a rider-chosen price.
+function reqOffer(r, u, ocfg) {
+  const o = r.offer;
+  if (!o || !o.amount) return undefined;
+  const mine = (o.counters || []).find(c => String(c.captain) === String(u._id));
+  const b = offerFare.bounds(o.baseFare, ocfg);
+  return { amount: r.fare, baseFare: o.baseFare, pct: offerFare.pctOf(r.fare, o.baseFare), max: b.max,
+    picks: [10, 30, 50, 100].map(d => r.fare + d).filter(x => x <= b.max),
+    counter: mine && mine.status === 'pending' ? { amount: mine.amount, stale: mine.amount < r.fare } : undefined };
+}
 // 18 Dec 2026 demand pricing: busy areas for the Captain app (where riders are waiting and captains are few).
 // Area names are the pickup place names riders chose; never a rider, phone or exact address. ?lat=&lng= adds awayKm.
 app.get('/api/captain/demand', requireUser, requireCaptain, wrap(async (req, res) => {
@@ -831,6 +894,84 @@ app.post('/api/captain/rides/:id/rate-rider', requireUser, requireCaptain, wrap(
     if (p) { p.riderRating = riderRating.nextAverage(p.riderRating, p.riderRatingCount, v.stars); p.riderRatingCount = (p.riderRatingCount || 0) + 1; await p.save(); }
   }
   res.json({ ride: await rideView(done) });
+}));
+// 20 Dec 2026 "Offer your fare": the captain counters with a higher price (once per ride, can be changed while the
+// rider has not answered); the rider accepts / declines it, or raises the offer.
+app.post('/api/captain/rides/:id/counter', requireUser, requireCaptain, requireApproved, requireNotOverdue, limit(30, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await offerFare.getConfig();
+  if (!cfg.enabled) return res.status(400).json({ error: 'Counter offers are switched off right now' });
+  if (await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } })) return res.status(409).json({ error: 'Please complete your current ride first' });
+  const ride = await Ride.findById(req.params.id).catch(() => null);
+  const searchMin = (await rideRules.getConfig()).searchTimeoutMin;
+  if (!ride || ride.status !== 'searching' || String(ride.passenger) === String(req.user._id) || ride.vehicleType !== (req.user.vehicle && req.user.vehicle.type) || ride.createdAt < new Date(Date.now() - searchMin * 60e3))
+    return res.status(409).json({ error: 'This ride was taken by another captain or cancelled' });
+  if (!ride.offer || !ride.offer.amount) return res.status(409).json({ error: 'This rider\'s app does not take counter-offers. You can accept the fare as it is.' });
+  const base = ride.offer.baseFare || ride.fare;
+  const c = offerFare.cleanCounter(req.body.amount, ride.fare, base, cfg);
+  if (c.error) return res.status(400).json({ error: c.error, max: c.max });
+  const counters = ride.offer.counters || [];
+  const mine = counters.find(x => String(x.captain) === String(req.user._id));
+  if (mine && mine.status === 'declined') return res.status(409).json({ error: 'The rider declined your offer for this ride' });
+  if (!mine && counters.filter(x => x.status === 'pending').length >= cfg.maxCounters) return res.status(409).json({ error: 'This ride already has enough counter-offers' });
+  await Ride.updateOne({ _id: ride._id }, { $pull: { 'offer.counters': { captain: req.user._id, status: 'pending' } } });
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, status: 'searching', fare: ride.fare },
+    { $push: { 'offer.counters': { captain: req.user._id, amount: c.amount, feat: rideRules.wants(req), status: 'pending', at: new Date() } } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'The rider changed the offer. Please look at the new fare.' });
+  await push.notify(ride.passenger, 'customer', 'counterOffer', { captain: req.user.name, amount: c.amount }, { rideId: String(ride._id) });
+  res.json({ ok: true, counter: { amount: c.amount } });
+}));
+app.post('/api/rides/:id/offer/raise', requireUser, limit(12, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await offerFare.getConfig();
+  if (!cfg.enabled) return res.status(400).json({ error: 'Changing the fare is switched off right now' });
+  const ride = await Ride.findById(req.params.id).catch(() => null);
+  if (!ride || String(ride.passenger) !== String(req.user._id)) return res.status(404).json({ error: 'Ride not found' });
+  if (ride.status !== 'searching') return res.status(400).json({ error: 'You can change the fare only while we are finding a captain' });
+  if (ride.payment && ride.payment.status && ride.payment.status !== 'unpaid') return res.status(400).json({ error: 'This ride is already being paid for online' });
+  const base = (ride.offer && ride.offer.baseFare) || ride.fare;
+  const c = offerFare.cleanRaise(req.body.amount, ride.fare, base, cfg);
+  if (c.error) return res.status(400).json({ error: c.error, max: c.max });
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, status: 'searching', fare: ride.fare },
+    { $set: { fare: c.amount, 'offer.amount': c.amount, 'offer.baseFare': base }, $unset: { surge: '' }, $inc: { 'offer.raises': 1 } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'Your ride just changed. Please check it again.', ride: await rideView(await Ride.findById(ride._id)) });
+  await push.safe(() => alertCaptains(done));
+  res.json({ ride: await rideView(done) });
+}));
+async function counterRide(req, res) {
+  const ride = await Ride.findById(req.params.id).catch(() => null);
+  if (!ride || String(ride.passenger) !== String(req.user._id)) { res.status(404).json({ error: 'Ride not found' }); return null; }
+  if (ride.status !== 'searching') { res.status(409).json({ error: 'This ride is no longer open', ride: await rideView(ride) }); return null; }
+  const c = ((ride.offer && ride.offer.counters) || []).find(x => String(x._id) === String(req.body.counterId));
+  if (!c || c.status !== 'pending') { res.status(404).json({ error: 'This offer is no longer available' }); return null; }
+  return { ride, c };
+}
+app.post('/api/rides/:id/offer/accept', requireUser, limit(20, 60 * 1000), wrap(async (req, res) => {
+  const f = await counterRide(req, res); if (!f) return;
+  const { ride, c } = f;
+  const cap = await User.findOne({ _id: c.captain, isCaptain: true, online: true, blocked: { $ne: true }, 'kyc.status': 'approved' });
+  const busy = cap && await Ride.exists({ captain: cap._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
+  if (!cap || busy) {
+    await Ride.updateOne({ _id: ride._id, 'offer.counters._id': c._id }, { $set: { 'offer.counters.$.status': 'declined' } });
+    return res.status(409).json({ error: 'That captain is no longer available. Please pick another offer.', ride: await rideView(await Ride.findById(ride._id)) });
+  }
+  const fare = offerFare.agreedFare(c.amount, ride.fare);
+  const done = await Ride.findOneAndUpdate({ _id: ride._id, status: 'searching', fare: ride.fare, 'offer.counters': { $elemMatch: { _id: c._id, status: 'pending' } } },
+    { $set: { status: 'accepted', captain: cap._id, fare, 'offer.counters.$.status': 'accepted', 'times.accepted': new Date() }, $unset: { surge: '' } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'Your ride just changed. Please check it again.', ride: await rideView(await Ride.findById(ride._id)) });
+  { // same terms as a normal accept (waiting charge / ride code only when both apps understand them)
+    const rcfg = await rideRules.getConfig(), riderApp = !!(done.feat && done.feat.rider), captainApp = !!c.feat;
+    done.set('feat.captain', captainApp);
+    done.wait = rideRules.waitTerms(rcfg, riderApp, captainApp);
+    done.startOtp = rideRules.otpTerms(rcfg, riderApp, captainApp);
+    await done.save();
+  }
+  await push.notify(cap._id, 'captain', 'counterAccepted', { amount: fare, pickup: done.pickup.name }, { rideId: String(done._id) });
+  res.json({ ride: await rideView(done) });
+}));
+app.post('/api/rides/:id/offer/decline', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  const f = await counterRide(req, res); if (!f) return;
+  await Ride.updateOne({ _id: f.ride._id, 'offer.counters._id': f.c._id }, { $set: { 'offer.counters.$.status': 'declined' } });
+  await push.notify(f.c.captain, 'captain', 'counterDeclined', { pickup: f.ride.pickup.name }, { rideId: String(f.ride._id) });
+  res.json({ ride: await rideView(await Ride.findById(f.ride._id)) });
 }));
 app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireApproved, requireNotOverdue, wrap(async (req, res) => {
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
@@ -1077,6 +1218,20 @@ app.get('/api/admin/surge/live', requireAdmin, wrap(async (req, res) => {
     Ride.aggregate([{ $match: { createdAt: { $gte: since }, 'reward.kind': 'quiet' } }, { $group: { _id: null, n: { $sum: 1 }, off: { $sum: '$discount' } } }]),
   ]);
   res.json({ ...h, last24h: { surgeRides: (surged[0] && surged[0].n) || 0, surgeExtraPkr: (surged[0] && surged[0].extra) || 0, quietRides: (quiet[0] && quiet[0].n) || 0, quietDiscountPkr: (quiet[0] && quiet[0].off) || 0 } });
+}));
+app.get('/api/admin/offer-fare', requireAdmin, wrap(async (req, res) => res.json({ settings: await offerFare.getConfig(), defaults: offerFare.DEFAULTS })));
+app.put('/api/admin/offer-fare', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await offerFare.saveConfig(req.body || {}) }); }
+  catch (e) { if (e.status === 400) return res.status(400).json({ error: e.message }); throw e; }
+}));
+app.get('/api/admin/offer-fare/live', requireAdmin, wrap(async (req, res) => {
+  const since = new Date(Date.now() - 24 * 3600e3);
+  const rows = await Ride.find({ createdAt: { $gte: since }, 'offer.amount': { $gt: 0 } }).select('status fare offer').lean();
+  const n = rows.filter(r => r.offer.amount !== r.offer.baseFare).length, done = rows.filter(r => r.status === 'completed' || ['accepted', 'arriving', 'ontrip'].includes(r.status)), countered = rows.filter(r => (r.offer.counters || []).length);
+  const custom = rows.filter(r => r.offer.amount !== r.offer.baseFare);
+  const avgPct = n ? Math.round(custom.reduce((t, r) => t + offerFare.pctOf(r.offer.amount, r.offer.baseFare), 0) / n) : null;
+  res.json({ last24h: { offers: n, avgOfferPct: avgPct, bookedWithFeature: rows.length, withCounters: countered.length, counters: rows.reduce((t, r) => t + (r.offer.counters || []).length, 0), raised: rows.filter(r => r.offer.raises > 0).length,
+    matched: done.length, belowNormal: rows.filter(r => r.offer.amount < r.offer.baseFare).length, aboveNormal: rows.filter(r => r.offer.amount > r.offer.baseFare).length } });
 }));
 app.get('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await commission.getSettings(), safepay: { enabled: safepay.enabled(), env: safepay.env() } })));
 app.put('/api/admin/commission/settings', requireAdmin, wrap(async (req, res) => {

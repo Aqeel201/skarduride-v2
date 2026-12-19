@@ -215,6 +215,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./waitotp')({ ok, BASE, P, C, pickup, drop });
   // 18 Dec 2026: demand pricing (surge) + quiet-time discount + old-app compatibility (test/surge.js)
   if (process.env.ADMIN_PASSWORD) await require('./surge')({ ok, BASE, P, C, pickup, drop });
+  // 20 Dec 2026: Offer your fare (rider-chosen price, captain counters, raise / accept / decline, money, old apps) (test/offerfare.js)
+  if (process.env.ADMIN_PASSWORD) await require('./offerfare')({ ok, BASE, P, C, pickup, drop });
   // 19 Dec 2026: CNIC half-auto verification (OCR auto-fill, expired / duplicate / under-18, face match, admin guard) (test/cnic.js)
   if (process.env.ADMIN_PASSWORD) await require('./cnic')({ ok, BASE });
   // 19 Dec 2026: Captain background location heartbeat, map freshness, stop-signal, stale sweep (test/bgloc.js)

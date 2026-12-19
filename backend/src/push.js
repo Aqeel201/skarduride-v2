@@ -22,6 +22,9 @@ const T = {
   // OTA 2026-12-17: waiting charge, "5 more min", ride-start code, search auto-cancel
   rideArrivingWait: (p) => ({ channel: 'rides', en: ['Your captain has arrived 📍', `${p.captain} is at the pickup point${p.plate ? ` (${p.plate})` : ''}.${p.otp ? ` Your ride code: ${p.otp}.` : ''}${p.freeMin != null ? ` ${p.freeMin} min free waiting, then ${pkr(p.rate)}/min.` : ''}`], ur: ['Captain pohanch gaya 📍', `${p.captain} pickup point par hai${p.plate ? ` (${p.plate})` : ''}.${p.otp ? ` Aap ka ride code: ${p.otp}.` : ''}${p.freeMin != null ? ` ${p.freeMin} min muft intezar, phir ${pkr(p.rate)}/min.` : ''}`] }),
   waitMoreAsk: (p) => ({ channel: 'rides', en: [`⏳ ${p.name || 'Rider'} asks for ${p.extra || 5} more min`, `Can you wait? Yes = ${p.total || 10} min free waiting. Open the app to answer.`], ur: [`⏳ ${p.name || 'Rider'} ${p.extra || 5} min aur maang rahe hain`, `Intezar kar sakte hain? Han = ${p.total || 10} min muft intezar. Jawab ke liye app kholein.`] }),
+  counterOffer: (p) => ({ channel: 'rides', en: [`💬 ${p.captain || 'A captain'} offers ${pkr(p.amount)}`, 'A captain wants a different fare for your ride. Open the app to accept or decline.'], ur: [`💬 ${p.captain || 'Captain'} ${pkr(p.amount)} maang raha hai`, 'Aap ki ride ke liye captain ne doosra kiraya bataya hai. Accept ya decline ke liye app kholein.'] }),
+  counterAccepted: (p) => ({ channel: 'rides', en: ['Fare agreed ✅', `The rider accepted ${pkr(p.amount)}${p.pickup ? ` from ${p.pickup}` : ''}. Head to the pickup.`], ur: ['Kiraya tay ho gaya ✅', `Rider ne ${pkr(p.amount)} maan liya${p.pickup ? ` (${p.pickup})` : ''}. Pickup par pohanchein.`] }),
+  counterDeclined: (p) => ({ channel: 'rides', en: ['Offer declined', `The rider chose another fare${p.pickup ? ` for ${p.pickup}` : ''}.`], ur: ['Offer decline ho gayi', `Rider ne doosra kiraya chun liya${p.pickup ? ` (${p.pickup})` : ''}.`] }),
   waitMoreYes: (p) => ({ channel: 'rides', en: ['Captain will wait ✅', `${p.captain || 'Your captain'} agreed: ${p.total || 10} min free waiting.`], ur: ['Captain intezar karega ✅', `${p.captain || 'Captain'} maan gaya: ${p.total || 10} min muft intezar.`] }),
   waitMoreNo: (p) => ({ channel: 'rides', en: ['Captain can\'t wait longer', `Please come to the pickup soon. Free waiting stays ${p.free != null ? p.free : 5} min.`], ur: ['Captain zyada intezar nahi kar sakta', `Jaldi pickup par aa jayein. Muft intezar ${p.free != null ? p.free : 5} min hi hai.`] }),
   rideExpired: (p) => ({ channel: 'rides', en: ['No captain found 😕', `Nobody accepted within ${p.min || 15} min, so we cancelled your request. No fee. Please try again.`], ur: ['Koi captain nahi mila 😕', `${p.min || 15} min mein kisi ne accept nahi kiya, is liye request cancel kar di. Koi fee nahi. Dobara koshish karein.`] }),
@@ -52,7 +55,7 @@ const T = {
   missedCall: (p) => ({ channel: 'chat', en: ['📞 Missed call', `${p.name || 'Someone'} tried to call you. Tap to call back.`], ur: ['📞 Missed call', `${p.name || 'Kisi'} ne aap ko call ki thi. Wapas call karne ke liye tap karein.`] }),
 };
 // Alerts that are useless once old (a ride request is taken or expires within minutes): Expo/FCM drop them after ttl seconds.
-const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600, waitMoreAsk: 600 };
+const TTL = { rideRequest: 120, incomingCall: 40, chatMessage: 3600, waitMoreAsk: 600, counterOffer: 300, counterAccepted: 300, counterDeclined: 300 };
 const METHOD = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', safepay: 'card', bank: 'bank', other: 'transfer', manual: 'online transfer' };
 
 /** Build Expo messages for these token rows; text in each phone's language. */

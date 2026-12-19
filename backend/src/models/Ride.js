@@ -69,6 +69,12 @@ const RideSchema = new Schema({
   // multiplier > 1: `fare` is baseFare x multiplier (captain earns it). multiplier < 1: quiet time, `fare` = baseFare and
   // the rider's discount (reward.kind 'quiet') is paid from SkarduRide's share.
   surge: { multiplier: Number, level: String, baseFare: Number, demand: Number, supply: Number },
+  // 20 Dec 2026 "Offer your fare" (src/offerFare.js). Additive. amount = the rider's current offer (== fare while searching),
+  // baseFare = the normal fare it is measured against, counters = captains' higher prices (Captain 1.1.8+).
+  offer: {
+    amount: Number, baseFare: Number, raises: { type: Number, default: 0 },
+    counters: [{ captain: { type: Schema.Types.ObjectId, ref: 'User' }, amount: Number, feat: Boolean, status: { type: String, enum: ['pending', 'declined', 'accepted'], default: 'pending' }, at: Date }],
+  },
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });
