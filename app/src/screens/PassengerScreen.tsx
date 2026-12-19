@@ -26,6 +26,8 @@ import { onceTracker, optionPrice, ridePrice, showWelcome } from '../rewards/log
 import { SlideSheet } from '../components/SlideSheet';
 import { rideSheetDefaultOpen } from '../components/sheetLogic';
 import { showAlert } from '../dialog/Dialog';
+import { OfferPicker, CounterOffers } from '../offerFare/OfferFare';
+import { offerRange, offerRangeError, offerToSend } from '../offerFare/logic';
 import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
 import { showRiderCode } from '../ride/waitLogic';
 import { SurgeBanner } from '../surge/Surge';
@@ -48,6 +50,7 @@ export default function PassengerScreen() {
   const [route, setRoute] = useState<Route | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [vehicle, setVehicle] = useState<VehicleType>('car');
+  const [offerAmt, setOfferAmt] = useState<number | null>(null); // 20 Dec 2026 "Offer your fare": null = normal fare
   const [picker, setPicker] = useState<Field | null>(null);
   const [mapPick, setMapPick] = useState<Field | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
@@ -68,6 +71,8 @@ export default function PassengerScreen() {
   const { data: rewards } = useRewards();
   const welcome = rewards?.rider;
   const [celebration, setCelebration] = useState<CelebrationInfo>(null);
+
+  useEffect(() => { setOfferAmt(null); }, [vehicle, estimate]); // a new estimate / vehicle starts at the normal fare
 
   // Route + fare whenever both points are set.
   useEffect(() => {
@@ -177,7 +182,9 @@ export default function PassengerScreen() {
     if (!pickup || !drop) return;
     setBusy(true);
     try {
-      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod, surgeOk);
+      const opt = estimate?.options.find(o => o.type === vehicle);
+      const sendOffer = offerToSend(offerAmt, opt?.fare, offerRange(opt));
+      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod, surgeOk, sendOffer);
       setRide(ride);
       liveBus.invalidate('history');
     } catch (e: any) {
@@ -190,6 +197,7 @@ export default function PassengerScreen() {
           { text: t('sg.bookNew', { fare: pkr(up.fare) }), onPress: () => { requestRide(up.multiplier); } },
         ], { icon: '⚡' });
       } else if (e.data?.ride) setRide(e.data.ride);
+      else if (offerRangeError(e)) { const rg = offerRangeError(e)!; setOfferAmt(null); showAlert(t('of.rangeTitle'), t('of.rangeMsg', { min: pkr(rg.min), max: pkr(rg.max) })); }
       else showAlert(t('p.requestTitle'), e.message);
     } finally {
       setBusy(false);
@@ -338,6 +346,11 @@ export default function PassengerScreen() {
           }
           footer={
             <View>
+              {(() => {
+                const o = estimate?.options.find(x => x.type === vehicle);
+                const rg = offerRange(o);
+                return o && rg && estimate?.offer?.enabled ? <OfferPicker range={rg} base={o.fare} value={offerAmt ?? o.fare} onChange={setOfferAmt} style={{ marginTop: 0, marginBottom: 10 }} /> : null;
+              })()}
               <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={() => requestRide()} loading={busy} disabled={!estimate} testID="book-ride" />
               <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </View>
@@ -462,6 +475,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
     <View>
       {c ? <Text style={styles.meta}>{s.sub}</Text> : null}
       {ride.status === 'searching' ? <SearchCountdown ride={ride} /> : null}
+      {ride.status === 'searching' && ride.offer ? <CounterOffers ride={ride} onRide={onRide} /> : null}
       {ride.status === 'accepted' ? <WaitTimer ride={ride} role="rider" /> : null}
       <AskMoreTime ride={ride} onAsk={askMore} busy={asking} />
       {c ? (
