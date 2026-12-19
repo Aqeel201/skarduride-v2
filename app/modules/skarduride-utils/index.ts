@@ -7,6 +7,8 @@ type Native = {
   launchApp(pkg: string): Promise<boolean>;
   copyText(text: string): Promise<boolean>;
   canInstallPackages?(): boolean;
+  isIgnoringBatteryOptimizations?(): boolean;
+  requestIgnoreBatteryOptimizations?(): Promise<boolean>;
   setCallAudio?(active: boolean, speaker: boolean): Promise<boolean>;
   startRingtone?(): Promise<boolean>;
   stopRingtone?(): Promise<boolean>;
@@ -29,3 +31,7 @@ export const stopRingback = () => safe(native?.stopRingback && (() => native!.st
 
 // In-app updater: true/false from Android, null when this native build has no such function (then just try the installer).
 export const canInstallPackages = (): boolean | null => { try { return native?.canInstallPackages ? native.canInstallPackages() : null; } catch { return null; } };
+
+// 19 Dec 2026 Captain background location: battery optimisation. null = this native build can't tell (older APK).
+export const isIgnoringBatteryOptimizations = (): boolean | null => { try { return native?.isIgnoringBatteryOptimizations ? native.isIgnoringBatteryOptimizations() : null; } catch { return null; } };
+export const requestIgnoreBatteryOptimizations = () => safe(native?.requestIgnoreBatteryOptimizations && (() => native!.requestIgnoreBatteryOptimizations!()));

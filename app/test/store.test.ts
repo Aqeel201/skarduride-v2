@@ -29,7 +29,7 @@ test('GitHub builds (rider + Captain) declare REQUEST_INSTALL_PACKAGES for the i
     assert.ok(c.android.permissions.includes('REQUEST_INSTALL_PACKAGES'));
     assert.ok(!(c.android.blockedPermissions || []).includes('android.permission.REQUEST_INSTALL_PACKAGES'));
   }
-  assert.strictEqual(cfg({ STORE: undefined, APP_VARIANT: 'captain' }).android.versionCode, 8);
+  assert.strictEqual(cfg({ STORE: undefined, APP_VARIANT: 'captain' }).android.versionCode, 9); // Captain 1.1.7
 });
 test('GitHub build unchanged: no store flag, OTA still on', () => {
   const gh = cfg({ STORE: undefined, APP_VARIANT: undefined });

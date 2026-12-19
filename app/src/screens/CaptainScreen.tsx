@@ -35,6 +35,8 @@ import { AnswerMoreTime, StartCodeSheet, WaitTimer } from '../ride/RideExtras';
 import { needsStartCode } from '../ride/waitLogic';
 import { BusyAreas, SurgeChip, useDemand } from '../surge/Surge';
 import { heatForMap, surgeExtra } from '../surge/logic';
+import { useBackgroundLocation } from '../bgLocation/useBackgroundLocation';
+import { serverSaysOffline } from '../bgLocation/bgLogic';
 
 export default function CaptainScreen() {
   const { user } = useAuth();
@@ -67,6 +69,9 @@ function CaptainDashboard() {
   const fixRef = useRef(fix);
   fixRef.current = fix;
   const myPos = fix ?? location;
+  // 19 Dec 2026 (Captain 1.1.7): stay visible + get requests with the app closed (Android foreground service).
+  const bg = useBackgroundLocation({ online, onRide: !!current, approved: user?.kyc?.status === 'approved' });
+  const toggledAt = useRef(0);
 
   // Earnings: live (tab focus, 30 s while visible, right after a trip completes or a payout/commission alert).
   const fetchEarnings = useCallback(() => api.earnings().then(setEarnings), []);
@@ -103,6 +108,8 @@ function CaptainDashboard() {
 
   const poll = useCallback(async () => {
     const r = await api.captainRequests(online || currentRef.current ? fixRef.current : null);
+    // The server switched us Offline (other phone, auto-offline after a long silence, admin): follow it.
+    if (serverSaysOffline(r, online, toggledAt.current, Date.now())) { setOnline(false); refresh().catch(() => {}); }
     // The rider cancelled / the ride ended elsewhere: trips list + earnings change too.
     if (currentRef.current && !r.current) liveBus.invalidate('history', 'earnings', 'commission');
     setCurrent(r.current);
@@ -153,11 +160,13 @@ function CaptainDashboard() {
 
   const toggleOnline = async (v: boolean) => {
     setOnline(v);
+    toggledAt.current = Date.now();
     try {
       const loc = v ? (fixRef.current ?? location ?? (await locate())) : null;
       const { user } = await api.setOnline(v, loc ?? undefined);
       setUser(user);
-      if (!v) setRequests([]); else runPoll();
+      toggledAt.current = Date.now();
+      if (!v) setRequests([]); else { runPoll(); if (bg.supported && bg.status !== 'running') bg.askPermission(); }
     } catch (e: any) {
       setOnline(!v);
       showAlert(t('c.status'), e.message);
@@ -429,6 +438,13 @@ function CaptainDashboard() {
           <OverdueBanner data={commissionInfo} onPaid={setCommission} />
           {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
           {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
+          {online && bg.supported && (bg.status === 'no-permission' || bg.status === 'error') ? (
+            <Card style={{ marginBottom: 14, borderColor: colors.warningBorder, borderWidth: 1 }}>
+              <Text style={styles.section}>⚠️ {t('bg.warnTitle')}</Text>
+              <Text style={[styles.meta, { marginBottom: 10 }]}>{t('bg.warnBody')}</Text>
+              <Button title={t('bg.fix')} onPress={bg.askPermission} />
+            </Card>
+          ) : null}
           {online && !blocked ? <BusyAreas demand={demand} onZone={z => navigateTo(z.lat, z.lng)} style={{ marginBottom: 14 }} /> : null}
           {earnings ? (
             <Row style={{ gap: 10, marginBottom: 14 }}>

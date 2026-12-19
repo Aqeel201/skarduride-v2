@@ -9,7 +9,10 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -38,6 +41,32 @@ class SkardurideUtilsModule : Module() {
       val ctx = appContext.reactContext ?: return@Function true
       if (Build.VERSION.SDK_INT >= 26) ctx.packageManager.canRequestPackageInstalls() else true
     }
+
+    // 19 Dec 2026 Captain background location: is this app exempt from battery optimisation (Doze / app standby)?
+    // Some phones (Xiaomi, Oppo, Vivo, Infinix, Tecno) otherwise stop the "Aap online hain" service after a while.
+    Function("isIgnoringBatteryOptimizations") {
+      val ctx = appContext.reactContext ?: return@Function true
+      if (Build.VERSION.SDK_INT < 23) return@Function true
+      val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@Function true
+      pm.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+
+    // Shows Android's "Allow app to always run in background?" dialog (needs REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+    // Captain app only); falls back to the battery optimisation list when a phone has no such dialog.
+    AsyncFunction("requestIgnoreBatteryOptimizations") {
+      val ctx: Context = appContext.currentActivity ?: appContext.reactContext ?: return@AsyncFunction false
+      if (Build.VERSION.SDK_INT < 23) return@AsyncFunction true
+      val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+      val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+      for (i in listOf(direct, list)) {
+        try {
+          if (appContext.currentActivity == null) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          ctx.startActivity(i)
+          return@AsyncFunction true
+        } catch (e: Exception) { /* try the next one */ }
+      }
+      false
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("launchApp") { pkg: String ->
       val ctx: Context = appContext.currentActivity ?: appContext.reactContext ?: return@AsyncFunction false

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError, setAuthToken } from '../api/client';
+import { stopBackgroundLocation } from '../bgLocation/backgroundLocation';
 import type { User } from '../types';
 
 const TOKEN_KEY = 'skarduride.token';
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    await stopBackgroundLocation(); // Captain 1.1.7: no more location after sign-out
     await AsyncStorage.removeItem(TOKEN_KEY);
     setAuthToken(null);
     setUser(null);

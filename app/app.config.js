@@ -21,8 +21,8 @@ const VARIANTS = {
     name: 'SkarduRide Captain',
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.6',
-    versionCode: 8,
+    version: '1.1.7',
+    versionCode: 9,
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
@@ -55,6 +55,14 @@ module.exports = ({ config }) => {
     if (Array.isArray(p) && p[0] === 'expo-splash-screen') {
       return ['expo-splash-screen', { ...p[1], image: `${a}/splash-icon.png`, backgroundColor: v.splashBg, dark: { image: `${a}/splash-icon.png`, backgroundColor: '#0B1F1A' } }];
     }
+    // 19 Dec 2026 (Captain 1.1.7): Online captains keep sending their location with the app closed (src/bgLocation):
+    // background location ("Allow all the time") + a location foreground service, Captain app only. The rider app keeps
+    // foreground-only location.
+    if (key === 'captain' && Array.isArray(p) && p[0] === 'expo-location') {
+      return ['expo-location', { ...p[1],
+        locationAlwaysAndWhenInUsePermission: 'SkarduRide Captain aap ki location riders ko dikhane ke liye istemal karta hai jab aap Online hon, app band ho tab bhi.',
+        isAndroidBackgroundLocationEnabled: true, isAndroidForegroundServiceEnabled: true }];
+    }
     return p;
   });
   const gsPath = process.env.GOOGLE_SERVICES_JSON || './google-services.json';
@@ -75,6 +83,8 @@ module.exports = ({ config }) => {
     android: {
       ...config.android,
       // In-app APK updater needs REQUEST_INSTALL_PACKAGES (app.json); store builds update through their store, so it is removed there.
+      // Captain 1.1.7: "Allow SkarduRide Captain to always run in background?" dialog (battery optimisation), sideloaded APK only.
+      ...(key === 'captain' ? { permissions: [...(config.android?.permissions || []), 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'] } : {}),
       ...(storeKey ? { blockedPermissions: [...(config.android?.blockedPermissions || []), 'android.permission.REQUEST_INSTALL_PACKAGES'] } : {}),
       package: v.package,
       versionCode: v.versionCode,

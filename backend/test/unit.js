@@ -10,6 +10,62 @@ let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const t = (m, fn) => { try { fn(); ok(true, m); } catch (e) { ok(false, m + ' -> ' + e.message); } };
 
+// ---- Captain background location / heartbeat freshness (19 Dec 2026, src/presence.js) ----
+{
+  const P = require('../src/presence');
+  const TR = require('../src/tracking');
+  const PU = require('../src/push');
+  const now = Date.parse('2026-12-19T06:00:00Z');
+  const ago = m => new Date(now - m * 60e3);
+  t('presence: windows line up with the map (2 min) and the push window (8 h)', () => {
+    assert.strictEqual(P.FRESH_MS, TR.NEARBY.freshMs);
+    assert.strictEqual(P.SILENT_MS, PU.PUSH_ONLINE_WINDOW_MS);
+    assert.ok(P.BG_SILENT_MS > P.FRESH_MS && P.BG_SILENT_MS < P.SILENT_MS);
+  });
+  t('presence: background heartbeat 15 s ago = live car on the map; 5 min ago = reachable by push only', () => {
+    assert.deepStrictEqual(P.presence({ online: true, lastSeen: new Date(now - 15e3), live: { bg: true } }, now).state, 'live');
+    assert.strictEqual(P.presence({ online: true, lastSeen: ago(5), live: { bg: true } }, now).state, 'quiet');
+    assert.strictEqual(P.presence({ online: false, lastSeen: ago(0) }, now).state, 'offline');
+  });
+  t('presence: nearby map shows a backgrounded captain while his heartbeat is fresh, hides him after 2 min', () => {
+    const at = { lat: 35.2975, lng: 75.6333 };
+    const cap = s => ({ location: { lat: 35.30, lng: 75.635 }, live: { bg: true }, vehicle: { type: 'car' }, lastSeen: new Date(now - s * 1000) });
+    assert.strictEqual(TR.nearbyCars([cap(20)], at, { now }).cars.length, 1);
+    assert.strictEqual(TR.nearbyCars([cap(119)], at, { now }).cars.length, 1);
+    assert.strictEqual(TR.nearbyCars([cap(121)], at, { now }).cars.length, 0);
+  });
+  t('presence: stale rule - bg service quiet > 1 h -> offline; old app (foreground only) keeps the 8 h push window', () => {
+    assert.strictEqual(P.staleReason({ online: true, lastSeen: ago(59), live: { bg: true } }, now), null);
+    assert.strictEqual(P.staleReason({ online: true, lastSeen: ago(61), live: { bg: true } }, now), 'bg_silent');
+    assert.strictEqual(P.staleReason({ online: true, lastSeen: ago(61), live: {} }, now), null, 'old app backgrounded: still gets pushes');
+    assert.strictEqual(P.staleReason({ online: true, lastSeen: ago(7 * 60) }, now), null);
+    assert.strictEqual(P.staleReason({ online: true, lastSeen: ago(8 * 60 + 1) }, now), 'silent');
+    assert.strictEqual(P.staleReason({ online: true }, now), 'silent', 'never seen');
+    assert.strictEqual(P.staleReason({ online: false, lastSeen: ago(9999), live: { bg: true } }, now), null, 'already offline');
+  });
+  t('presence: Mongo stale filter matches the same rule', () => {
+    const f = P.staleFilter(now);
+    assert.strictEqual(f.online, true); assert.strictEqual(f.isCaptain, true);
+    assert.strictEqual(+f.$or[0].lastSeen.$lt, now - P.SILENT_MS);
+    assert.strictEqual(+f.$or[2].lastSeen.$lt, now - P.BG_SILENT_MS);
+    assert.strictEqual(f.$or[2]['live.bg'], true);
+  });
+  t('presence: background service keeps running only for an online, approved, unblocked captain', () => {
+    const u = { isCaptain: true, online: true };
+    assert.strictEqual(P.keepSending(u, 'approved'), true);
+    assert.strictEqual(P.keepSending({ ...u, online: false }, 'approved'), false);
+    assert.strictEqual(P.keepSending({ ...u, blocked: true }, 'approved'), false);
+    assert.strictEqual(P.keepSending({ ...u, deletedAt: new Date() }, 'approved'), false);
+    assert.strictEqual(P.keepSending(u, 'pending'), false);
+    assert.strictEqual(P.keepSending(null, 'approved'), false);
+  });
+  t('presence: auto-offline push exists in English and Roman Urdu', () => {
+    const m = PU.buildMessages([{ token: 'ExponentPushToken[abcdefgh12]', lang: 'ur' }, { token: 'ExponentPushToken[abcdefgh13]', lang: 'en' }], 'autoOffline', { hours: 1 });
+    assert.ok(/Offline/.test(m[0].title) && /ghante/.test(m[0].body));
+    assert.ok(/offline/.test(m[1].title) && /1 hour/.test(m[1].body));
+  });
+}
+
 // ---- Manual transfer ("Pay online", 2026-12-16): receiving-account settings, validation, ledger ----
 {
   const MP = require('../src/manualPay');

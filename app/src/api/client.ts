@@ -131,7 +131,7 @@ export const api = {
   sendLocation: (location: LatLng) => request<{ ok: boolean }>('POST', '/captain/location', { location }),
   // v2.3 P3: the GPS fix rides along on the poll (no extra request); older servers ignore the query.
   captainRequests: (fix?: { lat: number; lng: number; heading?: number; speed?: number; accuracy?: number } | null) =>
-    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string; toRate?: RideToRate }>('GET', '/captain/requests' + fixQuery(fix)),
+    request<{ current: Ride | null; requests: RideRequest[]; overdue?: Overdue; blockedMessage?: string; toRate?: RideToRate; online?: boolean }>('GET', '/captain/requests' + fixQuery(fix)), // online: false = server switched us Offline (19 Dec 2026)
   /** Dec 2026: captain rates the rider after a completed trip, or skips (once per ride). */
   rateRider: (id: string, body: { stars: number; tags?: string[]; comment?: string } | { skip: true }) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/rate-rider`, body),
   nearbyCaptains: (p: LatLng, type?: VehicleType) =>

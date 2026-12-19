@@ -463,3 +463,7 @@ Rider **2.3.6 (vc19)** / Captain **1.1.6 (vc8)**, poora release (APK + GitHub Re
 - **Purani Captain apps:** `X-SR-Features: cnicauto` ke baghair pehle jaisa submit; admin ko auto-check phir bhi milta hai.
 - **Safepay fix:** `fetchPayment` ab `data.state` (reporter v1) bhi parhta hai → card payments sahi "paid".
 - **Tests:** backend unit **125** (+20), e2e **562** (+33 `test/cnic.js`, real OCR + face fixtures), app **135** (+10 `test/cnicAuto.test.ts`), typecheck ✅. v23p5 / manualpay test logins ab apna X-Forwarded-For use karte hain (fast run par OTP per-IP limit se 429 aata tha).
+
+## ✅ 19 Dec 2026 (Aqeel ka fix): Captain app band ho tab bhi Online — Captain 1.1.7 (vc9)
+
+Masla: captain Online kar ke app band/minimise karta to location aana band, 2 min baad riders ke map se ghayab. Ab Online hote hi Android foreground service ("SkarduRide Captain: Aap online hain") har ~15 s location bhejti hai, app band/swipe hone par bhi; Offline/sign-out par band. "Allow all the time" permission screen (Roman Urdu), battery optimisation dialog. Server: `bg` heartbeat, `online` reply se service khud rukti hai, 1 h khamosh background service / 8 h koi bhi khamosh → auto Offline + push. Rider app same. Tafseel: `docs/BG_LOCATION.md`.

@@ -26,6 +26,7 @@ const media = require('./media');
 const mediaRoutes = require('./routes/media');
 const PushToken = require('./models/PushToken');
 const tracking = require('./tracking');
+const presence = require('./presence');
 const chatRoutes = require('./routes/chat');
 const rewards = require('./rewards');
 const manualPay = require('./manualPay');
@@ -608,6 +609,7 @@ app.get('/api/captains/nearby', requireUser, wrap(async (req, res) => {
   const at = tracking.cleanFix(req.query);
   if (!at) return res.status(400).json({ error: 'lat and lng required' });
   const type = ['bike', 'car', 'mini'].includes(req.query.type) ? req.query.type : undefined;
+  await push.safe(expireStaleCaptains, 3000);
   const since = new Date(Date.now() - tracking.NEARBY.freshMs);
   const caps = await User.find({ isCaptain: true, online: true, blocked: { $ne: true }, deletedAt: null, 'kyc.status': 'approved',
     lastSeen: { $gte: since }, _id: { $ne: req.user._id }, 'location.lat': { $ne: null } }).select('location live vehicle lastSeen').limit(300).lean();
@@ -732,26 +734,52 @@ app.post('/api/captain/status', requireUser, requireCaptain, (req, res, next) =>
   res.json({ user: publicUser(u) });
 }));
 // Body: { location: { lat, lng, heading?, speed?, accuracy? } } (v2.1.5 / v2.2 apps send only lat / lng).
+// 19 Dec 2026 (Captain 1.1.7+): the background location service sends { location, bg: true } every ~15 s while the
+// captain is Online with the app in the background or swiped away. The reply's `online` tells the service whether to
+// keep running (false = captain went Offline elsewhere / blocked / KYC revoked / auto-offline: stop). Older apps ignore it.
 app.post('/api/captain/location', requireUser, requireCaptain, wrap(async (req, res) => {
   if (!validPlace(req.body.location)) return res.status(400).json({ error: 'bad location' });
   const fix = tracking.cleanFix(req.body.location);
   if (!fix) return res.status(400).json({ error: 'bad location' });
-  const heading = tracking.applyFix(req.user, fix); req.user.lastSeen = new Date();
-  await req.user.save(); res.json({ ok: true, heading });
+  const u = req.user, online = presence.keepSending(u, kycStatus(u));
+  if (!online && req.body.bg) return res.json({ ok: true, online: false }); // offline captain: don't move a hidden car
+  const heading = tracking.applyFix(u, fix); u.lastSeen = new Date();
+  if (req.body.bg) u.live.bg = true;
+  await u.save(); res.json({ ok: true, heading, online });
 }));
+// Online captains we have not heard from for too long are switched Offline (src/presence.js): 8 h for everyone (old
+// apps without the background service: same as the push window), 1 h when the background service was running and
+// went quiet (phone off / no data / force-stopped). Throttled per instance; the captain gets a push about it.
+let lastPresenceSweep = 0;
+async function expireStaleCaptains(now = Date.now(), force = false) {
+  if (!force && now - lastPresenceSweep < 5 * 60 * 1000) return 0;
+  lastPresenceSweep = now;
+  const stale = await User.find(presence.staleFilter(now)).select('_id online lastSeen live').limit(200).lean();
+  let n = 0;
+  for (const c of stale) {
+    const reason = presence.staleReason(c, now);
+    if (!reason) continue;
+    const r = await User.updateOne({ _id: c._id, online: true, lastSeen: c.lastSeen }, { $set: { online: false } });
+    if (r.modifiedCount) { n++; await push.notify(c._id, 'captain', 'autoOffline', { hours: reason === 'silent' ? 8 : 1 }); }
+  }
+  return n;
+}
 // v2.3 P3: the Captain app piggybacks its GPS fix on this poll (?lat=&lng=&hd=&sp=&acc=), so live tracking costs
 // no extra request: it already runs every 2.5 s on a ride. Without the query nothing changes for older apps.
 app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, res) => {
   const u = req.user;
   const fix = req.query.lat != null ? tracking.cleanFix(req.query) : null;
   if (fix) tracking.applyFix(u, fix);
-  u.lastSeen = new Date(); await u.save();
+  u.lastSeen = new Date();
+  if (u.live && u.live.bg) u.live.bg = undefined; // a foreground poll: the app is open again
+  await u.save();
+  await push.safe(expireStaleCaptains, 3000);
   const current = await Ride.findOne({ captain: u._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   await chatRoutes.stampFeatures(req);
   if (current) { await chatRoutes.settleStaleCall(current); await chatRoutes.markDelivered(current, 'captain'); } // v2.3 P4
   if (current) return res.json({ current: await rideView(current), requests: [] });
   const toRate = await rideToRate(u); // Dec 2026: the last trip's rider is not rated yet (new field, older apps ignore it)
-  if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [], toRate });
+  if (!u.online || kycStatus(u) !== 'approved') return res.json({ current: null, requests: [], toRate, online: !!u.online });
   const overdue = await overdueOf(u);
   await push.safe(() => overdueNudge(u, overdue));
   if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue), toRate });
@@ -995,6 +1023,8 @@ app.post('/api/admin/login', limit(10, 15 * 60 * 1000), wrap(async (req, res) =>
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Wrong password' });
   res.json({ token: sign({ admin: true }, '12h') });
 }));
+// 19 Dec 2026: switch silent online captains Offline right now (the same sweep the apps' polls trigger every 5 min).
+app.post('/api/admin/captains/sweep-stale', requireAdmin, wrap(async (req, res) => res.json({ ok: true, switchedOffline: await expireStaleCaptains(Date.now(), true) })));
 app.get('/api/admin/stats', requireAdmin, wrap(async (req, res) => {
   const since = new Date(Date.now() - 864e5);
   const [users, captains, online, rides, completed, active, cancelled, rides24, revenue] = await Promise.all([

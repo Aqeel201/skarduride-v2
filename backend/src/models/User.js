@@ -15,7 +15,8 @@ const UserSchema = new Schema({
   location: { lat: Number, lng: Number },
   lastSeen: Date,
   // v2.3 P3: live GPS extras for the moving car on the rider's map (src/tracking.js).
-  live: { heading: Number, speed: Number, accuracy: Number, at: Date },
+  // bg (19 Dec 2026): this fix came from the Captain app's background location service (src/presence.js).
+  live: { heading: Number, speed: Number, accuracy: Number, at: Date, bg: Boolean },
   features: { chat: Date },   // v2.3 P4: last time an app that can chat + call (Rider 2.3 / Captain 1.1) checked in
   rating: { type: Number, default: 5 },
   ratingCount: { type: Number, default: 0 },
