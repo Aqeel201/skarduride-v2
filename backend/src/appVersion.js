@@ -1,12 +1,13 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.3.5',
-  versionCode: 17,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.5/SkarduRide-v2.3.5.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.5',
+  latestVersion: '2.3.6',
+  versionCode: 19,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.6/SkarduRide-v2.3.6.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.6',
   notes: [
+    'Card payments are now marked paid correctly; safer captain verification behind the scenes',
     'New: "How to use this app" guide with pictures, in English and Roman Urdu (Profile > Help & safety)',
     'Updates install inside the app: download with a progress bar, then tap Install (no browser needed)',
     'Fair fares by demand: see "High demand" when captains are few, and get up to 10% off in quiet time',
@@ -22,6 +23,7 @@ module.exports = {
     'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
+    'Card payment ab sahi tarah "paid" hoti hai; captains ki verification aur mehfooz',
     'Naya: "App kaise istemal karein" guide tasveeron ke sath, English aur Roman Urdu mein (Profile > Madad aur hifazat)',
     'Updates ab app ke andar install: progress bar ke sath download, phir Install dabayein (browser ki zaroorat nahi)',
     'Demand ke hisaab se kiraya: captains kam hon to "Zyada demand" nazar aayega, quiet time mein 10% tak off',
@@ -40,11 +42,13 @@ module.exports = {
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
   // Served by /api/app/version?app=captain. Bump with each Captain APK.
   captain: {
-    latestVersion: '1.1.5',
-    versionCode: 7,
-    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.5/SkarduRide-Captain-v1.1.5.apk',
-    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.5',
+    latestVersion: '1.1.6',
+    versionCode: 8,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.6/SkarduRide-Captain-v1.1.6.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.6',
     notes: [
+      'New: CNIC auto-fill: add your CNIC photo and your name, CNIC number, expiry and birth date are filled in for you',
+      'Safer verification: expired or already-used CNIC is stopped right away; your selfie is matched with your CNIC photo',
       'New: "How to use this app" guide with pictures for captains, in English and Roman Urdu (Profile > Help & safety)',
       'Updates install inside the app: download with a progress bar, then tap Install (no browser needed)',
       'Busy areas: see on the map and in a card where riders are waiting, and earn more on surge rides',
@@ -61,6 +65,8 @@ module.exports = {
       'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
+      'Naya: CNIC auto-fill: CNIC ki photo lagayein, naam, CNIC number, expiry aur tareekh-e-paidaish khud bhar jayengi',
+      'Mehfooz verification: expire ya pehle se istemal shuda CNIC foran rukta hai; selfie CNIC ki tasveer se milayi jati hai',
       'Naya: captains ke liye "App kaise istemal karein" guide tasveeron ke sath, English aur Roman Urdu mein (Profile > Madad aur hifazat)',
       'Updates ab app ke andar install: progress bar ke sath download, phir Install dabayein (browser ki zaroorat nahi)',
       'Rush wale ilaqay: map aur card par dekhein kahan riders intezar mein hain, surge rides par zyada kamai',
