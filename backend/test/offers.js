@@ -16,7 +16,7 @@ module.exports = async function offersTest({ ok, BASE, P, C, pickup, drop }) {
   if (mongoose.connection.readyState !== 1) await mongoose.connect(process.env.MONGO_URI, { dbName: process.env.MONGO_DB || 'skarduride' });
   const users = mongoose.connection.db.collection('users'), bonuses = mongoose.connection.db.collection(require('../src/models/CaptainBonus').collection.collectionName);
   const F = { 'X-SR-Features': 'chat,call,rewards' };
-  const A = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
+  const A = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD }, null, { 'X-Forwarded-For': '10.72.0.2' })).token; // own IP: admin login is rate-limited per IP
   const DAY = 864e5, PK = 5 * 3600e3;
   const sfx = P.user.phone.slice(-7);
   const capId = new mongoose.Types.ObjectId(C.user.id);

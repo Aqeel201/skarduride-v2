@@ -153,7 +153,8 @@ async function commissionAfter(C, fare) {
   // 19 Dec 2026 multi offers: the older suites count money with only the Weekly challenge running (daily / welcome
   // bonuses would change their totals). test/offers.js turns the default offers back on and checks them.
   if (process.env.ADMIN_PASSWORD) {
-    const A0 = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
+    // own X-Forwarded-For: admin login allows 10 per 15 min per IP, the other suites need theirs
+    const A0 = (await (await fetch(BASE + '/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.72.0.1' }, body: JSON.stringify({ password: process.env.ADMIN_PASSWORD }) })).json()).token;
     await call('PUT', '/admin/rewards/settings', { captainOffers: [{ id: 'weekly', name: 'Weekly challenge', nameUr: 'Hafta-war challenge', days: 7, tiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }] }] }, A0);
   }
   const pickup = { name: 'Yadgar Chowk', lat: 35.2975, lng: 75.6335 };
