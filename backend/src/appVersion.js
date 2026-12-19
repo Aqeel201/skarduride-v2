@@ -1,6 +1,6 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v1.3.7 = Captain 1.1.7 only (stay online with the app closed; rider stays 2.3.6). v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
   latestVersion: '2.3.6',
   versionCode: 19,
@@ -42,11 +42,12 @@ module.exports = {
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
   // Served by /api/app/version?app=captain. Bump with each Captain APK.
   captain: {
-    latestVersion: '1.1.6',
-    versionCode: 8,
-    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.6/SkarduRide-Captain-v1.1.6.apk',
-    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.6',
+    latestVersion: '1.1.7',
+    versionCode: 9,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.7/SkarduRide-Captain-v1.1.7.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.7',
     notes: [
+      'New: stay online with the app closed: riders keep seeing you on the map and you keep getting ride requests while the app is in the background (allow location "All the time" once)',
       'New: CNIC auto-fill: add your CNIC photo and your name, CNIC number, expiry and birth date are filled in for you',
       'Safer verification: expired or already-used CNIC is stopped right away; your selfie is matched with your CNIC photo',
       'New: "How to use this app" guide with pictures for captains, in English and Roman Urdu (Profile > Help & safety)',
@@ -65,6 +66,7 @@ module.exports = {
       'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
+      'Naya: app band ho tab bhi Online: riders aap ko map par dekhte rahenge aur ride requests milti rahengi jab app background mein ho (ek dafa location "All the time" allow karein)',
       'Naya: CNIC auto-fill: CNIC ki photo lagayein, naam, CNIC number, expiry aur tareekh-e-paidaish khud bhar jayengi',
       'Mehfooz verification: expire ya pehle se istemal shuda CNIC foran rukta hai; selfie CNIC ki tasveer se milayi jati hai',
       'Naya: captains ke liye "App kaise istemal karein" guide tasveeron ke sath, English aur Roman Urdu mein (Profile > Madad aur hifazat)',
