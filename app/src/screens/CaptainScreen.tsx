@@ -33,6 +33,7 @@ import { RateRiderSheet, type RateTarget } from '../rating/RateRiderSheet';
 import { shouldOffer } from '../rating/rateLogic';
 import { AnswerMoreTime, StartCodeSheet, WaitTimer } from '../ride/RideExtras';
 import { needsStartCode } from '../ride/waitLogic';
+import { CaptainOffer } from '../offerFare/OfferFare';
 import { BusyAreas, SurgeChip, useDemand } from '../surge/Surge';
 import { heatForMap, surgeExtra } from '../surge/logic';
 import { useBackgroundLocation } from '../bgLocation/useBackgroundLocation';
@@ -329,6 +330,7 @@ function CaptainDashboard() {
             <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
             <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
             {r.surge && r.surge.multiplier > 1 ? <SurgeChip multiplier={r.surge.multiplier} extra={surgeExtra(r)} /> : null}
+            {r.offer ? <CaptainOffer r={r} /> : null}
             {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
             <Row style={{ gap: 10, marginTop: 10 }}>
               <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />

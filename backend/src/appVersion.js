@@ -1,12 +1,13 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v1.3.7 = Captain 1.1.7 only (stay online with the app closed; rider stays 2.3.6). v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v1.3.8 = Rider 2.3.7 + Captain 1.1.8 (Offer your fare, inDrive style). v1.3.7 = Captain 1.1.7 only (stay online with the app closed; rider stays 2.3.6). v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.3.6',
-  versionCode: 19,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.6/SkarduRide-v2.3.6.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.6',
+  latestVersion: '2.3.7',
+  versionCode: 21,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.8/SkarduRide-v2.3.7.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.8',
   notes: [
+    'New: Offer your fare. Name your own price for the trip, captains accept it or ask a little more, and you pick. Raise your offer any time if no one comes',
     'Card payments are now marked paid correctly; safer captain verification behind the scenes',
     'New: "How to use this app" guide with pictures, in English and Roman Urdu (Profile > Help & safety)',
     'Updates install inside the app: download with a progress bar, then tap Install (no browser needed)',
@@ -23,6 +24,7 @@ module.exports = {
     'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
+    'Naya: Apna kiraya batayein. Safar ke liye apni qeemat likhein, captain maan lenge ya thora zyada maangenge, aap chunein. Captain na aaye to offer barha dein',
     'Card payment ab sahi tarah "paid" hoti hai; captains ki verification aur mehfooz',
     'Naya: "App kaise istemal karein" guide tasveeron ke sath, English aur Roman Urdu mein (Profile > Madad aur hifazat)',
     'Updates ab app ke andar install: progress bar ke sath download, phir Install dabayein (browser ki zaroorat nahi)',
@@ -42,11 +44,12 @@ module.exports = {
   // SkarduRide Captain (driver app, package com.skarduride.captain) has its own release line.
   // Served by /api/app/version?app=captain. Bump with each Captain APK.
   captain: {
-    latestVersion: '1.1.7',
-    versionCode: 9,
-    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.7/SkarduRide-Captain-v1.1.7.apk',
-    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.7',
+    latestVersion: '1.1.8',
+    versionCode: 10,
+    apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.8/SkarduRide-Captain-v1.1.8.apk',
+    releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.8',
     notes: [
+      'New: Offer your fare. See the price each rider offers, accept it, or ask for a little more (counter). Fares only go up from the rider\'s offer, your commission stays the same',
       'New: stay online with the app closed: riders keep seeing you on the map and you keep getting ride requests while the app is in the background (allow location "All the time" once)',
       'New: CNIC auto-fill: add your CNIC photo and your name, CNIC number, expiry and birth date are filled in for you',
       'Safer verification: expired or already-used CNIC is stopped right away; your selfie is matched with your CNIC photo',
@@ -66,6 +69,7 @@ module.exports = {
       'Weekly challenge: 10 / 20 / 30 rides = Rs 200 / 300 / 500 bonus',
     ],
     notesUr: [
+      'Naya: Rider ka apna kiraya. Har rider ka offer dekhein, maan lein ya thora zyada maangein (counter). Kiraya rider ke offer se sirf upar ja sakta hai, commission wohi rehti hai',
       'Naya: app band ho tab bhi Online: riders aap ko map par dekhte rahenge aur ride requests milti rahengi jab app background mein ho (ek dafa location "All the time" allow karein)',
       'Naya: CNIC auto-fill: CNIC ki photo lagayein, naam, CNIC number, expiry aur tareekh-e-paidaish khud bhar jayengi',
       'Mehfooz verification: expire ya pehle se istemal shuda CNIC foran rukta hai; selfie CNIC ki tasveer se milayi jati hai',

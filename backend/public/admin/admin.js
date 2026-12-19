@@ -147,7 +147,7 @@
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.offer && r.offer.baseFare && r.offer.amount !== r.offer.baseFare ? `<br><small class="sg-tag ${r.offer.amount < r.offer.baseFare ? 'lo' : 'hi'}">💬 offered ${pkr(r.offer.amount)} (normal ${pkr(r.offer.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
       <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
@@ -593,6 +593,34 @@
     };
   }
 
+  // ---------- 20 Dec 2026: Offer your fare ----------
+  let ofEditing = false;
+  function renderOfferFare(c, live) {
+    const l = (live && live.last24h) || {};
+    const liveHtml = `<div class="fee-summary"><span>Rides booked with the feature 24h <b>${l.bookedWithFeature || 0}</b></span> · <span>Rider-chosen fares <b>${l.offers || 0}</b> (avg <b>${l.avgOfferPct != null ? l.avgOfferPct + '%' : '—'}</b> of normal; ${l.belowNormal || 0} lower, ${l.aboveNormal || 0} higher)</span> · <span>Counter-offers <b>${l.counters || 0}</b> on <b>${l.withCounters || 0}</b> rides</span> · <span>Raised <b>${l.raised || 0}</b></span></div>`;
+    if (ofEditing && $('ofForm')) { $('ofLive').innerHTML = liveHtml; return; }
+    $('ofConfig').innerHTML = `
+      <h3>Offer your fare <small class="muted">only for Rider 2.3.7+ / Captain 1.1.8+; older apps always use the normal fare. A captain earns the agreed fare minus the normal commission; counters and raises only ever increase the price.</small></h3>
+      <form id="ofForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 💬 Offer your fare on</label>
+          <label>Lowest offer (% of normal fare)<input name="minPct" type="number" min="50" max="100" value="${esc(c.minPct)}" /><span class="hint">80 = a rider can offer at most 20% less.</span></label>
+          <label>Highest offer / counter (% of normal fare)<input name="maxPct" type="number" min="100" max="300" value="${esc(c.maxPct)}" /><span class="hint">150 = up to 50% more.</span></label>
+          <label>Counter-offers per ride (max)<input name="maxCounters" type="number" min="1" max="30" value="${esc(c.maxCounters)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="ofMsg" class="error"></span><button class="btn" id="ofSave" type="button">Save offer your fare</button></div>
+      <h4>Last 24 hours</h4><div id="ofLive">${liveHtml}</div>`;
+    $('ofForm').addEventListener('input', () => { ofEditing = true; });
+    $('ofSave').onclick = async () => {
+      const f = $('ofForm'), msg = $('ofMsg');
+      const body = { enabled: f.enabled.checked, minPct: Number(f.minPct.value), maxPct: Number(f.maxPct.value), maxCounters: Number(f.maxCounters.value) };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/offer-fare', { method: 'PUT', body: JSON.stringify(body) }); ofEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -834,10 +862,11 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr, sg, sgl] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null)]);
+        const [rl, rr, sg, sgl, of, ofl] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
         if (sg && sg.settings) renderSurge(sg.settings, sgl);
+        if (of && of.settings) renderOfferFare(of.settings, ofl);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {

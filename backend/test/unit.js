@@ -782,6 +782,54 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(push.TEMPLATES.waitMoreAsk({ name: 'Sara', extra: 5, total: 10 }).en[0].includes('Sara'));
     });
   }
+  { // 20 Dec 2026 "Offer your fare" (src/offerFare.js): pure helpers
+    const OF = require('../src/offerFare');
+    t('offer fare: range is 80%..150% of the normal fare in Rs 10 steps', () => {
+      assert.deepStrictEqual(OF.bounds(250), { min: 200, max: 370 });
+      assert.deepStrictEqual(OF.bounds(1180), { min: 950, max: 1770 });
+      assert.deepStrictEqual(OF.bounds(100, { minPct: 50, maxPct: 100 }), { min: 50, max: 100 });
+    });
+    t('offer fare: a rider offer is rounded to Rs 10 and kept inside the range', () => {
+      assert.deepStrictEqual(OF.cleanOffer(214, 250), { amount: 210 });
+      assert.ok(OF.cleanOffer(150, 250).error && OF.cleanOffer(150, 250).min === 200);
+      assert.ok(OF.cleanOffer(900, 250).error && OF.cleanOffer(900, 250).max === 370);
+      for (const bad of ['', 'abc', 0, -5, null, NaN]) assert.ok(OF.cleanOffer(bad, 250).error, 'bad: ' + bad);
+    });
+    t('offer fare: a counter must beat the current offer and stay under the ceiling', () => {
+      assert.deepStrictEqual(OF.cleanCounter(300, 200, 250), { amount: 300 });
+      assert.ok(OF.cleanCounter(200, 200, 250).error);
+      assert.ok(OF.cleanCounter(190, 200, 250).error);
+      assert.ok(OF.cleanCounter(400, 200, 250).error);
+    });
+    t('offer fare: raise must be higher than now and inside the range', () => {
+      assert.deepStrictEqual(OF.cleanRaise(230, 210, 250), { amount: 230 });
+      assert.ok(OF.cleanRaise(210, 210, 250).error);
+      assert.ok(OF.cleanRaise(999, 210, 250).error);
+    });
+    t('offer fare: accepted counter never goes below the rider\'s later raise (captain never earns less)', () => {
+      assert.strictEqual(OF.agreedFare(300, 280), 300);
+      assert.strictEqual(OF.agreedFare(300, 330), 330);
+    });
+    t('offer fare: percent, quick picks inside the range, take-home', () => {
+      assert.strictEqual(OF.pctOf(225, 250), 90); assert.strictEqual(OF.pctOf(250, 0), 100);
+      const p = OF.suggestions(250), b = OF.bounds(250);
+      assert.ok(p.length >= 3 && p.every(x => x >= b.min && x <= b.max && x % 10 === 0) && p.includes(250));
+      assert.strictEqual(OF.takeHome(300, 10), 270);
+    });
+    t('offer fare: admin validation (50-100% floor, 100-300% ceiling, 1-30 counters)', () => {
+      assert.throws(() => OF.validate({ minPct: 20 }), /50%/);
+      assert.throws(() => OF.validate({ maxPct: 400 }), /300%/);
+      assert.throws(() => OF.validate({ maxCounters: 0 }), /Counter/);
+      assert.throws(() => OF.validate({ minPct: 'x' }));
+      assert.deepStrictEqual(OF.validate({ enabled: false, minPct: 70 }), { enabled: false, minPct: 70, maxPct: 150, maxCounters: 8 });
+    });
+    t('offer fare: X-SR-Features offerfare detection', () => {
+      assert.ok(OF.wants({ headers: { 'x-sr-features': 'chat,surge,offerfare' } }));
+      assert.ok(!OF.wants({ headers: { 'x-sr-features': 'chat,surge' } }));
+      assert.ok(!OF.wants({ headers: { 'x-sr-features': 'offerfarex' } }));
+      assert.ok(!OF.wants({ headers: {} }));
+    });
+  }
   { // 18 Dec 2026 demand pricing (src/surge.js): pure math
     const SG = require('../src/surge');
     const cfg = SG.normalize({});

@@ -87,6 +87,6 @@ test('strings: every sg.* key in English and Roman Urdu with the same placeholde
 test('apps announce the feature (X-SR-Features surge) and send the multiplier they showed', () => {
   const client = readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8');
   assert.match(client, /'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge(,[a-z]+)*'/);
-  assert.match(client, /surgeAccepted \}/);
+  assert.match(client, /surgeAccepted(,| \})/);
   assert.match(client, /\/captain\/demand/);
 });
