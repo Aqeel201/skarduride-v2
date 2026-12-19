@@ -24,8 +24,8 @@ import { RideCommsButtons } from '../chat/RideComms';
 import { CommissionBanner, OverdueBanner, useCommission } from '../components/Commission';
 import { methodName } from '../components/RidePayment';
 import type { StringKey } from '../i18n/strings';
-import { BonusList, Celebration, ChallengeCard, useRewards, type CelebrationInfo } from '../rewards/Rewards';
-import { captainMoney } from '../rewards/logic';
+import { BonusList, Celebration, ChallengeCard, OffersList, useRewards, type CelebrationInfo } from '../rewards/Rewards';
+import { bonusCelebration, captainMoney } from '../rewards/logic';
 import { SlideSheet } from '../components/SlideSheet';
 import { autoOpenOnRequests } from '../components/sheetLogic';
 import { afterDialogs, showAlert } from '../dialog/Dialog';
@@ -50,7 +50,7 @@ function CaptainDashboard() {
   const styles = useStyles();
   const { user, setUser, refresh } = useAuth();
   const insets = useSafeAreaInsets();
-  const { t } = useT();
+  const { t, lang } = useT();
   const { location, locate } = useMyLocation();
   const [online, setOnline] = useState(!!user?.online);
   const [requests, setRequests] = useState<RideRequest[]>([]);
@@ -222,10 +222,8 @@ function CaptainDashboard() {
         setCurrent(null);
         liveBus.invalidate('earnings', 'commission', 'history', 'rewards');
         const b = celebrate?.bonuses?.length ? celebrate.bonuses[celebrate.bonuses.length - 1] : null;
-        if (b) {
-          const total = celebrate!.bonuses.reduce((x, y) => x + y.amount, 0);
-          setCelebration({ emoji: '🏆', title: t('rw.cel.bonusTitle'), amount: pkr(total), sub: t('rw.cel.bonusSub', { n: b.tier }) });
-        }
+        const cel = b ? bonusCelebration(celebrate!.bonuses, lang) : null; // one ride can unlock several offers at once
+        if (cel) setCelebration({ emoji: '🏆', title: t('rw.cel.bonusTitle'), amount: pkr(cel.total), sub: t(cel.key, cel.params) });
         const money = captainMoney(ride);
         const pay = ride.payment;
         const online = pay && pay.method !== 'cash';
@@ -437,7 +435,9 @@ function CaptainDashboard() {
           {hasRequests ? requestsBlock : null}
           <OverdueBanner data={commissionInfo} onPaid={setCommission} />
           {overdue?.blocked || overdue?.warn ? null : <CommissionBanner data={commissionInfo} />}
-          {challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
+          {/* 19 Dec 2026: several bonus offers at once; servers before that send only the single weekly challenge */}
+          {rewards?.captain?.offers ? <OffersList offers={rewards.captain.offers} minKm={rewards.captain.minKm} maxPerRider={rewards.captain.maxPerRider} style={{ marginBottom: 14 }} />
+            : challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
           {online && bg.supported && (bg.status === 'no-permission' || bg.status === 'error') ? (
             <Card style={{ marginBottom: 14, borderColor: colors.warningBorder, borderWidth: 1 }}>
               <Text style={styles.section}>⚠️ {t('bg.warnTitle')}</Text>

@@ -900,8 +900,8 @@ app.post('/api/captain/rides/:id/status', requireUser, requireCaptain, wrap(asyn
     if (ride.discount > 0 && ride.reward && ride.reward.kind === 'welcome') {
       await push.notify(ride.passenger, 'customer', 'rewardUsed', { fare: rewards.riderPays(ride), saved: ride.discount, n: ride.reward.n, of: ride.reward.of }, { ...data, reward: 'welcome' });
     } else await push.notify(ride.passenger, 'customer', 'rideCompleted', { fare: rewards.riderPays(ride) }, data);
-    for (const b of newBonuses) await push.notify(req.user._id, 'captain', 'bonusEarned', { amount: b.amount, rides: b.tier, period: b.period }, { bonusId: String(b._id) });
-    if (newBonuses.length) celebrate = { bonuses: newBonuses.map(b => ({ amount: b.amount, tier: b.tier, period: b.period })) };
+    for (const b of newBonuses) await push.notify(req.user._id, 'captain', 'bonusEarned', { amount: b.amount, rides: b.tier, period: b.period, name: b.offerName, nameUr: b.offerNameUr }, { bonusId: String(b._id), offer: b.offer || '' });
+    if (newBonuses.length) celebrate = { bonuses: newBonuses.map(b => ({ amount: b.amount, tier: b.tier, period: b.period, offer: b.offer, offerName: b.offerName, offerNameUr: b.offerNameUr })) };
     await push.safe(async () => overdueNudge(req.user, await overdueOf(req.user)));
   }
   res.json({ ride: await rideView(ride), celebrate });

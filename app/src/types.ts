@@ -160,7 +160,14 @@ export type CaptainChallenge = {
   endsAt?: string; startsAt?: string; daysLeft?: number; cycle?: number; cycleDays?: number; perCaptain?: boolean;
 };
 export type RewardsDue = { discountDue: number; bonusDue: number; due: number; discountRides: number; discountsCovered: number; bonusesTotal: number; bonusesCount: number };
-export type BonusItem = { id: string; amount: number; tier: number; period: string; periodKey: string; at: string; paid: boolean };
-export type Rewards = { rider: WelcomeStatus; captain?: { challenge: CaptainChallenge; due: RewardsDue; history: BonusItem[] } };
-export type Celebrate = { bonuses: { amount: number; tier: number; period: string }[] };
+export type BonusItem = { id: string; amount: number; tier: number; period: string; periodKey: string; at: string; paid: boolean; offer?: string; offerName?: string; offerNameUr?: string };
+// 19 Dec 2026: several captain offers at once (Daily quest, Weekly challenge, New captain welcome, admin-made)
+export type CaptainOffer = {
+  id: string; name: string; nameUr?: string; kind: 'quest' | 'welcome'; oneTime: boolean; days: number; hours: { from: number; to: number } | null;
+  period: string; key: string; round: number; from: string; to: string; startsAt: string; endsAt: string; nextStartsAt: string | null; daysLeft: number; msLeft: number;
+  completed: number; count: number; tiers: ChallengeTier[]; next: { rides: number; bonus: number; left: number } | null; progress: number; earned: number; max: number; done: boolean;
+  paidTiers: number[]; credited: number;
+};
+export type Rewards = { rider: WelcomeStatus; captain?: { challenge: CaptainChallenge; offers?: CaptainOffer[]; offersEnabled?: boolean; minKm?: number; maxPerRider?: number; due: RewardsDue; history: BonusItem[] } };
+export type Celebrate = { bonuses: { amount: number; tier: number; period: string; offer?: string; offerName?: string; offerNameUr?: string }[] };
 export type Earnings = { today: EarningsBlock; week: EarningsBlock; all: EarningsBlock; commissionRate: number; rating: number };

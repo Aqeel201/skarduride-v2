@@ -1,5 +1,9 @@
 # Captain challenge window (fix, 19 Dec 2026)
 
+> **19 Dec 2026 (later):** the single challenge is now the **Weekly challenge** offer, one of several offers that run at the
+> same time (Daily quest, New captain welcome, admin-made). See `docs/CAPTAIN_OFFERS.md`. Everything below still holds
+> for the weekly offer (same keys).
+
 **Problem:** the challenge (10 rides → Rs 200, 20 → +300, 30 → +500) used the calendar week (Mon–Sun PKT) for
 everyone, so a captain approved on Saturday saw "2 days left".
 

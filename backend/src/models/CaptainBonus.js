@@ -5,8 +5,11 @@ const { Schema, model, models } = require('mongoose');
 const CaptainBonusSchema = new Schema({
   captain: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   period: { type: String, default: 'week' },       // 'day' | 'week' | 'month'
-  periodKey: { type: String, required: true },     // 'cap:week:2026-12-17' = this captain's own cycle starting that day PKT
+  periodKey: { type: String, required: true },     // 'cap:week:2026-12-17' = weekly offer round starting that day PKT; other offers 'off:<id>:<days>d:<day>'
                                                    // (before 19 Dec 2026: calendar keys like 'week:2026-12-14')
+  offer: { type: String, default: 'weekly' },       // 19 Dec 2026 multi offers: 'daily' | 'weekly' | 'welcome' | custom id
+  offerName: { type: String },                     // name shown to the captain when it was earned
+  offerNameUr: { type: String },
   tier: { type: Number, required: true },          // rides needed (10, 20, 30)
   amount: { type: Number, required: true },        // PKR
   rides: { type: Number, default: 0 },             // qualifying rides counted when it was earned

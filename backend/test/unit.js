@@ -585,6 +585,66 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.strictEqual(R.captainStart(null, now).getTime(), now); // unknown -> starts now (never in the future)
       assert.ok(R.isCycleKey('cap:week:2026-12-14') && !R.isCycleKey('week:2026-12-14'));
     });
+    t('rewards: multi offers: defaults (daily + weekly from old settings + one-time welcome), old settings migrate', () => {
+      const c = R.normalize({});
+      assert.deepStrictEqual(c.captainOffers.map(o => [o.id, o.days, o.oneTime, o.enabled]), [['daily', 1, false, true], ['weekly', 7, false, true], ['welcome', 7, true, true]]);
+      assert.deepStrictEqual(c.captainOffers[1].tiers, [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }]);
+      // an admin who had set "monthly" + own tiers keeps them in the weekly offer (nothing lost)
+      const old = R.normalize({ captainPeriod: 'month', captainTiers: [{ rides: 15, bonus: 400 }], captainEnabled: false });
+      const w = old.captainOffers.find(o => o.id === 'weekly');
+      assert.strictEqual(w.days, 30); assert.deepStrictEqual(w.tiers, [{ rides: 15, bonus: 400 }]); assert.strictEqual(old.captainEnabled, false);
+      // old admin page edits (captainTiers / captainPeriod) land on the weekly offer; other offers untouched
+      const n = R.validate({ captainTiers: [{ rides: 8, bonus: 150 }], captainPeriod: 'day' }, c);
+      assert.deepStrictEqual(n.captainOffers.find(o => o.id === 'weekly').tiers, [{ rides: 8, bonus: 150 }]); assert.strictEqual(n.captainOffers.find(o => o.id === 'weekly').days, 1);
+      assert.strictEqual(n.captainPeriod, 'day'); assert.deepStrictEqual(n.captainTiers, [{ rides: 8, bonus: 150 }]);
+      assert.deepStrictEqual(n.captainOffers.find(o => o.id === 'daily').tiers, c.captainOffers[0].tiers);
+    });
+    t('rewards: multi offers: admin validation (names, length 1-90 days, peak hours, ids, max 8, reset)', () => {
+      const c = R.normalize({});
+      const v = R.validate({ captainOffers: [...c.captainOffers, { name: 'Evening rush', nameUr: 'Shaam ka rush', days: 3, tiers: [{ rides: 5, bonus: 80 }], hours: { from: 17, to: 21 } }] }, c);
+      const ev = v.captainOffers[3];
+      assert.ok(/^o[a-z0-9]+$/.test(ev.id) && ev.days === 3 && ev.hours.from === 17 && ev.enabled && !ev.oneTime);
+      assert.throws(() => R.validate({ captainOffers: [{ name: '', days: 1, tiers: [{ rides: 1, bonus: 1 }] }] }, c), /needs a name/);
+      assert.throws(() => R.validate({ captainOffers: [{ name: 'X', days: 0, tiers: [{ rides: 1, bonus: 1 }] }] }, c), /1 to 90/);
+      assert.throws(() => R.validate({ captainOffers: [{ name: 'X', days: 2, tiers: [] }] }, c), /1 to 5/);
+      assert.throws(() => R.validate({ captainOffers: [{ name: 'X', days: 2, tiers: [{ rides: 1, bonus: 1 }], hours: { from: 5, to: 5 } }] }, c), /peak hours/);
+      assert.throws(() => R.validate({ captainOffers: [{ id: 'a', name: 'X', days: 2, tiers: [{ rides: 1, bonus: 1 }] }, { id: 'a', name: 'Y', days: 2, tiers: [{ rides: 1, bonus: 1 }] }] }, c), /same id/);
+      assert.throws(() => R.validate({ captainOffers: Array.from({ length: 9 }, (_, i) => ({ name: 'X' + i, days: 1, tiers: [{ rides: 1, bonus: 1 }] })) }, c), /up to 8/);
+      assert.strictEqual(R.validate({ captainOffers: [] }, c).captainOffers.length, 0);
+      assert.deepStrictEqual(R.validate({ captainOffers: 'default' }, R.validate({ captainOffers: [] }, c)).captainOffers.map(o => o.id), ['daily', 'weekly', 'welcome']);
+    });
+    t('rewards: multi offers: parallel rounds, rollover, one-time welcome, keys (weekly keeps old keys = no double pay)', () => {
+      const D = 864e5, now = Date.parse('2026-12-19T09:47:00Z'); // Sat 19 Dec 14:47 PKT
+      const [daily, weekly, welcome] = R.normalize({}).captainOffers;
+      const since = new Date(now - 5 * D); // captain since Mon 14 Dec
+      const d = R.offerWindow(daily, since, now), w = R.offerWindow(weekly, since, now), we = R.offerWindow(welcome, since, now);
+      assert.strictEqual(d.key, 'off:daily:1d:2026-12-19'); assert.strictEqual(d.from.toISOString(), '2026-12-18T19:00:00.000Z'); assert.strictEqual(d.round, 6);
+      assert.strictEqual(w.key, 'cap:week:2026-12-14'); assert.strictEqual(w.daysLeft, 2); // same key as before this change
+      assert.strictEqual(we.key, 'off:welcome:7d:2026-12-14'); assert.strictEqual(we.nextStartsAt, null);
+      assert.strictEqual(d.nextStartsAt.getTime(), d.to.getTime()); // next round starts the moment this one ends
+      // rollover: 2 days later the weekly offer is in round 2 at once, the welcome offer is gone
+      const later = now + 2 * D;
+      const w2 = R.offerWindow(weekly, since, later);
+      assert.strictEqual(w2.round, 2); assert.strictEqual(w2.key, 'cap:week:2026-12-21'); assert.strictEqual(w2.daysLeft, 7);
+      assert.strictEqual(R.offerWindow(welcome, since, later), null);
+      assert.strictEqual(R.offerKey({ id: 'weekly', days: 30 }, w.from), 'cap:month:2026-12-14');
+      assert.strictEqual(R.offerKey({ id: 'weekly', days: 3 }, w.from), 'off:weekly:3d:2026-12-14');
+      // a 3-day custom offer: rounds of 3 days from the captain's start
+      const t3 = R.offerWindow({ id: 'x', days: 3 }, since, now);
+      assert.strictEqual(t3.round, 2); assert.strictEqual(t3.to.getTime() - t3.from.getTime(), 3 * D);
+    });
+    t('rewards: multi offers: peak hours in PKT (also across midnight) + legacy challenge = weekly offer', () => {
+      const at = h => Date.parse('2026-12-19T00:00:00Z') - 5 * 3600e3 + h * 3600e3; // h o'clock PKT on 19 Dec
+      const rush = { hours: { from: 17, to: 21 } }, night = { hours: { from: 22, to: 2 } };
+      assert.ok(R.inHours(rush, at(17)) && R.inHours(rush, at(20.9)) && !R.inHours(rush, at(21)) && !R.inHours(rush, at(9)));
+      assert.ok(R.inHours(night, at(23)) && R.inHours(night, at(1)) && !R.inHours(night, at(3)));
+      assert.ok(R.inHours({ hours: null }, at(5)));
+      const cfg = R.normalize({});
+      const mk = (id, oneTime, days) => ({ id, oneTime, days, round: 1, from: 'f', to: 't', key: 'k' + id, daysLeft: 3, completed: 0, count: 0, tiers: [], next: null, progress: 0, earned: 0, max: 0, done: false, paidTiers: [], credited: 0 });
+      assert.strictEqual(R.legacyChallenge([mk('daily', false, 1), mk('weekly', false, 7)], cfg).key, 'kweekly');
+      assert.strictEqual(R.legacyChallenge([mk('welcome', true, 7), mk('daily', false, 1)], cfg).period, 'day');
+      assert.strictEqual(R.legacyChallenge([], cfg).enabled, false);
+    });
     t('rewards: admin config validation (ranges, tiers sorted, duplicates refused, partial edits keep the rest)', () => {
       const n = R.validate({ riderAmount: '200', captainTiers: [{ rides: 20, bonus: 400 }, { rides: 5, bonus: 100 }] }, cfg);
       assert.strictEqual(n.riderAmount, 200); assert.strictEqual(n.riderRides, 3); assert.deepStrictEqual(n.captainTiers.map(x => x.rides), [5, 20]);
@@ -602,6 +662,7 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'rewardUsed', { fare: 350, saved: 150, n: 1, of: 3 })[0];
       assert.ok(m.title.includes('Rs 150') && m.body.includes('1/3') && m.body.includes('Rs 350'));
       const b = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'bonusEarned', { amount: 200, rides: 10, period: 'week' })[0];
+      const bn = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'bonusEarned', { amount: 50, rides: 6, name: 'Daily quest', nameUr: 'Aaj ka quest' })[0]; assert.ok(/Daily quest/.test(bn.body) && /6 rides/.test(bn.body), 'push names the offer');
       assert.ok(b.title.includes('Rs 200') && b.body.includes('7 din ke challenge') && b.channelId === 'payments');
     });
   }

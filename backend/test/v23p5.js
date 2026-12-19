@@ -26,7 +26,9 @@ module.exports = async function v23p5({ ok, BASE, P, C, pickup, drop }) {
   const mock = port ? await startExpoMock(port) : null;
   const mark = () => (mock ? mock.seen.length : 0);
   const pushes = (i, to, kind) => (mock ? mock.seen.slice(i).filter(m => m.to === to && (!kind || (m.data && m.data.kind === kind))) : []);
-  const DEF = { riderEnabled: true, riderAmount: 150, riderRides: 3, minRiderPays: 50, captainEnabled: true, captainPeriod: 'week', captainTiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }], captainMinKm: 1, captainMaxPerRider: 3 };
+  const DEF = { riderEnabled: true, riderAmount: 150, riderRides: 3, minRiderPays: 50, captainEnabled: true, captainPeriod: 'week', captainTiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }], captainMinKm: 1, captainMaxPerRider: 3,
+    // 19 Dec 2026 multi offers: these tests check the single weekly challenge, so only that offer runs here (test/offers.js covers the rest)
+    captainOffers: [{ id: 'weekly', name: 'Weekly challenge', nameUr: 'Hafta-war challenge', days: 7, tiers: [{ rides: 10, bonus: 200 }, { rides: 20, bonus: 300 }, { rides: 30, bonus: 500 }] }] };
 
   // ---- admin config ----
   let r = await call('GET', '/admin/rewards/settings');
