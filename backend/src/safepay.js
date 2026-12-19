@@ -48,7 +48,7 @@ async function createCheckout({ amountPkr, orderId, redirectUrl, cancelUrl }) {
 // { paid, state, amountPkr } from GET /reporter/api/v1/payments/{tracker}
 async function fetchPayment(tracker) {
   const d = await call('GET', '/reporter/api/v1/payments/' + encodeURIComponent(tracker));
-  const t = (d && d.tracker) || {};
+  const t = (d && d.tracker) || d || {}; // reporter v1 returns the tracker fields directly under data
   const amt = t.purchase_totals && t.purchase_totals.quote_amount && t.purchase_totals.quote_amount.amount;
   return { paid: t.state === 'TRACKER_ENDED', state: t.state || 'UNKNOWN', amountPkr: typeof amt === 'number' ? amt / 100 : null };
 }

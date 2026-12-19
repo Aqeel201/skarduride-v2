@@ -204,6 +204,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./waitotp')({ ok, BASE, P, C, pickup, drop });
   // 18 Dec 2026: demand pricing (surge) + quiet-time discount + old-app compatibility (test/surge.js)
   if (process.env.ADMIN_PASSWORD) await require('./surge')({ ok, BASE, P, C, pickup, drop });
+  // 19 Dec 2026: CNIC half-auto verification (OCR auto-fill, expired / duplicate / under-18, face match, admin guard) (test/cnic.js)
+  if (process.env.ADMIN_PASSWORD) await require('./cnic')({ ok, BASE });
   // Google sign-in: a fake token must be rejected
   const gBad = await call('POST', '/auth/google', { idToken: 'not-a-real-token' });
   ok(gBad.status === 401, 'invalid Google ID token rejected');

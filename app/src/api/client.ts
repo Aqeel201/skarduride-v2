@@ -21,7 +21,7 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method), waitotp = waiting charge
       // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them),
       // surge = demand pricing + quiet-time discount (18 Dec 2026, Rider 2.3.3 / Captain 1.1.3; older apps: normal fares).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -95,8 +95,11 @@ export const api = {
   kyc: () => request<{ kyc: KycInfo }>('GET', '/kyc'),
   uploadKycImage: (kind: KycKind, base64: string) =>
     request<{ ok: boolean; kind: KycKind; size: number }>('POST', '/kyc/image', { kind, data: base64 }, 90000),
-  submitKyc: (data: { fullName: string; cnic: string; vehicle: Vehicle }) =>
-    request<{ user: User; kyc: KycInfo }>('POST', '/kyc/submit', data),
+  // 19 Dec 2026: reads an uploaded CNIC side on the server (OCR) to auto-fill the form
+  scanKyc: (kind: 'cnicFront' | 'cnicBack') =>
+    request<{ ok: boolean; kind: string; fields?: { cnic: string; name: string; fatherName: string; dob: string; issue: string; expiry: string; lifetime: boolean }; expired?: boolean; confidence?: number }>('POST', '/kyc/scan', { kind }, 60000),
+  submitKyc: (data: { fullName: string; cnic: string; vehicle: Vehicle; expiry?: string; dob?: string; lifetime?: boolean }) =>
+    request<{ user: User; kyc: KycInfo }>('POST', '/kyc/submit', data, 60000),
 
   estimate: (pickup: Place, drop: Place) => request<Estimate>('POST', '/fare/estimate', { pickup, drop }),
   /** surgeAccepted = the demand multiplier the rider saw (18 Dec 2026); the server answers 409 surgeChanged if it rose. */

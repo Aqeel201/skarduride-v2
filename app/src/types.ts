@@ -48,6 +48,7 @@ export type KycKind = 'cnicFront' | 'cnicBack' | 'selfie' | 'license' | 'vehicle
 export type KycInfo = {
   status: KycStatus; reason?: string; fullName: string; cnic: string;
   submittedAt?: string; reviewedAt?: string; vehicle?: Vehicle; images: Record<KycKind, boolean>;
+  expiry?: string; lifetime?: boolean; dob?: string; // 19 Dec 2026 ('YYYY-MM-DD')
 };
 export type AppVersion = {
   latestVersion: string; versionCode: number; apkUrl: string; releaseUrl?: string;

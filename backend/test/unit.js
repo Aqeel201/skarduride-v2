@@ -693,6 +693,135 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(!SG.wants({ headers: { 'x-sr-features': 'nosurge' } }));
     });
   }
+  // ---- 19 Dec 2026: Safepay reporter v1 returns the tracker fields directly under data (bug fix) ----
+  {
+    const SP = require('../src/safepay');
+    const mock = data => { global.fetch = async () => ({ ok: true, json: async () => ({ data }) }); };
+    await at('safepay: fetchPayment reads state directly under data (reporter v1 shape) -> paid', async () => {
+      mock({ token: 'track_1', state: 'TRACKER_ENDED', purchase_totals: { quote_amount: { amount: 45000, currency: 'PKR' } } });
+      const r = await SP.fetchPayment('track_1');
+      assert.deepStrictEqual(r, { paid: true, state: 'TRACKER_ENDED', amountPkr: 450 });
+    });
+    await at('safepay: fetchPayment still reads the older data.tracker shape', async () => {
+      mock({ tracker: { state: 'TRACKER_ENDED', purchase_totals: { quote_amount: { amount: 12300 } } } });
+      assert.deepStrictEqual(await SP.fetchPayment('t'), { paid: true, state: 'TRACKER_ENDED', amountPkr: 123 });
+    });
+    await at('safepay: unpaid / unknown states are not paid', async () => {
+      mock({ state: 'TRACKER_STARTED' });
+      assert.deepStrictEqual(await SP.fetchPayment('t'), { paid: false, state: 'TRACKER_STARTED', amountPkr: null });
+      mock({});
+      assert.deepStrictEqual(await SP.fetchPayment('t'), { paid: false, state: 'UNKNOWN', amountPkr: null });
+    });
+  }
+  // ---- 19 Dec 2026: CNIC half-auto verification (src/cnicVerify.js) ----
+  {
+    const CV = require('../src/cnicVerify');
+    const NOW = Date.parse('2026-12-19T04:00:00Z'); // 09:00 PKT
+    t('cnic: dates DD.MM.YYYY -> ISO, impossible dates refused', () => {
+      assert.strictEqual(CV.normDate('15.06.2030'), '2030-06-15');
+      assert.strictEqual(CV.normDate('5-6-2030'), '2030-06-05');
+      assert.strictEqual(CV.normDate('31.02.2030'), '');
+      assert.strictEqual(CV.normDate('2030-06-15'), '');
+      assert.strictEqual(CV.showDate('2030-06-15'), '15.06.2030');
+    });
+    t('cnic: expired from the day after expiry (Pakistan time), age in full years', () => {
+      assert.ok(!CV.isExpired('2026-12-19', NOW), 'valid on its expiry day');
+      assert.ok(CV.isExpired('2026-12-18', NOW));
+      assert.ok(CV.isExpired('2026-12-18', Date.parse('2026-12-18T19:30:00Z')), '00:30 PKT 19 Dec = next day already');
+      assert.strictEqual(CV.ageYears('2008-12-20', NOW), 17);
+      assert.strictEqual(CV.ageYears('2008-12-19', NOW), 18);
+    });
+    t('cnic: number found in OCR text (dashes, spaces, letter/digit mix-ups)', () => {
+      assert.strictEqual(CV.findCnic('Identity Number\n71501-2345678-1 <'), '7150123456781');
+      assert.strictEqual(CV.findCnic('No 71501 - 2345678 - 1'), '7150123456781');
+      assert.strictEqual(CV.findCnic('7I5O1-2345G78-1'), '7150123456781');
+      assert.strictEqual(CV.findCnic('7150123456781'), '7150123456781');
+      assert.strictEqual(CV.findCnic('no number here 12-34'), '');
+      assert.ok(CV.cnicLooksValid('7150123456781') && !CV.cnicLooksValid('9150123456781'));
+    });
+    t('cnic: parse front text (labels on their own lines)', () => {
+      const r = CV.parseCnicText('PAKISTAN National Identity Card\nName\nKarim Baig\nFather Name\nMuhammad Ali =\nGender M Country of Stay Pakistan\nIdentity Number\n71501-2345678-1\nDate of Birth\n12.03.1999\nDate of Issue\n15.06.2020\nDate of Expiry\n15.06.2030');
+      assert.deepStrictEqual(r, { cnic: '7150123456781', name: 'Karim Baig', fatherName: 'Muhammad Ali', dob: '1999-03-12', issue: '2020-06-15', expiry: '2030-06-15', lifetime: false });
+    });
+    t('cnic: parse without labels uses date order; lifetime cards', () => {
+      const r = CV.parseCnicText('35202-1234567-1\n01.01.1990  02.02.2015  02.02.2025');
+      assert.strictEqual(r.dob, '1990-01-01'); assert.strictEqual(r.issue, '2015-02-02'); assert.strictEqual(r.expiry, '2025-02-02');
+      const l = CV.parseCnicText('Name\nGhulam Hussain\nDate of Birth 01.01.1950\nDate of Expiry\nLifetime');
+      assert.ok(l.lifetime); assert.strictEqual(l.expiry, ''); assert.strictEqual(l.name, 'Ghulam Hussain');
+    });
+    t('cnic: name similarity ignores order / case / Muhammad spelling, tolerates OCR typos', () => {
+      assert.ok(CV.nameSimilarity('Karim Baig', 'KARIM  BAIG') === 1);
+      assert.ok(CV.nameSimilarity('Karim Baig', 'Karlm Baig') >= 0.8);
+      assert.ok(CV.nameSimilarity('Muhammad Ali', 'Mohammad Ali') === 1);
+      assert.ok(CV.nameSimilarity('Baig Karim', 'Karim Baig') === 1);
+      assert.ok(CV.nameSimilarity('Karim Baig', 'Sajid Hussain') < 0.6);
+    });
+    t('cnic: face distance -> % and verdict', () => {
+      assert.strictEqual(CV.facePct(0.3), 100); assert.strictEqual(CV.facePct(0.8), 0);
+      assert.strictEqual(CV.faceVerdict(CV.facePct(0.39)), 'match');
+      assert.strictEqual(CV.faceVerdict(CV.facePct(0.58)), 'unsure');
+      assert.strictEqual(CV.faceVerdict(CV.facePct(0.7)), 'no_match');
+      assert.strictEqual(CV.faceVerdict(null), 'unknown');
+    });
+    t('cnic: checks all pass -> looks_good 100', () => {
+      const ocr = { cnic: '7150123456781', name: 'Karlm Baig', dob: '1999-03-12', expiry: '2030-06-15' };
+      const r = CV.buildChecks({ entered: { fullName: 'Karim Baig', cnic: '7150123456781', expiry: '2030-06-15' }, ocr, face: { pct: 83 }, now: NOW });
+      assert.strictEqual(r.verdict, 'looks_good'); assert.strictEqual(r.score, 100);
+      assert.ok(r.checks.find(c => c.key === 'age').label === 'Age 27');
+    });
+    t('cnic: expired / duplicate / wrong number / other face -> problem', () => {
+      const ocr = { cnic: '7150123456789', name: 'Sajid Hussain', expiry: '2025-06-15' };
+      const r = CV.buildChecks({ entered: { fullName: 'Karim Baig', cnic: '7150123456781' }, ocr, face: { pct: 0 }, duplicateOf: 'X · 0300', ocrDuplicateOf: 'Y · 0301', now: NOW });
+      const st = Object.fromEntries(r.checks.map(c => [c.key, c.status]));
+      assert.strictEqual(r.verdict, 'problem');
+      assert.deepStrictEqual([st.expiry, st.duplicate, st.ocrDuplicate, st.cnicMatch, st.nameMatch, st.face], ['fail', 'fail', 'fail', 'warn', 'fail', 'fail']);
+      assert.ok(r.score < 30);
+    });
+    t('cnic: nothing readable -> check (warnings), never a failure', () => {
+      const r = CV.buildChecks({ entered: { fullName: 'Test Captain', cnic: '3520212345671' }, ocr: null, face: { error: 'photo is not a JPEG' }, now: NOW });
+      assert.strictEqual(r.verdict, 'check');
+      assert.ok(r.checks.every(c => c.status !== 'fail'));
+    });
+    t('cnic: hard blocks = confirmed expired date or under 18 (lifetime never expires)', () => {
+      assert.match(CV.blockReason({ expiry: '2025-06-15' }, NOW), /expired on 15\.06\.2025/);
+      assert.strictEqual(CV.blockReason({ expiry: '2025-06-15', lifetime: true }, NOW), '');
+      assert.match(CV.blockReason({ dob: '2010-01-01' }, NOW), /18/);
+      assert.strictEqual(CV.blockReason({ expiry: '2030-06-15', dob: '1999-03-12' }, NOW), '');
+      assert.match(CV.blockReason({ expiry: '2025-06-15' }, NOW, true), /Ask the driver/);
+    });
+    // Real engine on synthetic fixtures (bundled OCR model + face models, no network).
+    const fx = f => require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'cnic', f));
+    await at('cnic engine: OCR reads number, name, dates from a CNIC photo', async () => {
+      const r = await CV.ocrCnic(fx('cnic-front.jpg'));
+      assert.strictEqual(r.cnic, '7150123456781'); assert.strictEqual(r.expiry, '2030-06-15'); assert.strictEqual(r.dob, '1999-03-12');
+      assert.ok(CV.nameSimilarity(r.name, 'Karim Baig') >= 0.8, r.name);
+    });
+    await at('cnic engine: OCR spots an expired card', async () => {
+      const r = await CV.ocrCnic(fx('cnic-front-expired.jpg'));
+      assert.strictEqual(r.expiry, '2025-06-15'); assert.ok(CV.isExpired(r.expiry, NOW));
+    });
+    await at('cnic engine: unreadable photo is refused, not crashed', async () => {
+      await assert.rejects(CV.ocrCnic(Buffer.alloc(100)), /not a readable photo/);
+      const fakeJ = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(150 * 1024, 7), Buffer.from([0xff, 0xd9])]);
+      await assert.rejects(CV.ocrCnic(fakeJ), /not a readable photo/);
+    });
+    await at('cnic engine: a broken PNG crashes the OCR engine inside, the server survives and OCR works again', async () => {
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5000, 3)]);
+      await assert.rejects(CV.ocrCnic(png), /OCR failed/);
+      const r = await CV.ocrCnic(fx('cnic-front.jpg'));
+      assert.strictEqual(r.cnic, '7150123456781');
+    });
+    await at('cnic engine: selfie of the same person matches the CNIC photo, another person does not', async () => {
+      const same = await CV.compareFaces(fx('selfie-same.jpg'), fx('cnic-front.jpg'));
+      const other = await CV.compareFaces(fx('selfie-other.jpg'), fx('cnic-front.jpg'));
+      assert.strictEqual(same.verdict, 'match', JSON.stringify(same));
+      assert.strictEqual(other.verdict, 'no_match', JSON.stringify(other));
+    });
+    await at('cnic engine: broken photo gives an error result, never throws', async () => {
+      const r = await CV.compareFaces(Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]), fx('cnic-front.jpg'));
+      assert.ok(r.error && r.pct === undefined);
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

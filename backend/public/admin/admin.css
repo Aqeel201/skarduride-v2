@@ -215,3 +215,24 @@ tr.ride-row.flagged td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
 .sg-tag.hi{background:rgba(245,165,36,.18);color:#b46a00}
 .sg-tag.lo{background:rgba(43,181,148,.18);color:#127a5f}
 #sgConfig h4{margin:16px 0 8px}
+
+/* 19 Dec 2026: CNIC auto-check card in Driver KYC */
+.auto { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 12px 14px; margin: 14px 0; }
+.auto-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auto-h .mini { margin-left: auto; }
+.auto .face { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
+.auto .bar { width: 120px; height: 8px; border-radius: 6px; background: rgba(127,127,127,.2); overflow: hidden; flex: none; }
+.auto .bar i { display: block; height: 100%; background: var(--danger); }
+.auto .bar i.match { background: var(--ok); }
+.auto .bar i.unsure { background: var(--warn); }
+.auto table.ocr { width: 100%; border-collapse: collapse; margin: 10px 0 6px; font-size: 13px; }
+.auto table.ocr th, .auto table.ocr td { text-align: left; padding: 5px 6px; border-bottom: 1px solid rgba(127,127,127,.15); }
+.auto table.ocr td.ok { color: var(--ok); font-weight: 600; }
+.auto table.ocr td.diff { color: var(--danger); font-weight: 600; }
+.auto ul.checks { list-style: none; padding: 0; margin: 8px 0; font-size: 13px; }
+.auto ul.checks li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+.auto ul.checks li i { font-style: normal; font-weight: 800; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; flex: none; font-size: 11px; }
+.auto ul.checks li.pass i { background: var(--okbg); color: var(--ok); }
+.auto ul.checks li.warn i { background: var(--warnbg); color: var(--warn); }
+.auto ul.checks li.fail i { background: var(--badbg); color: var(--danger); }
+.auto .small { font-size: 12px; }

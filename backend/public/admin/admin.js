@@ -16,7 +16,7 @@
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) { logout(); throw new Error(data.error || 'Login required'); }
-    if (!res.ok) throw new Error(data.error || 'Request failed');
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { data, status: res.status });
     return data;
   }
 
@@ -225,12 +225,33 @@
       el.src = url; el.onclick = () => window.open(url, '_blank');
     } catch (e) { el.outerHTML = '<div class="missing">Could not load</div>'; }
   }
+  // 19 Dec 2026 CNIC half-auto verification: what the server read from the photos + automatic checks.
+  const AUTO_TXT = { looks_good: ['Looks good', 's-approved'], check: ['Check by hand', 's-pending'], problem: ['Problem found', 's-rejected'] };
+  const autoBadge = a => a && AUTO_TXT[a.verdict] ? `<span class="badge ${AUTO_TXT[a.verdict][1]}" title="Auto-check score ${a.score}/100">${AUTO_TXT[a.verdict][0]}${a.facePct != null ? ' · face ' + a.facePct + '%' : ''}</span>` : '<span class="muted">—</span>';
+  const ICON = { pass: '✓', warn: '!', fail: '✗' };
+  function autoCard(d, a) {
+    if (!a) return `<div class="auto"><div class="auto-h"><b>Auto-check</b><span class="muted">not run yet (applied before 19 Dec 2026)</span><button class="mini" data-kyc-auto="${d.id}">Run auto-check</button></div></div>`;
+    if (a.error) return `<div class="auto"><div class="auto-h"><b>Auto-check</b><span class="muted">${esc(a.error)}</span><button class="mini" data-kyc-auto="${d.id}">Try again</button></div></div>`;
+    const o = a.ocr || {};
+    const same = (x, y) => x && y && String(x).replace(/\W/g, '').toLowerCase() === String(y).replace(/\W/g, '').toLowerCase();
+    const row = (label, typed, read) => `<tr><td>${label}</td><td>${esc(typed) || '—'}</td><td class="${read ? (same(typed, read) ? 'ok' : typed ? 'diff' : '') : ''}">${esc(read) || '<span class="muted">not read</span>'}</td></tr>`;
+    return `<div class="auto">
+      <div class="auto-h"><b>Auto-check</b> ${autoBadge({ verdict: a.verdict, score: a.score })} <span class="muted">score ${a.score}/100 · ${when(a.ranAt)}</span>
+        <button class="mini" data-kyc-auto="${d.id}">Re-run</button></div>
+      ${a.face && a.face.pct != null ? `<div class="face"><div class="bar"><i style="width:${a.face.pct}%" class="${a.face.verdict}"></i></div><span>Selfie vs CNIC photo: <b>${a.face.pct}%</b> ${a.face.verdict === 'match' ? 'match' : a.face.verdict === 'unsure' ? '(unsure: look closely)' : '(looks like a different person)'}</span></div>` : ''}
+      <table class="ocr"><tr><th></th><th>Driver typed</th><th>Read from CNIC photo</th></tr>
+        ${row('Name', d.fullName, o.name)}${row('CNIC', d.cnic, o.cnic)}${row('Expiry', d.lifetime ? 'Lifetime' : d.expiry, o.lifetime ? 'Lifetime' : o.expiry)}${row('Date of birth', d.dob, o.dob)}
+        ${o.fatherName ? `<tr><td>Father / husband</td><td>—</td><td>${esc(o.fatherName)}</td></tr>` : ''}</table>
+      <ul class="checks">${(a.checks || []).map(c => `<li class="${c.status}"><i>${ICON[c.status]}</i>${esc(c.label)}</li>`).join('')}</ul>
+      <div class="muted small">Automatic help only (free OCR + face match, no NADRA check). You make the final decision by looking at the photos.</div>
+    </div>`;
+  }
   async function openKyc(id) {
     closeKyc();
     $('kycModal').classList.remove('hidden');
     $('kycDetail').innerHTML = '<p>Loading…</p>';
     try {
-      const { driver: d, images } = await api('/admin/kyc/' + id);
+      const { driver: d, images, auto } = await api('/admin/kyc/' + id);
       const has = k => images.some(i => i.kind === k);
       $('kycDetail').innerHTML = `
         <h3>${esc(d.fullName || d.name)}</h3> ${badge(d.kycStatus)}
@@ -238,6 +259,8 @@
         <div class="kv">
           <div>Full name (CNIC)</div><div>${esc(d.fullName) || '—'}</div>
           <div>CNIC number</div><div>${esc(d.cnic) || '—'}</div>
+          <div>CNIC expiry</div><div>${d.lifetime ? 'Lifetime' : esc(d.expiry) || '<span class="muted">not given (older app)</span>'}</div>
+          ${d.dob ? `<div>Date of birth</div><div>${esc(d.dob)}</div>` : ''}
           <div>Account name</div><div>${esc(d.name)}</div>
           <div>Phone</div><div>${esc(d.phone)}${d.email ? ' · ' + esc(d.email) : ''}</div>
           <div>Vehicle</div><div>${esc(d.vehicle?.type)} · ${esc(d.vehicle?.color)} ${esc(d.vehicle?.model)}</div>
@@ -246,6 +269,7 @@
           <div>Reviewed</div><div>${when(d.reviewedAt)}</div>
           <div>Account created</div><div>${when(d.createdAt)}</div>
         </div>
+        ${autoCard(d, auto)}
         <div class="docs">${DOCS.map(([k, label]) => `<div class="doc"><div class="t">${label}</div>${has(k) ? `<img data-kind="${k}" alt="${label}" />` : '<div class="missing">Not uploaded</div>'}</div>`).join('')}</div>
         ${['pending', 'approved'].includes(d.kycStatus) ? `<div class="actions">
           ${d.kycStatus === 'pending' ? `<button class="btn" data-kyc-approve="${d.id}">Approve driver</button>` : ''}
@@ -267,7 +291,20 @@
     if (ap) {
       if (!confirm('Approve this driver? They will be able to go online and accept rides.')) return;
       try { await api(`/admin/kyc/${ap.dataset.kycApprove}/approve`, { method: 'POST' }); closeKyc(); load(); }
-      catch (err) { alert(err.message); }
+      catch (err) {
+        if (err.data && err.data.code === 'confirm_needed') {
+          if (!confirm(err.message + '\n\nApprove anyway?')) return;
+          try { await api(`/admin/kyc/${ap.dataset.kycApprove}/approve`, { method: 'POST', body: JSON.stringify({ confirm: true }) }); closeKyc(); load(); }
+          catch (e2) { alert(e2.message); }
+        } else alert(err.message);
+      }
+      return;
+    }
+    const ac = e.target.closest('[data-kyc-auto]');
+    if (ac) {
+      ac.disabled = true; ac.textContent = 'Checking…';
+      try { await api(`/admin/kyc/${ac.dataset.kycAuto}/autocheck`, { method: 'POST' }); openKyc(ac.dataset.kycAuto); }
+      catch (err) { alert(err.message); ac.disabled = false; ac.textContent = 'Re-run'; }
       return;
     }
     const rj = e.target.closest('[data-kyc-reject]');
@@ -784,10 +821,10 @@
         const r = await api('/admin/kyc?status=' + st);
         setKycCount(r.pending);
         $('kyc').innerHTML = r.drivers.length ? `
-          <tr><th>Driver</th><th>CNIC</th><th>Phone</th><th>Vehicle</th><th>Plate</th><th>Status</th><th>${st === 'pending' ? 'Submitted' : 'Reviewed'}</th><th></th></tr>
+          <tr><th>Driver</th><th>CNIC</th><th>Auto-check</th><th>Phone</th><th>Vehicle</th><th>Plate</th><th>Status</th><th>${st === 'pending' ? 'Submitted' : 'Reviewed'}</th><th></th></tr>
           ${r.drivers.map(d => `<tr>
             <td>${person({ name: d.fullName || d.name, avatarUrl: d.avatarUrl }, d.fullName && d.fullName !== d.name ? esc(d.name) : '')}</td>
-            <td>${esc(d.cnic) || '—'}</td><td>${esc(d.phone)}</td>
+            <td>${esc(d.cnic) || '—'}${d.expiry ? `<br><small>exp ${esc(d.expiry)}</small>` : ''}</td><td>${st === 'not_submitted' ? '' : autoBadge(d.auto)}</td><td>${esc(d.phone)}</td>
             <td>${esc(d.vehicle?.type)} · ${esc(d.vehicle?.model)}</td><td>${esc(d.vehicle?.plate)}</td>
             <td>${badge(d.kycStatus)}${d.kycStatus === 'rejected' && d.reason ? `<br><small class="wrap">${esc(d.reason)}</small>` : ''}</td>
             <td>${when(st === 'pending' ? d.submittedAt : (d.reviewedAt || d.submittedAt))}</td>

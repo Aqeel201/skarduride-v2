@@ -31,7 +31,8 @@
   ],
   "functions": {
     "api/index.js": {
-      "maxDuration": 20
+      "maxDuration": 60,
+      "includeFiles": "{vendor/**,node_modules/@vladmandic/face-api/model/ssd_mobilenetv1_model*,node_modules/@vladmandic/face-api/model/face_landmark_68_model*,node_modules/@vladmandic/face-api/model/face_recognition_model*,node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm,node_modules/tesseract.js/src/**,node_modules/tesseract.js-core/**}"
     }
   }
 }
