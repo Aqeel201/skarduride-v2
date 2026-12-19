@@ -555,6 +555,36 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       const m = R.periodInfo('month', Date.parse('2026-12-16T10:00:00+05:00')); assert.strictEqual(m.to.toISOString(), '2026-12-31T19:00:00.000Z');
       const d = R.periodInfo('day', Date.parse('2026-12-16T01:00:00+05:00')); assert.strictEqual(d.key, 'day:2026-12-16');
     });
+    t('rewards: per-captain window: new captain gets the full 7 days, 5-day-old captain 2 days, then a fresh cycle', () => {
+      const H = 3600e3, D = 864e5;
+      const now = Date.parse('2026-12-19T09:47:00Z'); // Sat 19 Dec 14:47 PKT
+      const fresh = R.captainWindow(new Date(now - 10 * 60e3), 'week', now); // approved 10 minutes ago
+      assert.strictEqual(fresh.daysLeft, 7); assert.strictEqual(fresh.cycle, 1);
+      assert.strictEqual(fresh.from.getTime(), Date.parse('2026-12-18T19:00:00Z')); // 00:00 PKT today
+      assert.strictEqual(fresh.to.getTime(), Date.parse('2026-12-25T19:00:00Z'));   // 00:00 PKT Sat 26 Dec
+      assert.strictEqual(fresh.key, 'cap:week:2026-12-19');
+      const old5 = R.captainWindow(new Date(now - 5 * D), 'week', now);
+      assert.strictEqual(old5.daysLeft, 2); assert.strictEqual(old5.key, 'cap:week:2026-12-14');
+      const old9 = R.captainWindow(new Date(now - 9 * D), 'week', now); // 2nd cycle started 2 days ago
+      assert.strictEqual(old9.cycle, 2); assert.strictEqual(old9.daysLeft, 5); assert.strictEqual(old9.key, 'cap:week:2026-12-17');
+      const edge = R.captainWindow(new Date(now - 7 * D), 'week', now); // exactly one cycle later -> new cycle, full 7
+      assert.strictEqual(edge.cycle, 2); assert.strictEqual(edge.daysLeft, 7);
+      const m = R.captainWindow(new Date(now - 40 * D), 'month', now); // 30-day cycles
+      assert.strictEqual(m.cycle, 2); assert.strictEqual(m.to.getTime() - m.from.getTime(), 30 * D); assert.strictEqual(m.daysLeft, 20);
+      const d = R.captainWindow(new Date(now - 3 * D), 'day', now);
+      assert.strictEqual(d.key, 'cap:day:2026-12-19'); assert.strictEqual(d.to.getTime() - now, 9 * H + 13 * 60e3);
+      assert.strictEqual(R.captainWindow(new Date(now), 'bogus', now).period, 'week');
+    });
+    t('rewards: captain start = first approval, else approved review time, else account creation', () => {
+      const c = new Date('2026-12-01T00:00:00Z'), r = new Date('2026-12-10T00:00:00Z'), s = new Date('2026-12-05T00:00:00Z');
+      assert.strictEqual(R.captainStart({ createdAt: c }).getTime(), c.getTime());
+      assert.strictEqual(R.captainStart({ createdAt: c, kyc: { status: 'pending', reviewedAt: r } }).getTime(), c.getTime());
+      assert.strictEqual(R.captainStart({ createdAt: c, kyc: { status: 'approved', reviewedAt: r } }).getTime(), r.getTime());
+      assert.strictEqual(R.captainStart({ createdAt: c, captainSince: s, kyc: { status: 'approved', reviewedAt: r } }).getTime(), s.getTime());
+      const now = Date.parse('2026-12-19T00:00:00Z');
+      assert.strictEqual(R.captainStart(null, now).getTime(), now); // unknown -> starts now (never in the future)
+      assert.ok(R.isCycleKey('cap:week:2026-12-14') && !R.isCycleKey('week:2026-12-14'));
+    });
     t('rewards: admin config validation (ranges, tiers sorted, duplicates refused, partial edits keep the rest)', () => {
       const n = R.validate({ riderAmount: '200', captainTiers: [{ rides: 20, bonus: 400 }, { rides: 5, bonus: 100 }] }, cfg);
       assert.strictEqual(n.riderAmount, 200); assert.strictEqual(n.riderRides, 3); assert.deepStrictEqual(n.captainTiers.map(x => x.rides), [5, 20]);
@@ -572,7 +602,7 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       const m = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'en' }], 'rewardUsed', { fare: 350, saved: 150, n: 1, of: 3 })[0];
       assert.ok(m.title.includes('Rs 150') && m.body.includes('1/3') && m.body.includes('Rs 350'));
       const b = push.buildMessages([{ token: 'ExponentPushToken[a]', lang: 'ur' }], 'bonusEarned', { amount: 200, rides: 10, period: 'week' })[0];
-      assert.ok(b.title.includes('Rs 200') && b.body.includes('hafte') && b.channelId === 'payments');
+      assert.ok(b.title.includes('Rs 200') && b.body.includes('7 din ke challenge') && b.channelId === 'payments');
     });
   }
   {

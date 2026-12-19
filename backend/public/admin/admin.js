@@ -613,13 +613,13 @@
         </div>
         <div class="rw-section full"><h4>🧑‍✈️ Captain challenge <label class="switch"><input type="checkbox" name="captainEnabled" ${c.captainEnabled ? 'checked' : ''}/> On</label></h4>
           <div class="form">
-            <label>Window<select name="captainPeriod">${['day', 'week', 'month'].map(p => `<option value="${p}" ${c.captainPeriod === p ? 'selected' : ''}>${p === 'week' ? 'Weekly (Mon–Sun)' : p === 'day' ? 'Daily' : 'Monthly'}</option>`).join('')}</select></label>
+            <label>Window<select name="captainPeriod">${['day', 'week', 'month'].map(p => `<option value="${p}" ${c.captainPeriod === p ? 'selected' : ''}>${p === 'week' ? 'Weekly (7 days, each captain\'s own cycle)' : p === 'day' ? 'Daily (midnight to midnight)' : 'Monthly (30 days, each captain\'s own cycle)'}</option>`).join('')}</select></label>
             <label>Min ride length (km)<input name="captainMinKm" type="number" min="0" max="20" step="0.5" value="${esc(c.captainMinKm)}" /></label>
             <label>Max rides per rider<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
           </div>
           <div id="rwTiers" class="form tiers-form">${c.captainTiers.map(tierRow).join('')}</div>
           <button class="mini" id="rwAddTier" type="button">+ Add tier</button>
-          <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
+          <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} cycle. Every captain's cycle starts on the day they were approved and then repeats, so a new captain always gets the full ${c.captainPeriod === 'day' ? 'day' : c.captainPeriod === 'month' ? '30 days' : '7 days'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
         </div>
       </form>
       <div class="form-actions"><span id="rwMsg" class="error"></span><button class="btn" id="rwSave" type="button">Save rewards</button></div>`;
@@ -650,13 +650,13 @@
     ].map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
     if (!rwEditing || !$('rwForm')) renderRewardsConfig(cfg);
     const ch = r.challenge;
-    $('rwChWindow').textContent = `· ${when(ch.from)} → ${when(ch.to)}`;
+    $('rwChWindow').textContent = ch.perCaptain ? `· each captain's own ${ch.cycleDays}-day cycle` : `· ${when(ch.from)} → ${when(ch.to)}`;
     const top = cfg.captainTiers.length ? Math.max(...cfg.captainTiers.map(x => x.rides)) : 1;
     $('rwChallenge').innerHTML = ch.captains.length ? `
-      <tr><th>Captain</th><th class="num">Completed</th><th class="num">Counted</th><th>Progress</th><th>Next</th><th class="num">Earned</th></tr>
+      <tr><th>Captain</th><th class="num">Completed</th><th class="num">Counted</th><th>Progress</th><th>Next</th><th class="num">Earned</th><th>Cycle ends</th></tr>
       ${ch.captains.map(c => `<tr><td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.completed}</td><td class="num"><b>${c.counted}</b></td>
         <td><div class="rw-prog"><i style="width:${Math.min(100, c.counted * 100 / top)}%"></i></div></td>
-        <td>${c.next ? `${c.next.left} more → ${pkr(c.next.bonus)}` : '<span class="rw-tag">all tiers ✓</span>'}</td><td class="num">${c.earned ? `<b style="color:var(--ok)">${pkr(c.earned)}</b>` : '—'}</td></tr>`).join('')}`
+        <td>${c.next ? `${c.next.left} more → ${pkr(c.next.bonus)}` : '<span class="rw-tag">all tiers ✓</span>'}</td><td class="num">${c.earned ? `<b style="color:var(--ok)">${pkr(c.earned)}</b>` : '—'}</td><td>${c.to ? `${when(c.to)}<br><small>${c.daysLeft} day(s) left · cycle ${c.cycle}</small>` : '—'}</td></tr>`).join('')}`
       : '<tr><td class="empty">No completed rides in this window yet</td></tr>';
     $('rwRiderPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
     $('rwRiders').innerHTML = r.riders.length ? `

@@ -193,6 +193,8 @@ async function commissionAfter(C, fare) {
   await require('./v23p4')({ call, ok, BASE, P, C, pickup, drop });
   // v2.3 Phase 5: rewards (welcome offer, captain challenge, ledger, payouts, admin config + report) (test/v23p5.js)
   await require('./v23p5')({ ok, BASE, P, C, pickup, drop });
+  // 19 Dec 2026 fix: captain challenge window per captain (own 7-day cycles from approval), migration, old apps (test/capwindow.js)
+  if (process.env.ADMIN_PASSWORD) await require('./capwindow')({ ok, BASE, P, C, pickup, drop });
   // Dec 2026: captain rates the rider (stars, tags, skip), rider average on requests / profile / admin (test/riderRate.js)
   await require('./riderRate')({ call, ok, P, C, pickup, drop });
   // app version (update check)

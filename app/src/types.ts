@@ -156,6 +156,8 @@ export type ChallengeTier = { rides: number; bonus: number; reached: boolean };
 export type CaptainChallenge = {
   enabled: boolean; period: 'day' | 'week' | 'month'; from: string; to: string; completed: number; count: number; tiers: ChallengeTier[];
   next: { rides: number; bonus: number; left: number } | null; progress: number; earned: number; max: number; done: boolean; credited: number; minKm: number; maxPerRider: number;
+  // 19 Dec 2026: each captain's own cycle (servers before this send only from/to = calendar week)
+  endsAt?: string; startsAt?: string; daysLeft?: number; cycle?: number; cycleDays?: number; perCaptain?: boolean;
 };
 export type RewardsDue = { discountDue: number; bonusDue: number; due: number; discountRides: number; discountsCovered: number; bonusesTotal: number; bonusesCount: number };
 export type BonusItem = { id: string; amount: number; tier: number; period: string; periodKey: string; at: string; paid: boolean };

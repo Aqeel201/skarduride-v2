@@ -11,7 +11,7 @@ module.exports = function rewardRoutes({ requireUser, requireAdmin, wrap }) {
     const cfg = await rewards.getConfig();
     const out = { rider: await rewards.riderStatus(req.user, cfg) };
     if (req.user.isCaptain) {
-      const [challenge, due, history] = await Promise.all([rewards.captainChallenge(req.user._id, cfg), rewards.captainRewardsDue(req.user._id), rewards.bonusHistory(req.user._id)]);
+      const [challenge, due, history] = await Promise.all([rewards.captainChallenge(req.user, cfg), rewards.captainRewardsDue(req.user._id), rewards.bonusHistory(req.user._id)]);
       out.captain = { challenge, due, history };
     }
     res.json(out);
