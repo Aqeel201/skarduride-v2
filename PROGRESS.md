@@ -452,3 +452,14 @@ const ratio = demand / Math.max(1, supply);
 const m = Math.min(cfg.maxMultiplier, Math.floor((1 + (ratio - 1) * cfg.stepPerRatio) * 20) / 20);
 const discount = Math.floor(Math.min(fare * (1 - m), fare * ratePct / 100) / 10) * 10; // quiet: commission se zyada nahi
 ```
+
+## ✅ 19 Dec 2026 (subah ka feature): CNIC half-auto verification — release v1.3.6
+
+Rider **2.3.6 (vc19)** / Captain **1.1.6 (vc8)**, poora release (APK + GitHub Release + Vercel), OTA nahi. Tafseel: `docs/CNIC_VERIFY.md`.
+
+- **Captain:** CNIC front/back ki photo lagate hi server (free OCR, tesseract.js, model bundled) naam, CNIC number, expiry, tareekh-e-paidaish parh kar form bhar deta hai ("from CNIC"); jo captain ne khud likha woh kabhi overwrite nahi. Naye fields: CNIC expiry (zaroori) + Lifetime box, DOB (optional). Expired CNIC / under 18 / duplicate CNIC wahin block.
+- **Face match:** selfie vs CNIC wali tasveer (face-api, TensorFlow.js WASM) → % score (≥55 match, 40-54 unsure, <40 alag banda).
+- **Admin → Driver KYC:** Auto-check column + card (typed vs photo se parha, har check ✓/!/✗, face bar, Re-run). Confirmed expired date / under 18 kabhi approve nahi; sirf photo wale masle (OCR ghalti ho sakti hai) par "Approve anyway?" confirm. Aakhri faisla admin ka.
+- **Purani Captain apps:** `X-SR-Features: cnicauto` ke baghair pehle jaisa submit; admin ko auto-check phir bhi milta hai.
+- **Safepay fix:** `fetchPayment` ab `data.state` (reporter v1) bhi parhta hai → card payments sahi "paid".
+- **Tests:** backend unit **125** (+20), e2e **562** (+33 `test/cnic.js`, real OCR + face fixtures), app **135** (+10 `test/cnicAuto.test.ts`), typecheck ✅. v23p5 / manualpay test logins ab apna X-Forwarded-For use karte hain (fast run par OTP per-IP limit se 429 aata tha).

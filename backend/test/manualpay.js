@@ -149,7 +149,8 @@ module.exports = async function manualpay({ ok, BASE, P, C, pickup, drop }) {
   ok(rideB.payment.status === 'paid' && rideB.payment.collectedBy === 'captain' && rideB.captainShare === undefined, 'cash fallback: captain kept the fare, owes normal commission');
 
   // ---- C: rider discount + transfer: captain share still FULL fare - commission ----
-  const login = async (pre, name) => { await call('POST', '/auth/request-otp', { phone: pre + sfx }); return call('POST', '/auth/verify-otp', { phone: pre + sfx, code: '123456', name }); };
+  const ip = { 'X-Forwarded-For': `10.67.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }; // own per-IP OTP budget
+  const login = async (pre, name) => { await call('POST', '/auth/request-otp', { phone: pre + sfx }, null, ip); return call('POST', '/auth/verify-otp', { phone: pre + sfx, code: '123456', name }, null, ip); };
   const R2 = await login('0302', 'Transfer Rider');
   r = await call('POST', '/rides', { pickup, drop, vehicleType: 'car', paymentMethod: 'manual' }, R2.token, NEW);
   let rideC = r.ride;

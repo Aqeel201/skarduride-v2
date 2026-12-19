@@ -88,8 +88,8 @@ export const CAPTAIN_GUIDE: GuideStep[] = [
     id: 'kyc', icon: '🪪', image: 'captain-01-kyc',
     title: { en: 'Sign in and get verified', ur: 'Sign in aur verification' },
     body: {
-      en: 'Sign in with your mobile number. Then fill in your full name, CNIC number and vehicle, and add 5 clear photos: CNIC front, CNIC back, selfie, driving licence and vehicle registration. An admin checks them; you can go online once you are approved.',
-      ur: 'Mobile number se sign in karein. Phir apna poora naam, CNIC number aur gaari ki tafseel likhein, aur 5 saaf photos lagayen: CNIC front, CNIC back, selfie, driving licence aur gaari ki registration. Admin check karta hai; approve hote hi aap online ho sakte hain.',
+      en: 'Sign in with your mobile number. Add a clear photo of your CNIC first: the app reads your name, CNIC number and expiry date and fills them in (check them). Add your vehicle and the other photos: CNIC back, selfie, driving licence and vehicle registration. The app checks your CNIC is valid and your selfie matches it; an admin gives the final approval, then you can go online.',
+      ur: 'Mobile number se sign in karein. Pehle CNIC ki saaf photo lagayein: app aap ka naam, CNIC number aur expiry date khud parh kar bhar deti hai (check kar lein). Gaari ki tafseel aur baqi photos lagayein: CNIC back, selfie, driving licence aur gaari ki registration. App check karti hai ke CNIC valid hai aur selfie CNIC se milti hai; aakhri approval admin deta hai, phir aap online ho sakte hain.',
     },
   },
   {

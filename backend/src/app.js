@@ -31,6 +31,9 @@ const rewards = require('./rewards');
 const manualPay = require('./manualPay');
 const rideRules = require('./rideRules');
 const surge = require('./surge');
+const cnicVerify = require('./cnicVerify');
+// 19 Dec 2026: Captain apps that auto-read the CNIC and send its expiry / birth date send X-SR-Features: ...,cnicauto
+const wantsCnicAuto = req => /(^|,)\s*cnicauto\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
 const { AsyncLocalStorage } = require('async_hooks');
 const CaptainBonus = require('./models/CaptainBonus');
 const rewardRoutes = require('./routes/rewards');
@@ -395,6 +398,7 @@ async function kycView(u) {
     status: kycStatus(u), reason: (u.kyc && u.kyc.reason) || undefined,
     fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),
     submittedAt: u.kyc && u.kyc.submittedAt, reviewedAt: u.kyc && u.kyc.reviewedAt,
+    expiry: (u.kyc && u.kyc.expiry) || '', lifetime: !!(u.kyc && u.kyc.lifetime), dob: (u.kyc && u.kyc.dob) || '',
     vehicle: u.vehicle, images: Object.fromEntries(KYC_KINDS.map(k => [k, imgs.some(i => i.kind === k)])),
   };
 }
@@ -412,7 +416,69 @@ app.post('/api/kyc/image', requireUser, limit(40, 10 * 60 * 1000), wrap(async (r
   const type = imageType(buf);
   if (!type) return res.status(400).json({ error: 'Photo must be a JPEG or PNG image' });
   await KycImage.findOneAndUpdate({ user: u._id, kind }, { $set: { data: buf, contentType: type, size: buf.length } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  if ((kind === 'cnicFront' || kind === 'cnicBack') && u.kyc && u.kyc.ocr && u.kyc.ocr[kind]) { // new photo: old reading is stale
+    await User.updateOne({ _id: u._id }, { $unset: { ['kyc.ocr.' + kind]: 1 } });
+  }
   res.json({ ok: true, kind, size: buf.length });
+}));
+// ---- 19 Dec 2026 CNIC half-auto verification (src/cnicVerify.js) ----
+// Reads one CNIC side (cached per uploaded photo). Returns null when the photo can't be read.
+async function readCnicSide(u, kind, { fresh = false } = {}) {
+  const cached = u.kyc && u.kyc.ocr && u.kyc.ocr[kind];
+  if (cached && !fresh) return cached;
+  const img = await KycImage.findOne({ user: u._id, kind }).select('data');
+  if (!img) return null;
+  try {
+    const r = await cnicVerify.ocrCnic(img.data);
+    const { text, ...fields } = r;
+    const val = { ...fields, at: new Date().toISOString() };
+    await User.updateOne({ _id: u._id }, { $set: { ['kyc.ocr.' + kind]: val } });
+    if (!u.kyc) u.kyc = {};
+    u.kyc.ocr = { ...(u.kyc.ocr || {}), [kind]: val };
+    return val;
+  } catch (e) {
+    console.warn('cnic ocr failed:', e && e.message);
+    return null;
+  }
+}
+const driverLabel = d => `${(d.kyc && d.kyc.fullName) || d.name || 'driver'} · ${d.phone || ''}`.trim();
+// Runs every automatic check and stores the result on u.kyc.auto (caller saves). Never throws.
+async function runAutoCheck(u) {
+  try {
+    const front = await readCnicSide(u, 'cnicFront');
+    const back = await readCnicSide(u, 'cnicBack');
+    const ocr = cnicVerify.mergeOcr(front, back);
+    const [selfie, cnicFront] = await Promise.all(['selfie', 'cnicFront'].map(kind => KycImage.findOne({ user: u._id, kind }).select('data')));
+    const face = selfie && cnicFront ? await cnicVerify.compareFaces(selfie.data, cnicFront.data) : { error: 'photos missing' };
+    const k = u.kyc || {};
+    const dupe = k.cnic ? await User.findOne({ _id: { $ne: u._id }, 'kyc.cnic': k.cnic, 'kyc.status': { $in: ['pending', 'approved'] } }).select('name phone kyc.fullName') : null;
+    const ocrDupe = ocr.cnic && ocr.cnic !== k.cnic ? await User.findOne({ _id: { $ne: u._id }, 'kyc.cnic': ocr.cnic, 'kyc.status': { $in: ['pending', 'approved'] } }).select('name phone kyc.fullName') : null;
+    const res = cnicVerify.buildChecks({
+      entered: { fullName: k.fullName, cnic: k.cnic, expiry: k.expiry, lifetime: k.lifetime, dob: k.dob },
+      ocr: front || back ? ocr : null, face,
+      duplicateOf: dupe ? driverLabel(dupe) : null, ocrDuplicateOf: ocrDupe ? driverLabel(ocrDupe) : null,
+    });
+    u.kyc.auto = { ...res, face, ocr: front || back ? ocr : null, ocrConfidence: Math.max((front && front.confidence) || 0, (back && back.confidence) || 0), ranAt: new Date().toISOString() };
+  } catch (e) {
+    console.warn('kyc auto-check failed:', e && e.message);
+    u.kyc.auto = { error: 'Auto-check could not run', ranAt: new Date().toISOString() };
+  }
+  u.markModified('kyc');
+  return u.kyc.auto;
+}
+// The Captain app asks this right after uploading a CNIC side, to auto-fill name / number / dates.
+app.post('/api/kyc/scan', requireUser, limit(30, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = req.user;
+  if (kycLocked(u)) return res.status(409).json({ error: kycStatus(u) === 'approved' ? 'Your verification is already approved' : 'Your verification is under review' });
+  const kind = String(req.body.kind || 'cnicFront');
+  if (!['cnicFront', 'cnicBack'].includes(kind)) return res.status(400).json({ error: 'Only CNIC photos can be read' });
+  const r = await readCnicSide(u, kind);
+  if (!r) return res.json({ ok: false, kind });
+  const expired = !r.lifetime && cnicVerify.isExpired(r.expiry);
+  res.json({ ok: true, kind, fields: {
+    cnic: cnicVerify.fmtCnic(r.cnic), name: r.name, fatherName: r.fatherName,
+    dob: cnicVerify.showDate(r.dob), issue: cnicVerify.showDate(r.issue), expiry: cnicVerify.showDate(r.expiry), lifetime: !!r.lifetime,
+  }, expired, confidence: r.confidence });
 }));
 app.post('/api/kyc/submit', requireUser, limit(10, 10 * 60 * 1000), wrap(async (req, res) => {
   const u = req.user;
@@ -424,6 +490,15 @@ app.post('/api/kyc/submit', requireUser, limit(10, 10 * 60 * 1000), wrap(async (
   const v = req.body.vehicle || {};
   if (!RATES[v.type]) return res.status(400).json({ error: 'Choose a vehicle type (bike / mini / car)' });
   if (!v.plate || String(v.plate).trim().length < 3) return res.status(400).json({ error: 'Enter the number plate' });
+  // 19 Dec 2026: expiry / birth date ('DD.MM.YYYY'), required from apps that auto-read the CNIC; older apps send none.
+  const lifetime = req.body.lifetime === true;
+  const expiry = lifetime ? '' : cnicVerify.normDate(req.body.expiry);
+  const dob = cnicVerify.normDate(req.body.dob);
+  if (req.body.expiry && !lifetime && !expiry) return res.status(400).json({ error: 'Enter the CNIC expiry date as DD.MM.YYYY' });
+  if (req.body.dob && !dob) return res.status(400).json({ error: 'Enter the date of birth as DD.MM.YYYY' });
+  if (wantsCnicAuto(req) && !expiry && !lifetime) return res.status(400).json({ error: 'Enter the CNIC expiry date (DD.MM.YYYY)' });
+  const blocked = cnicVerify.blockReason({ expiry, lifetime, dob });
+  if (blocked) return res.status(400).json({ error: blocked, code: 'cnic_blocked' });
   const taken = await User.exists({ _id: { $ne: u._id }, 'kyc.cnic': cnic, 'kyc.status': { $in: ['pending', 'approved'] } });
   if (taken) return res.status(409).json({ error: 'This CNIC is already registered with another driver account' });
   const have = (await KycImage.find({ user: u._id }).select('kind')).map(i => i.kind);
@@ -432,7 +507,9 @@ app.post('/api/kyc/submit', requireUser, limit(10, 10 * 60 * 1000), wrap(async (
   u.isCaptain = true;
   u.online = false;
   u.vehicle = { type: v.type, model: String(v.model || '').trim().slice(0, 40), plate: String(v.plate).trim().toUpperCase().slice(0, 20), color: String(v.color || '').trim().slice(0, 20) };
-  u.kyc = { status: 'pending', fullName: fullName.slice(0, 60), cnic, reason: '', submittedAt: new Date(), reviewedAt: undefined };
+  const ocrCache = u.kyc && u.kyc.ocr; // keep readings of the photos already on the server
+  u.kyc = { status: 'pending', fullName: fullName.slice(0, 60), cnic, reason: '', submittedAt: new Date(), reviewedAt: undefined, expiry, lifetime, dob, ocr: ocrCache };
+  await runAutoCheck(u); // for the admin only; never blocks (the admin gives the final approval)
   await u.save();
   res.json({ user: publicUser(u), kyc: await kycView(u) });
 }));
@@ -1004,7 +1081,17 @@ app.post('/api/admin/commission/payments/:id/reject', requireAdmin, wrap(async (
 const adminKycRow = u => ({
   ...publicUser(u), blocked: u.blocked, kycStatus: kycStatus(u), fullName: (u.kyc && u.kyc.fullName) || '', cnic: fmtCnic(u.kyc && u.kyc.cnic),
   reason: (u.kyc && u.kyc.reason) || '', submittedAt: u.kyc && u.kyc.submittedAt, reviewedAt: u.kyc && u.kyc.reviewedAt,
+  expiry: cnicVerify.showDate(u.kyc && u.kyc.expiry), lifetime: !!(u.kyc && u.kyc.lifetime), dob: cnicVerify.showDate(u.kyc && u.kyc.dob),
+  auto: u.kyc && u.kyc.auto && !u.kyc.auto.error ? { verdict: u.kyc.auto.verdict, score: u.kyc.auto.score, facePct: u.kyc.auto.face && u.kyc.auto.face.pct } : undefined,
 });
+const adminAutoView = u => {
+  const a = u.kyc && u.kyc.auto;
+  if (!a) return null;
+  if (a.error) return { error: a.error, ranAt: a.ranAt };
+  const o = a.ocr || {};
+  return { verdict: a.verdict, score: a.score, checks: a.checks, ranAt: a.ranAt, face: a.face, ocrConfidence: a.ocrConfidence,
+    ocr: a.ocr ? { cnic: cnicVerify.fmtCnic(o.cnic), name: o.name, fatherName: o.fatherName, dob: cnicVerify.showDate(o.dob), issue: cnicVerify.showDate(o.issue), expiry: cnicVerify.showDate(o.expiry), lifetime: !!o.lifetime } : null };
+};
 app.get('/api/admin/kyc', requireAdmin, wrap(async (req, res) => {
   const status = ['pending', 'approved', 'rejected', 'not_submitted'].includes(req.query.status) ? req.query.status : 'pending';
   const q = status === 'not_submitted' ? { isCaptain: true, 'kyc.status': { $in: ['not_submitted', null] } } : { 'kyc.status': status };
@@ -1016,7 +1103,17 @@ app.get('/api/admin/kyc/:id', requireAdmin, wrap(async (req, res) => {
   const u = await User.findById(req.params.id).catch(() => null);
   if (!u) return res.status(404).json({ error: 'not found' });
   const imgs = await KycImage.find({ user: u._id }).select('kind size updatedAt');
-  res.json({ driver: adminKycRow(u), images: imgs.map(i => ({ kind: i.kind, size: i.size, updatedAt: i.updatedAt })) });
+  res.json({ driver: adminKycRow(u), auto: adminAutoView(u), images: imgs.map(i => ({ kind: i.kind, size: i.size, updatedAt: i.updatedAt })) });
+}));
+// Re-run the automatic checks (e.g. for drivers who applied before this feature, or after new photos).
+app.post('/api/admin/kyc/:id/autocheck', requireAdmin, limit(30, 10 * 60 * 1000), wrap(async (req, res) => {
+  const u = await User.findById(req.params.id).catch(() => null);
+  if (!u) return res.status(404).json({ error: 'not found' });
+  if (kycStatus(u) === 'not_submitted') return res.status(400).json({ error: 'Nothing submitted yet' });
+  if (u.kyc && u.kyc.ocr) { u.kyc.ocr = undefined; u.markModified('kyc'); } // read the photos again
+  await runAutoCheck(u);
+  await u.save();
+  res.json({ ok: true, driver: adminKycRow(u), auto: adminAutoView(u) });
 }));
 app.get('/api/admin/kyc/:id/image/:kind', requireAdmin, wrap(async (req, res) => {
   if (!KYC_KINDS.includes(req.params.kind)) return res.status(404).json({ error: 'not found' });
@@ -1029,6 +1126,13 @@ app.post('/api/admin/kyc/:id/approve', requireAdmin, wrap(async (req, res) => {
   const u = await User.findById(req.params.id).catch(() => null);
   if (!u) return res.status(404).json({ error: 'not found' });
   if (kycStatus(u) !== 'pending') return res.status(400).json({ error: 'Only pending verifications can be approved' });
+  // 19 Dec 2026: an expired CNIC (date confirmed by the driver) or an under-18 driver can never be approved.
+  const hard = cnicVerify.blockReason({ expiry: u.kyc.expiry, lifetime: u.kyc.lifetime, dob: u.kyc.dob }, Date.now(), true);
+  if (hard) return res.status(400).json({ error: 'Cannot approve: ' + hard, code: 'cnic_blocked' });
+  // Checks that only come from reading the photos (could be an OCR mistake) need the admin to confirm.
+  const auto = u.kyc.auto;
+  const autoFails = auto && Array.isArray(auto.checks) ? auto.checks.filter(c => c.status === 'fail' && ['expiry', 'duplicate', 'ocrDuplicate', 'age'].includes(c.key)) : [];
+  if (autoFails.length && req.body.confirm !== true) return res.status(409).json({ error: 'Auto-check found: ' + autoFails.map(c => c.label).join('; ') + '. Look at the photos and confirm to approve anyway.', code: 'confirm_needed', checks: autoFails });
   u.kyc.status = 'approved'; u.kyc.reason = ''; u.kyc.reviewedAt = new Date(); u.isCaptain = true;
   await u.save();
   res.json({ ok: true, driver: adminKycRow(u) });

@@ -36,6 +36,12 @@ const UserSchema = new Schema({
     reason: { type: String, default: '' },
     submittedAt: Date,
     reviewedAt: Date,
+    // 19 Dec 2026 CNIC half-auto verification (src/cnicVerify.js). Dates are 'YYYY-MM-DD' as confirmed by the driver.
+    expiry: { type: String, default: '' },
+    lifetime: { type: Boolean, default: false },
+    dob: { type: String, default: '' },
+    ocr: { type: Schema.Types.Mixed }, // { cnicFront: {...parsed, confidence, at}, cnicBack: {...} }
+    auto: { type: Schema.Types.Mixed }, // { checks, score, verdict, face, ocr, ranAt, error }
   },
   // Last overdue level we sent a push about ('ok' | 'warn' | 'blocked'), so warnings are sent once per step.
   pushState: { overdueLevel: { type: String, default: 'ok' } },

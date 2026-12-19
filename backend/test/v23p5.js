@@ -15,9 +15,12 @@ module.exports = async function v23p5({ ok, BASE, P, C, pickup, drop }) {
   if (!process.env.ADMIN_PASSWORD) { ok(false, 'ADMIN_PASSWORD env needed for rewards tests'); return; }
   const A = (await call('POST', '/admin/login', { password: process.env.ADMIN_PASSWORD })).token;
   const sfx = P.user.phone.slice(-7);
+  // Own client address for these sign-ins: the per-IP OTP limit (8 per 10 min) is shared by every login earlier in
+  // the run, and on a fast run the 9th one answered 429 here (no token -> booking failed).
+  const ip = { 'X-Forwarded-For': `10.66.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
   const login = async (pre, name) => {
-    await call('POST', '/auth/request-otp', { phone: pre + sfx });
-    return call('POST', '/auth/verify-otp', { phone: pre + sfx, code: '123456', name });
+    await call('POST', '/auth/request-otp', { phone: pre + sfx }, null, ip);
+    return call('POST', '/auth/verify-otp', { phone: pre + sfx, code: '123456', name }, null, ip);
   };
   const port = Number(process.env.EXPO_PUSH_MOCK_PORT || 0);
   const mock = port ? await startExpoMock(port) : null;

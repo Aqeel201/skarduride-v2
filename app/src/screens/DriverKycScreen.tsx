@@ -2,7 +2,7 @@
 // them before the captain can go online. Shows the form, or the review status after submitting.
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
@@ -16,6 +16,7 @@ import type { KycInfo, KycKind, VehicleType } from '../types';
 import { VEHICLES } from '../utils/format';
 import { usePolling } from '../utils/usePolling';
 import { showAlert } from '../dialog/Dialog';
+import { applyScan, dateProblem, formatDateInput, type CnicFormValues, type Touched } from '../kyc/cnicForm';
 
 const DOCS: { kind: KycKind; label: StringKey; icon: string }[] = [
   { kind: 'cnicFront', label: 'kyc.doc.cnicFront', icon: '🪪' },
@@ -126,12 +127,28 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
     Object.fromEntries(DOCS.map(d => [d.kind, { state: 'empty' }])) as Record<KycKind, Slot>);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 19 Dec 2026 CNIC half-auto verification: dates + what was auto-filled from the CNIC photo
+  const [expiry, setExpiry] = useState('');
+  const [dob, setDob] = useState('');
+  const [lifetime, setLifetime] = useState(false);
+  const [scan, setScan] = useState<'idle' | 'reading' | 'done' | 'failed'>('idle');
+  const [filled, setFilled] = useState<(keyof CnicFormValues)[]>([]);
+  const touched = useRef<Touched>({});
+  const formRef = useRef<CnicFormValues>({ fullName, cnic, expiry, dob, lifetime });
+  formRef.current = { fullName, cnic, expiry, dob, lifetime };
+  const edit = <K extends keyof CnicFormValues>(k: K, set: (v: CnicFormValues[K]) => void) => (v: CnicFormValues[K]) => {
+    touched.current[k] = true; setFilled(f => f.filter(x => x !== k)); set(v);
+  };
+  const isoToDmy = (iso?: string) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '';
 
   // Prefill from an earlier submission (e.g. after a rejection) and mark photos already on the server.
   useEffect(() => {
     api.kyc().then(({ kyc }) => {
       if (kyc.fullName) setFullName(kyc.fullName);
       if (kyc.cnic) setCnic(formatCnic(kyc.cnic));
+      if (kyc.expiry) setExpiry(isoToDmy(kyc.expiry));
+      if (kyc.dob) setDob(isoToDmy(kyc.dob));
+      if (kyc.lifetime) setLifetime(true);
       if (kyc.vehicle?.plate) {
         setType(kyc.vehicle.type); setModel(kyc.vehicle.model || ''); setPlate(kyc.vehicle.plate); setColor(kyc.vehicle.color || '');
       }
@@ -145,6 +162,22 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
 
   const setSlot = (kind: KycKind, slot: Slot) => setSlots(s => ({ ...s, [kind]: slot }));
 
+  // Reads the uploaded CNIC side on the server and fills the form (never over what the driver typed).
+  const readCnic = useCallback(async (kind: 'cnicFront' | 'cnicBack') => {
+    setScan('reading');
+    try {
+      const r = await api.scanKyc(kind);
+      if (!r.ok || !r.fields) { setScan(s => (s === 'done' ? 'done' : 'failed')); return; }
+      const { values, filled: got } = applyScan(formRef.current, r.fields, touched.current);
+      setFullName(values.fullName); setCnic(formatCnic(values.cnic)); setExpiry(values.expiry); setDob(values.dob); setLifetime(values.lifetime);
+      setFilled(f => [...new Set([...f, ...got])]);
+      setScan(got.length || kind === 'cnicBack' ? 'done' : 'failed');
+      if (r.expired) setError(t('kyc.expired'));
+    } catch {
+      setScan(s => (s === 'done' ? 'done' : 'failed'));
+    }
+  }, [t]);
+
   const upload = useCallback(async (kind: KycKind, asset: ImagePicker.ImagePickerAsset) => {
     setSlot(kind, { state: 'uploading', uri: asset.uri });
     try {
@@ -152,11 +185,12 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
       setSlot(kind, { state: 'uploading', uri: img.uri });
       await api.uploadKycImage(kind, img.base64);
       setSlot(kind, { state: 'done', uri: img.uri });
+      if (kind === 'cnicFront' || kind === 'cnicBack') readCnic(kind);
     } catch (e: any) {
       setSlot(kind, { state: 'error', uri: asset.uri });
       showAlert(t('kyc.pickTitle'), e?.message === 'too large' || !e?.message ? t('kyc.photoError') : e.message);
     }
-  }, [t]);
+  }, [t, readCnic]);
 
   const pick = (kind: KycKind, from: 'camera' | 'gallery') => async () => {
     try {
@@ -193,11 +227,16 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
     setError('');
     if (fullName.trim().length < 3) return setError(t('kyc.nameInvalid'));
     if (digits.length !== 13) return setError(t('kyc.cnicInvalid'));
+    const dp = dateProblem({ expiry, dob, lifetime });
+    if (dp) return setError(t(dp));
     if (plate.trim().length < 3) return setError(t('cs.plate'));
     if (!allPhotos) return setError(t('kyc.missingPhotos'));
     setBusy(true);
     try {
-      const r = await api.submitKyc({ fullName: fullName.trim(), cnic: digits, vehicle: { type, model: model.trim(), plate: plate.trim(), color: color.trim() } });
+      const r = await api.submitKyc({
+        fullName: fullName.trim(), cnic: digits, vehicle: { type, model: model.trim(), plate: plate.trim(), color: color.trim() },
+        ...(lifetime ? { lifetime: true } : { expiry: expiry.trim() }), ...(dob.trim() ? { dob: dob.trim() } : {}),
+      });
       setUser(r.user);
       showAlert(t('kyc.submitted'), t('kyc.submittedMsg'));
     } catch (e: any) {
@@ -222,18 +261,55 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
 
       <Card style={{ marginTop: 20 }}>
         <Text style={styles.section}>{t('kyc.personal')}</Text>
-        <Input label={t('kyc.fullName')} placeholder={t('kyc.fullNamePh')} value={fullName} onChangeText={setFullName} maxLength={60} autoCapitalize="words" />
+        {scan === 'reading' ? (
+          <View style={[styles.scanBox, styles.scanInfo]}><ActivityIndicator color={colors.primary} /><Text style={styles.scanText}>{t('kyc.reading')}</Text></View>
+        ) : scan === 'done' && filled.length ? (
+          <View style={[styles.scanBox, styles.scanInfo]}><Text style={styles.scanText}>{t('kyc.readOk')}</Text></View>
+        ) : scan === 'failed' ? (
+          <View style={[styles.scanBox, styles.scanWarn]}><Text style={[styles.scanText, { color: colors.danger }]}>{t('kyc.readFail')}</Text></View>
+        ) : slots.cnicFront.state !== 'done' ? (
+          <View style={[styles.scanBox, styles.scanInfo]}>
+            <Text style={styles.scanText}>{t('kyc.scanTip')}</Text>
+            <Pressable onPress={() => choose('cnicFront', t('kyc.doc.cnicFront'))} hitSlop={6}><Text style={styles.scanBtn}>{t('kyc.scanBtn')}</Text></Pressable>
+          </View>
+        ) : null}
+        <Input label={t('kyc.fullName') + (filled.includes('fullName') ? ` · ✨ ${t('kyc.fromCnic')}` : '')} placeholder={t('kyc.fullNamePh')} value={fullName} onChangeText={edit('fullName', setFullName)} maxLength={60} autoCapitalize="words" />
         <Input
-          label={t('kyc.cnic')}
+          label={t('kyc.cnic') + (filled.includes('cnic') ? ` · ✨ ${t('kyc.fromCnic')}` : '')}
           placeholder="12345-1234567-1"
           keyboardType="number-pad"
           value={cnic}
-          onChangeText={v => setCnic(formatCnic(v))}
+          onChangeText={edit('cnic', (v: string) => setCnic(formatCnic(v)))}
           maxLength={15}
         />
         <Text style={[styles.hint, digits.length > 0 && digits.length !== 13 && { color: colors.danger }]}>
           {digits.length > 0 && digits.length !== 13 ? t('kyc.cnicInvalid') : t('kyc.cnicHint')}
         </Text>
+        {!lifetime ? (
+          <Input
+            label={t('kyc.expiry') + (filled.includes('expiry') ? ` · ✨ ${t('kyc.fromCnic')}` : '')}
+            placeholder="DD.MM.YYYY"
+            keyboardType="number-pad"
+            value={expiry}
+            onChangeText={edit('expiry', (v: string) => setExpiry(formatDateInput(v)))}
+            maxLength={10}
+          />
+        ) : null}
+        <Pressable onPress={() => edit('lifetime', setLifetime)(!lifetime)} style={styles.checkRow} hitSlop={6}>
+          <View style={[styles.checkBox, lifetime && styles.checkBoxOn]}>{lifetime ? <Text style={styles.checkMark}>✓</Text> : null}</View>
+          <Text style={styles.checkText}>{t('kyc.lifetime')}</Text>
+        </Pressable>
+        {!lifetime && expiry.length === 10 && dateProblem({ expiry, dob: '', lifetime: false }) ? (
+          <Text style={[styles.hint, { color: colors.danger, marginTop: 0 }]}>{t(dateProblem({ expiry, dob: '', lifetime: false }) as StringKey)}</Text>
+        ) : !lifetime ? <Text style={[styles.hint, { marginTop: 0 }]}>{t('kyc.expiryHint')}</Text> : null}
+        <Input
+          label={t('kyc.dob') + (filled.includes('dob') ? ` · ✨ ${t('kyc.fromCnic')}` : '')}
+          placeholder="DD.MM.YYYY"
+          keyboardType="number-pad"
+          value={dob}
+          onChangeText={edit('dob', (v: string) => setDob(formatDateInput(v)))}
+          maxLength={10}
+        />
       </Card>
 
       <Card style={{ marginTop: 14 }}>
@@ -273,7 +349,7 @@ function KycForm({ onCancel }: { onCancel?: () => void }) {
       </Card>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Button title={t('kyc.submit')} onPress={submit} loading={busy} disabled={uploading || !allPhotos || digits.length !== 13 || fullName.trim().length < 3 || plate.trim().length < 3} style={{ marginTop: 16 }} />
+      <Button title={t('kyc.submit')} onPress={submit} loading={busy} disabled={uploading || scan === 'reading' || !allPhotos || digits.length !== 13 || fullName.trim().length < 3 || plate.trim().length < 3 || (!lifetime && expiry.length !== 10)} style={{ marginTop: 16 }} />
       {!allPhotos ? <Text style={styles.note}>{t('kyc.missingPhotos')}</Text> : null}
       <Text style={styles.note}>{t('kyc.privacy')}</Text>
     </KeyboardAwareScrollView>
@@ -305,4 +381,14 @@ const useStyles = makeStyles((colors, shadow) => ({
   reasonText: { color: colors.danger, fontWeight: '700', fontSize: 15, lineHeight: 21 },
   row: { fontSize: 15, color: colors.text, marginTop: 4, lineHeight: 21 },
   meta: { fontSize: 13, color: colors.muted, marginTop: 8 },
+  scanBox: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderRadius: radius.md, padding: 12, marginBottom: 14 },
+  scanInfo: { backgroundColor: colors.primarySoft },
+  scanWarn: { backgroundColor: colors.dangerSoft },
+  scanText: { flexShrink: 1, flexGrow: 1, flexBasis: 200, fontSize: 13, lineHeight: 18, color: colors.text, fontWeight: '600' },
+  scanBtn: { color: colors.primary, fontWeight: '800', fontSize: 14 },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, marginTop: -4 },
+  checkBox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  checkBoxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkMark: { color: '#fff', fontWeight: '900', fontSize: 13 },
+  checkText: { fontSize: 14, color: colors.text, fontWeight: '600' },
 }));
