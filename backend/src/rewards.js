@@ -8,7 +8,15 @@
 //   Only apps that understand it (X-SR-Features: rewards, Rider 2.3+) get it, so older apps never show a fare that differs.
 //
 // CAPTAIN CHALLENGE (like Careem / Yango "quests")
-//   Weekly (Mon 00:00 - Sun 23:59 PKT) tiers: 10 rides -> Rs 200, 20 rides -> +Rs 300, 30 rides -> +Rs 500 (Rs 1,000 max).
+//   Tiers: 10 rides -> Rs 200, 20 rides -> +Rs 300, 30 rides -> +Rs 500 (Rs 1,000 max) per challenge cycle.
+//   PER-CAPTAIN WINDOW (fix 19 Dec 2026): every captain has their OWN cycle, not the calendar week. Cycle 1 starts at
+//   00:00 PKT on the day they became a captain (captainSince = first KYC approval; falls back to kyc.reviewedAt when
+//   approved, else the account's createdAt) and cycles repeat back to back: day = 24 h, week = 7 days, month = 30 days
+//   (fixed 30, not calendar months, so every cycle is the same length). A captain approved today sees "7 days left",
+//   one approved 5 days ago "2 days left"; when a cycle ends a fresh one starts for that captain only.
+//   periodKey = 'cap:<period>:<cycle start day PKT>' (unique per captain via the captain+periodKey+tier index).
+//   Migration: bonuses credited before this fix used calendar keys ('week:2026-12-14'). A tier already paid under an
+//   old key inside the captain's current cycle counts as credited for that cycle, so it is never paid twice.
 //   A ride counts when completed, at least `captainMinKm` long, and at most `captainMaxPerRider` rides with the same rider
 //   count per period (stops two friends farming rides). Each tier is credited once (unique index on CaptainBonus).
 //
@@ -33,6 +41,10 @@ const DEFAULTS = Object.freeze({
   captainMinKm: 1, captainMaxPerRider: 3,
 });
 const PERIODS = ['day', 'week', 'month'];
+const CYCLE_DAYS = { day: 1, week: 7, month: 30 };
+const DAY = 864e5, PK = 5 * 3600e3;
+const pkMidnightOf = t => new Date(Math.floor((new Date(t).getTime() + PK) / DAY) * DAY - PK);
+const isCycleKey = k => typeof k === 'string' && k.startsWith('cap:');
 const bad = msg => Object.assign(new Error(msg), { status: 400 });
 const int = v => Math.round(Number(v));
 
@@ -136,6 +148,23 @@ function periodInfo(period, now = Date.now()) {
   return { period: p, from, to, key: `${p}:${pkDayKey(from)}` };
 }
 
+/** When this captain's challenge clock starts: first approval as a captain, else KYC approval time, else account creation. */
+function captainStart(u, now = Date.now()) {
+  const pick = [u && u.captainSince, u && u.kyc && u.kyc.status === 'approved' && u.kyc.reviewedAt, u && u.createdAt]
+    .map(d => (d ? new Date(d).getTime() : NaN)).find(Number.isFinite);
+  return new Date(Number.isFinite(pick) ? Math.min(pick, now) : now);
+}
+/** The captain's own current cycle: cycles of 1 / 7 / 30 days starting 00:00 PKT on their start day. Pure. */
+function captainWindow(start, period, now = Date.now()) {
+  const p = PERIODS.includes(period) ? period : 'week';
+  const len = CYCLE_DAYS[p] * DAY;
+  const s0 = pkMidnightOf(start || now).getTime();
+  const k = Math.max(0, Math.floor((now - s0) / len));
+  const from = new Date(s0 + k * len), to = new Date(s0 + (k + 1) * len);
+  return { period: p, from, to, key: `cap:${p}:${pkDayKey(from)}`, cycle: k + 1, cycleDays: CYCLE_DAYS[p], startedAt: new Date(s0),
+    daysLeft: Math.max(0, Math.ceil((to.getTime() - now) / DAY)), msLeft: Math.max(0, to.getTime() - now) };
+}
+
 // ---------------- phone hash (abuse guard) ----------------
 const salt = () => process.env.REWARD_SALT || process.env.JWT_SECRET || 'skarduride';
 const phoneHash = phone => crypto.createHmac('sha256', salt()).update('welcome:' + String(phone || '').replace(/\D/g, '')).digest('hex');
@@ -183,25 +212,51 @@ async function consumeWelcome(ride, rider) {
 }
 
 // ---------------- captain ----------------
-async function captainChallenge(captainId, cfg, now = Date.now()) {
+const CAP_FIELDS = 'captainSince createdAt kyc.status kyc.reviewedAt';
+/** Load the fields the window needs; remember captainSince the first time an approved captain is seen (so a later
+ *  re-review never moves their cycle). Accepts a user id or an already-loaded user. */
+async function captainUser(captainOrId) {
+  let u = captainOrId && captainOrId._id && (captainOrId.createdAt || captainOrId.captainSince) ? captainOrId : null;
+  const id = u ? u._id : captainOrId;
+  if (!u) u = await User.findById(id).select(CAP_FIELDS).lean();
+  if (u && !u.captainSince && u.kyc && u.kyc.status === 'approved') {
+    const since = captainStart(u);
+    await User.updateOne({ _id: id, captainSince: null }, { $set: { captainSince: since } }).catch(() => {});
+    u = { ...(u.toObject ? u.toObject() : u), captainSince: since };
+  }
+  return { id, user: u };
+}
+/** Bonuses that belong to this cycle: its own key + old calendar-key bonuses credited inside it (migration). */
+async function cycleBonuses(captainId, pi) {
+  return CaptainBonus.find({ captain: captainId, $or: [
+    { periodKey: pi.key },
+    { periodKey: { $not: /^cap:/ }, createdAt: { $gte: pi.from, $lt: pi.to } },
+  ] }).lean();
+}
+async function captainChallenge(captainOrId, cfg, now = Date.now()) {
   cfg = cfg || await getConfig();
-  const pi = periodInfo(cfg.captainPeriod, now);
+  const { id: captainId, user } = await captainUser(captainOrId);
+  const pi = captainWindow(captainStart(user, now), cfg.captainPeriod, now);
   const [rides, bonuses] = await Promise.all([
     Ride.find({ captain: captainId, status: 'completed', 'times.completed': { $gte: pi.from, $lt: pi.to } }).select('passenger distanceKm times createdAt').lean(),
-    CaptainBonus.find({ captain: captainId, periodKey: pi.key }).lean(),
+    cycleBonuses(captainId, pi),
   ]);
   const count = qualifyingCount(rides, cfg);
   const prog = challengeProgress(count, cfg.captainTiers);
-  return { enabled: !!cfg.captainEnabled, period: pi.period, from: pi.from, to: pi.to, key: pi.key, completed: rides.length, ...prog,
+  const paidTiers = [...new Set(bonuses.map(b => b.tier))];
+  return { enabled: !!cfg.captainEnabled, period: pi.period, from: pi.from, to: pi.to, key: pi.key,
+    // server-computed countdown (19 Dec 2026): old apps compute days from `to`, new apps may use these directly
+    endsAt: pi.to, startsAt: pi.from, daysLeft: pi.daysLeft, cycle: pi.cycle, cycleDays: pi.cycleDays, perCaptain: true,
+    completed: rides.length, ...prog, paidTiers,
     credited: bonuses.reduce((s, b) => s + b.amount, 0), minKm: cfg.captainMinKm, maxPerRider: cfg.captainMaxPerRider };
 }
-/** After a ride completes: credit every newly reached tier (once). Returns the new CaptainBonus docs. */
+/** After a ride completes: credit every newly reached tier (once per captain cycle). Returns the new CaptainBonus docs. */
 async function creditCaptain(captainId, ride, cfg) {
   cfg = cfg || await getConfig();
   if (!cfg.captainEnabled) return [];
   const ch = await captainChallenge(captainId, cfg, new Date((ride.times && ride.times.completed) || Date.now()).getTime());
   const out = [];
-  for (const t of ch.tiers.filter(x => x.reached && x.bonus > 0)) {
+  for (const t of ch.tiers.filter(x => x.reached && x.bonus > 0 && !ch.paidTiers.includes(x.rides))) {
     try {
       out.push(await CaptainBonus.create({ captain: captainId, period: ch.period, periodKey: ch.key, tier: t.rides, amount: t.bonus, rides: ch.count, ride: ride._id }));
     } catch (e) { if (!(e && e.code === 11000)) throw e; } // already credited
@@ -269,16 +324,18 @@ async function report(period = 'month', now = Date.now()) {
   // usage per rider counts all-time welcome rides (not only this period)
   const allTime = await Ride.aggregate([{ $match: { status: 'completed', 'reward.kind': 'welcome', passenger: { $in: [...new Map(discRides.map(r => [String(r.passenger), r.passenger])).values()] } } }, { $group: { _id: '$passenger', n: { $sum: 1 } } }]);
   const usedAll = Object.fromEntries(allTime.map(x => [String(x._id), x.n]));
-  // live challenge progress for captains active in the current window
-  const pi = periodInfo(cfg.captainPeriod, now);
-  const active = await Ride.aggregate([{ $match: { status: 'completed', captain: { $ne: null }, 'times.completed': { $gte: pi.from, $lt: pi.to } } }, { $group: { _id: '$captain', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 30 }]);
-  const activeUsers = await User.find({ _id: { $in: active.map(a => a._id) } }).select('name phone').lean();
+  // live challenge progress: every captain has their own cycle, so look at anyone with a ride in the last cycle length
+  const len = (CYCLE_DAYS[cfg.captainPeriod] || 7) * DAY;
+  const since = new Date(now - len);
+  const active = await Ride.aggregate([{ $match: { status: 'completed', captain: { $ne: null }, 'times.completed': { $gte: since } } }, { $group: { _id: '$captain', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 60 }]);
+  const activeUsers = await User.find({ _id: { $in: active.map(a => a._id) } }).select('name phone ' + CAP_FIELDS).lean();
   const au = Object.fromEntries(activeUsers.map(u => [String(u._id), u]));
-  const progress = await Promise.all(active.map(async a => {
-    const ch = await captainChallenge(a._id, cfg, now);
-    const u = au[String(a._id)] || {};
-    return { id: a._id, name: u.name || '(deleted)', phone: u.phone || '', completed: ch.completed, counted: ch.count, next: ch.next, earned: ch.credited };
-  }));
+  const progress = (await Promise.all(active.map(async a => {
+    const u = au[String(a._id)];
+    const ch = await captainChallenge(u || a._id, cfg, now);
+    return { id: a._id, name: (u && u.name) || '(deleted)', phone: (u && u.phone) || '', completed: ch.completed, counted: ch.count, next: ch.next, earned: ch.credited,
+      from: ch.from, to: ch.to, daysLeft: ch.daysLeft, cycle: ch.cycle };
+  }))).filter(x => x.completed > 0).sort((a, b) => b.counted - a.counted).slice(0, 30);
   return {
     period: rg.period, from: rg.from, to: rg.to, config: cfg,
     totals: {
@@ -294,13 +351,13 @@ async function report(period = 'month', now = Date.now()) {
       .sort((a, b) => b.discount - a.discount).slice(0, 200),
     captains: Object.entries(caps).map(([id, x]) => ({ id, name: (um[id] || {}).name || '(deleted)', phone: (um[id] || {}).phone || '', bonuses: x.bonuses, amount: x.amount, paid: x.paid, tiers: x.tiers.sort((a, b) => a - b) }))
       .sort((a, b) => b.amount - a.amount).slice(0, 200),
-    challenge: { period: pi.period, from: pi.from, to: pi.to, captains: progress },
+    challenge: { period: cfg.captainPeriod, perCaptain: true, cycleDays: CYCLE_DAYS[cfg.captainPeriod] || 7, from: since, to: new Date(now), captains: progress },
     recentBonuses: bonuses.slice(0, 30).map(b => ({ id: b._id, captain: (um[String(b.captain)] || {}).name || '(deleted)', amount: b.amount, tier: b.tier, periodKey: b.periodKey, at: b.createdAt, paid: !!b.payout })),
   };
 }
 
 module.exports = {
   DEFAULTS, PERIODS, getConfig, saveConfig, validate, normalize,
-  welcomeDiscount, riderPays, discountOwed, qualifyingCount, challengeProgress, periodInfo, phoneHash,
+  welcomeDiscount, riderPays, discountOwed, qualifyingCount, challengeProgress, periodInfo, captainStart, captainWindow, CYCLE_DAYS, isCycleKey, phoneHash,
   welcomeUsed, riderStatus, applyWelcome, consumeWelcome, captainChallenge, creditCaptain, captainRewardsDue, rewardsDueByCaptain, bonusHistory, report,
 };

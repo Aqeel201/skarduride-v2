@@ -38,6 +38,23 @@ export function daysLeft(to: string | Date, now = Date.now()): number | null {
   if (!Number.isFinite(t)) return null; // unparseable date: hide the countdown rather than show "NaN days"
   return Math.max(0, Math.ceil((t - now) / 864e5));
 }
+/** Days left in THIS captain's own cycle (19 Dec 2026 fix: the server sends each captain's own window, so a new
+ *  captain sees the full 7 days). Counts from the end time (`endsAt`, or `to` from older servers) so it stays right
+ *  while the screen is open; the server's `daysLeft` is only a fallback when the end time is missing. */
+export function challengeDaysLeft(ch: Pick<CaptainChallenge, 'to'> & { endsAt?: string; daysLeft?: number }, now = Date.now()): number | null {
+  const d = daysLeft(ch.endsAt ?? ch.to, now);
+  if (d != null) return d;
+  return typeof ch.daysLeft === 'number' && Number.isFinite(ch.daysLeft) ? Math.max(0, ch.daysLeft) : null;
+}
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Fri 25 Dec" in Pakistan time (cycles start at 00:00 PKT), no Intl needed. null when unparseable. */
+export function challengeEndLabel(to: string | Date | undefined | null): string | null {
+  const t = to == null ? NaN : new Date(to).getTime();
+  if (!Number.isFinite(t)) return null;
+  const pk = new Date(t + 5 * 3600e3);
+  return `${WD[pk.getUTCDay()]} ${pk.getUTCDate()} ${MO[pk.getUTCMonth()]}`;
+}
 /** Message key + params for the challenge card headline (playful, changes as the captain gets closer). */
 export function challengeHeadline(ch: Pick<CaptainChallenge, 'count' | 'next' | 'done' | 'earned'>): { key: 'rw.c.start' | 'rw.c.close' | 'rw.c.left' | 'rw.c.done'; n?: number; bonus?: number } {
   if (ch.done || !ch.next) return { key: 'rw.c.done', bonus: ch.earned };

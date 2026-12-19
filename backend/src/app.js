@@ -1164,6 +1164,7 @@ app.post('/api/admin/kyc/:id/approve', requireAdmin, wrap(async (req, res) => {
   const autoFails = auto && Array.isArray(auto.checks) ? auto.checks.filter(c => c.status === 'fail' && ['expiry', 'duplicate', 'ocrDuplicate', 'age'].includes(c.key)) : [];
   if (autoFails.length && req.body.confirm !== true) return res.status(409).json({ error: 'Auto-check found: ' + autoFails.map(c => c.label).join('; ') + '. Look at the photos and confirm to approve anyway.', code: 'confirm_needed', checks: autoFails });
   u.kyc.status = 'approved'; u.kyc.reason = ''; u.kyc.reviewedAt = new Date(); u.isCaptain = true;
+  if (!u.captainSince) u.captainSince = u.kyc.reviewedAt; // first approval starts this captain's own challenge cycles
   await u.save();
   res.json({ ok: true, driver: adminKycRow(u) });
 }));

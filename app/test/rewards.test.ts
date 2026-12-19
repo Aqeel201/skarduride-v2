@@ -1,7 +1,7 @@
 // v2.3 P5 rewards: app-side helpers (node --test test/)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captainMoney, challengeBar, challengeHeadline, confettiPieces, daysLeft, onceTracker, optionPrice, ridePrice, showWelcome, welcomeDots } from '../src/rewards/logic.ts';
+import { captainMoney, challengeBar, challengeDaysLeft, challengeEndLabel, challengeHeadline, confettiPieces, daysLeft, onceTracker, optionPrice, ridePrice, showWelcome, welcomeDots } from '../src/rewards/logic.ts';
 import { keysForPush } from '../src/live/policy.ts';
 import { en, ur } from '../src/i18n/strings.ts';
 
@@ -74,4 +74,23 @@ test('reward copy exists in English and Roman Urdu with the same placeholders', 
     assert.ok((ur as any)[k], k); assert.equal(ph((ur as any)[k]), ph((en as any)[k]), k);
   }
   assert.equal(ur['rw.w.title'], '{n} rides pe {amount} off 🎉');
+});
+
+test('challenge countdown uses the captain\'s own cycle end (19 Dec 2026 fix)', () => {
+  const now = Date.parse('2026-12-19T09:47:00Z'); // Sat 19 Dec 14:47 PKT
+  // new captain: cycle 00:00 PKT today -> 00:00 PKT Sat 26 Dec
+  assert.equal(challengeDaysLeft({ to: '2026-12-25T19:00:00.000Z', endsAt: '2026-12-25T19:00:00.000Z', daysLeft: 7 }, now), 7);
+  // captain who started 5 days ago: cycle ends 00:00 PKT Mon 21 Dec
+  assert.equal(challengeDaysLeft({ to: '2026-12-20T19:00:00.000Z' }, now), 2);
+  // endsAt wins over the old `to`; server daysLeft only when no usable end time
+  assert.equal(challengeDaysLeft({ to: '2026-12-20T19:00:00.000Z', endsAt: '2026-12-25T19:00:00.000Z' }, now), 7);
+  assert.equal(challengeDaysLeft({ to: 'garbage', daysLeft: 4 }, now), 4);
+  assert.equal(challengeDaysLeft({ to: 'garbage' }, now), null);
+  assert.equal(challengeDaysLeft({ to: '2026-12-01T00:00:00Z' }, now), 0);
+});
+test('challenge end label is the Pakistan date the next cycle starts', () => {
+  assert.equal(challengeEndLabel('2026-12-25T19:00:00.000Z'), 'Sat 26 Dec');
+  assert.equal(challengeEndLabel('2026-12-20T19:00:00.000Z'), 'Mon 21 Dec');
+  assert.equal(challengeEndLabel(undefined), null);
+  assert.equal(challengeEndLabel('nope'), null);
 });

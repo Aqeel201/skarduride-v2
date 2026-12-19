@@ -144,8 +144,8 @@ export const CAPTAIN_GUIDE: GuideStep[] = [
     id: 'challenge', icon: '🏆', image: 'captain-08-challenge',
     title: { en: 'Weekly challenge', ur: 'Weekly challenge' },
     body: {
-      en: 'Complete rides to reach the challenge targets and earn a bonus. The card shows each target, the bonus and how many rides you have done. Bonuses come from SkarduRide\'s share, not from riders.',
-      ur: 'Rides complete karke challenge ke targets poore karein aur bonus kamayen. Card par har target, bonus aur aap ki ab tak ki rides nazar aati hain. Bonus SkarduRide ke hisse se milta hai, riders se nahi.',
+      en: 'Complete rides to reach the challenge targets and earn a bonus. Your challenge starts on the day you became a captain and lasts 7 days, then a new one starts. The card shows each target, the bonus, how many rides you have done and the days left. Bonuses come from SkarduRide\'s share, not from riders.',
+      ur: 'Rides complete karke challenge ke targets poore karein aur bonus kamayen. Aap ka challenge us din se shuru hota hai jab aap captain bane, 7 din chalta hai, phir naya shuru hota hai. Card par har target, bonus, aap ki ab tak ki rides aur baqi din nazar aate hain. Bonus SkarduRide ke hisse se milta hai, riders se nahi.',
     },
   },
   {

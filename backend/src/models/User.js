@@ -5,6 +5,8 @@ const UserSchema = new Schema({
   email: { type: String, lowercase: true, trim: true, index: { unique: true, sparse: true } },
   googleId: { type: String, index: { unique: true, sparse: true } },
   isCaptain: { type: Boolean, default: false },
+  // 19 Dec 2026: when this user first became an approved captain. Their own challenge cycles (src/rewards.js) start here.
+  captainSince: { type: Date, default: null },
   vehicle: {
     type: { type: String, enum: ['bike', 'car', 'mini'], default: 'car' },
     model: { type: String, default: '' },

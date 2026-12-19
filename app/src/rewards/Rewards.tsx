@@ -8,7 +8,7 @@ import { useLive } from '../live/useLive';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { BonusItem, CaptainChallenge, Rewards } from '../types';
 import { pkr } from '../utils/format';
-import { challengeBar, challengeHeadline, confettiPieces, daysLeft, welcomeDots } from './logic';
+import { challengeBar, challengeDaysLeft, challengeEndLabel, challengeHeadline, confettiPieces, welcomeDots } from './logic';
 
 const NATIVE = Platform.OS !== 'web';
 
@@ -82,7 +82,8 @@ export function ChallengeCard({ ch, style }: { ch: CaptainChallenge; style?: Sty
   const fill = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(fill, { toValue: bar.fill, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(); }, [bar.fill, fill]);
   const width = fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
-  const d = daysLeft(ch.to);
+  const d = challengeDaysLeft(ch);
+  const ends = challengeEndLabel(ch.endsAt ?? ch.to);
   return (
     <View style={[styles.challenge, style]} testID="challenge-card">
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -109,6 +110,7 @@ export function ChallengeCard({ ch, style }: { ch: CaptainChallenge; style?: Sty
         ))}
       </View>
       <Text style={styles.chFoot}>{t('rw.c.count', { n: ch.count })}{ch.credited > 0 ? `  ·  ${t('rw.c.earned', { amount: pkr(ch.credited) })}` : ''}</Text>
+      {ends ? <Text style={styles.chRule} testID="challenge-ends">{t('rw.c.ends', { date: ends })}</Text> : null}
       <Text style={styles.chRule}>{t('rw.c.rule', { km: ch.minKm, n: ch.maxPerRider })}</Text>
     </View>
   );
