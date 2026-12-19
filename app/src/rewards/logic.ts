@@ -1,6 +1,6 @@
 // v2.3 P5 rewards: pure helpers (no React Native imports, so they run in plain `node --test`).
 // Rider welcome offer (Rs 150 off the first 3 rides) and captain challenge (weekly ride tiers -> bonus).
-import type { CaptainChallenge, FareOption, Ride, WelcomeStatus } from '../types';
+import type { CaptainChallenge, CaptainOffer, FareOption, Ride, WelcomeStatus } from '../types';
 
 /** Price to show: `now` big, `was` struck through (null = no discount). */
 export function optionPrice(o: Pick<FareOption, 'fare' | 'discount' | 'payable'> | undefined | null): { now: number; was: number | null } | null {
@@ -61,6 +61,44 @@ export function challengeHeadline(ch: Pick<CaptainChallenge, 'count' | 'next' | 
   if (ch.count === 0) return { key: 'rw.c.start', n: ch.next.rides, bonus: ch.next.bonus };
   if (ch.next.left <= 2) return { key: 'rw.c.close', n: ch.next.left, bonus: ch.next.bonus };
   return { key: 'rw.c.left', n: ch.next.left, bonus: ch.next.bonus };
+}
+
+// ---------------- 19 Dec 2026: several captain offers at once ----------------
+/** Offers in the order the captain sees them: new-captain welcome first, then shortest (daily) to longest. */
+export function sortOffers(list: CaptainOffer[] | null | undefined): CaptainOffer[] {
+  return [...(list ?? [])].sort((a, b) => Number(b.oneTime) - Number(a.oneTime) || a.days - b.days || a.name.localeCompare(b.name));
+}
+/** Name in the app's language (Roman Urdu name when set). */
+export const offerName = (o: { name?: string; nameUr?: string; offerName?: string; offerNameUr?: string }, lang: string) =>
+  (lang === 'ur' ? o.nameUr || o.offerNameUr : '') || o.name || o.offerName || '';
+/** Time left in this round, from its end time (stays right while the screen is open): minutes / hours under a day. */
+export function offerTimeLeft(o: Pick<CaptainOffer, 'endsAt' | 'to'> & { msLeft?: number }, now = Date.now()): { unit: 'min' | 'h' | 'd'; n: number } | null {
+  const end = new Date(o.endsAt ?? o.to).getTime();
+  const ms = Number.isFinite(end) ? end - now : typeof o.msLeft === 'number' ? o.msLeft : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const left = Math.max(0, ms);
+  if (left < 3600e3) return { unit: 'min', n: Math.max(1, Math.ceil(left / 60e3)) };
+  if (left < 864e5) return { unit: 'h', n: Math.ceil(left / 3600e3) };
+  return { unit: 'd', n: Math.ceil(left / 864e5) };
+}
+/** What happens when the round ends: next round (date or "midnight"), or one-time end date. */
+export function offerNextLine(o: Pick<CaptainOffer, 'oneTime' | 'days' | 'nextStartsAt' | 'endsAt' | 'to'>): { key: 'rw.o.nextAt' | 'rw.o.nextTonight' | 'rw.o.oneTime'; date?: string } | null {
+  if (o.oneTime) { const d = challengeEndLabel(o.endsAt ?? o.to); return d ? { key: 'rw.o.oneTime', date: d } : null; }
+  if (o.days === 1) return { key: 'rw.o.nextTonight' };
+  const d = challengeEndLabel(o.nextStartsAt ?? o.endsAt ?? o.to);
+  return d ? { key: 'rw.o.nextAt', date: d } : null;
+}
+const hh = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
+/** "5pm–9pm" for an offer's peak hours (PKT). */
+export const peakLabel = (h: { from: number; to: number } | null | undefined) => (h ? { from: hh(h.from), to: hh(h.to) } : null);
+/** Celebration text for the bonuses one ride unlocked (one offer: its name; several: how many). */
+export function bonusCelebration(list: { amount: number; tier: number; offerName?: string; offerNameUr?: string }[], lang: string):
+  { total: number; key: 'rw.cel.bonusSub' | 'rw.cel.bonusSubOffer' | 'rw.cel.bonusSubMany'; params: Record<string, string | number> } | null {
+  if (!list.length) return null;
+  const total = list.reduce((s, b) => s + b.amount, 0);
+  if (list.length > 1) return { total, key: 'rw.cel.bonusSubMany', params: { count: list.length } };
+  const b = list[0], name = offerName(b, lang);
+  return name ? { total, key: 'rw.cel.bonusSubOffer', params: { name, n: b.tier } } : { total, key: 'rw.cel.bonusSub', params: { n: b.tier } };
 }
 
 /** Celebrate each ride / bonus only once, even if the screen re-renders or polls bring the same ride back. */

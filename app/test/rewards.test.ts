@@ -94,3 +94,42 @@ test('challenge end label is the Pakistan date the next cycle starts', () => {
   assert.equal(challengeEndLabel(undefined), null);
   assert.equal(challengeEndLabel('nope'), null);
 });
+
+// ---- 19 Dec 2026: several captain offers at once ----
+import { bonusCelebration, offerName, offerNextLine, offerTimeLeft, peakLabel, sortOffers } from '../src/rewards/logic.ts';
+const mkOffer = (id: string, days: number, oneTime = false, name = id) => ({
+  id, name, nameUr: name + ' (ur)', kind: oneTime ? 'welcome' : 'quest', oneTime, days, hours: null, period: 'x', key: 'k', round: 1,
+  from: '2026-12-18T19:00:00.000Z', to: '2026-12-25T19:00:00.000Z', startsAt: '2026-12-18T19:00:00.000Z', endsAt: '2026-12-25T19:00:00.000Z',
+  nextStartsAt: oneTime ? null : '2026-12-25T19:00:00.000Z', daysLeft: 7, msLeft: 0, completed: 0, count: 0, tiers: [], next: null, progress: 0, earned: 0, max: 0, done: false, paidTiers: [], credited: 0,
+} as any);
+test('offers: welcome first, then shortest to longest; empty / missing list is safe', () => {
+  const list = [mkOffer('weekly', 7), mkOffer('month', 30), mkOffer('welcome', 7, true), mkOffer('daily', 1)];
+  assert.deepEqual(sortOffers(list).map(o => o.id), ['welcome', 'daily', 'weekly', 'month']);
+  assert.deepEqual(sortOffers(undefined), []);
+  assert.equal(list[0].id, 'weekly'); // input not mutated
+});
+test('offers: time left in minutes / hours under a day, days after that', () => {
+  const now = Date.parse('2026-12-19T09:47:00Z'); // 14:47 PKT
+  assert.deepEqual(offerTimeLeft({ endsAt: '2026-12-19T19:00:00Z', to: '' }, now), { unit: 'h', n: 10 }); // daily ends at midnight PKT
+  assert.deepEqual(offerTimeLeft({ endsAt: '2026-12-19T10:07:00Z', to: '' }, now), { unit: 'min', n: 20 });
+  assert.deepEqual(offerTimeLeft({ endsAt: '2026-12-25T19:00:00Z', to: '' }, now), { unit: 'd', n: 7 });
+  assert.deepEqual(offerTimeLeft({ endsAt: 'bad', to: 'bad', msLeft: 2 * 3600e3 }, now), { unit: 'h', n: 2 });
+  assert.equal(offerTimeLeft({ endsAt: 'bad', to: 'bad' }, now), null);
+});
+test('offers: next round line (daily = midnight, weekly = date, one-time = end date)', () => {
+  assert.deepEqual(offerNextLine(mkOffer('daily', 1)), { key: 'rw.o.nextTonight' });
+  assert.deepEqual(offerNextLine(mkOffer('weekly', 7)), { key: 'rw.o.nextAt', date: 'Sat 26 Dec' });
+  assert.deepEqual(offerNextLine(mkOffer('welcome', 7, true)), { key: 'rw.o.oneTime', date: 'Sat 26 Dec' });
+});
+test('offers: names in the app language, peak hours label, celebration for one or several bonuses', () => {
+  assert.equal(offerName({ name: 'Daily quest', nameUr: 'Aaj ka quest' }, 'ur'), 'Aaj ka quest');
+  assert.equal(offerName({ name: 'Daily quest', nameUr: '' }, 'ur'), 'Daily quest');
+  assert.equal(offerName({ offerName: 'Weekly challenge', offerNameUr: 'Hafta-war' }, 'en'), 'Weekly challenge');
+  assert.deepEqual(peakLabel({ from: 17, to: 21 }), { from: '5pm', to: '9pm' });
+  assert.deepEqual(peakLabel({ from: 0, to: 12 }), { from: '12am', to: '12pm' });
+  assert.equal(peakLabel(null), null);
+  assert.deepEqual(bonusCelebration([{ amount: 50, tier: 6, offerName: 'Daily quest' }], 'en'), { total: 50, key: 'rw.cel.bonusSubOffer', params: { name: 'Daily quest', n: 6 } });
+  assert.deepEqual(bonusCelebration([{ amount: 30, tier: 3, offerName: 'Daily quest' }, { amount: 200, tier: 10, offerName: 'Weekly challenge' }], 'en'), { total: 230, key: 'rw.cel.bonusSubMany', params: { count: 2 } });
+  assert.deepEqual(bonusCelebration([{ amount: 200, tier: 10 }], 'en'), { total: 200, key: 'rw.cel.bonusSub', params: { n: 10 } }); // older server: no offer name
+  assert.equal(bonusCelebration([], 'en'), null);
+});

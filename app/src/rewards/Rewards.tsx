@@ -6,9 +6,9 @@ import { api } from '../api/client';
 import { useT } from '../i18n/LanguageContext';
 import { useLive } from '../live/useLive';
 import { makeStyles, radius, useTheme } from '../theme';
-import type { BonusItem, CaptainChallenge, Rewards } from '../types';
+import type { BonusItem, CaptainChallenge, CaptainOffer, Rewards } from '../types';
 import { pkr } from '../utils/format';
-import { challengeBar, challengeDaysLeft, challengeEndLabel, challengeHeadline, confettiPieces, welcomeDots } from './logic';
+import { challengeBar, challengeDaysLeft, challengeEndLabel, challengeHeadline, confettiPieces, offerName, offerNextLine, offerTimeLeft, peakLabel, sortOffers, welcomeDots } from './logic';
 
 const NATIVE = Platform.OS !== 'web';
 
@@ -116,15 +116,80 @@ export function ChallengeCard({ ch, style }: { ch: CaptainChallenge; style?: Sty
   );
 }
 
-export function BonusList({ items }: { items: BonusItem[] }) {
+/** 19 Dec 2026: one bonus offer (Daily quest / Weekly challenge / New captain welcome / admin-made). Several run at once. */
+export function OfferCard({ o, style }: { o: CaptainOffer; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const { t, lang } = useT();
+  const bar = challengeBar(o);
+  const h = challengeHeadline(o);
+  const fill = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(fill, { toValue: bar.fill, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(); }, [bar.fill, fill]);
+  const width = fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
+  const left = offerTimeLeft(o);
+  const nextLine = offerNextLine(o);
+  const peak = peakLabel(o.hours);
+  const icon = o.oneTime ? '🎉' : o.days === 1 ? '☀️' : '🏆';
+  return (
+    <View style={[styles.challenge, o.oneTime && styles.offerWelcome, style]} testID={`offer-${o.id}`}>
+      {o.oneTime ? <View style={styles.newBadge}><Text style={styles.newBadgeText}>{t('rw.o.newBadge')}</Text></View> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={[styles.chKicker, { flex: 1 }]} numberOfLines={1}>{icon} {offerName(o, lang).toUpperCase()}</Text>
+        <Text style={styles.chDays}>{o.done ? t('rw.c.allDone') : !left ? '' : left.unit === 'min' ? t('rw.o.minsLeft', { n: left.n }) : left.unit === 'h' ? t('rw.o.hoursLeft', { n: left.n }) : left.n <= 1 ? t('rw.c.lastDay') : t('rw.c.days', { n: left.n })}</Text>
+      </View>
+      <Text style={styles.chHead}>{t(h.key, { n: h.n ?? 0, bonus: pkr(h.bonus ?? 0) })}</Text>
+      <View style={styles.track}>
+        <Animated.View style={[styles.trackFill, { width, backgroundColor: o.done ? colors.success : colors.accent }]} />
+        {bar.marks.map(m => (
+          <View key={m.rides} style={[styles.mark, { left: `${Math.min(97, m.at * 100)}%` }]}>
+            <View style={[styles.markDot, m.reached && { backgroundColor: colors.success, borderColor: colors.success }]}>
+              <Text style={styles.markDotText}>{m.reached ? '✓' : ''}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+      <View style={styles.tiers}>
+        {bar.marks.map(m => (
+          <View key={m.rides} style={[styles.tier, m.reached && styles.tierDone]}>
+            <Text style={[styles.tierRides, m.reached && { color: colors.success }]}>{t('rw.c.rides', { n: m.rides })}</Text>
+            <Text style={[styles.tierBonus, m.reached && { color: colors.success }]}>{m.reached ? '✓ ' : '+'}{pkr(m.bonus)}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={styles.chFoot}>{t('rw.c.count', { n: o.count })}{o.credited > 0 ? `  ·  ${t('rw.c.earned', { amount: pkr(o.credited) })}` : ''}</Text>
+      {peak ? <Text style={styles.chRule}>⏰ {t('rw.o.peak', peak)}</Text> : null}
+      {nextLine ? <Text style={styles.chRule} testID={`offer-${o.id}-next`}>{t(nextLine.key, { date: nextLine.date ?? '' })}{!o.oneTime && o.days > 1 ? `  ·  ${t('rw.o.round', { n: o.round })}` : ''}</Text> : null}
+    </View>
+  );
+}
+
+/** All running offers as cards (welcome first, then daily, weekly, longer). Falls back to nothing when none. */
+export function OffersList({ offers, minKm, maxPerRider, style }: { offers: CaptainOffer[]; minKm?: number; maxPerRider?: number; style?: StyleProp<ViewStyle> }) {
   const styles = useStyles();
   const { t } = useT();
+  const list = sortOffers(offers);
+  if (!list.length) return null;
+  return (
+    <View style={style} testID="offers-list">
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+        <Text style={styles.offersTitle}>🎁 {t('rw.o.title')}</Text>
+        <Text style={styles.chDays}>{t('rw.o.count', { n: list.length })}</Text>
+      </View>
+      {list.map(o => <OfferCard key={o.id} o={o} style={{ marginBottom: 10 }} />)}
+      {minKm != null && maxPerRider != null ? <Text style={[styles.chRule, { marginTop: 0 }]}>{t('rw.o.rule', { km: minKm, n: maxPerRider })}</Text> : null}
+    </View>
+  );
+}
+
+export function BonusList({ items }: { items: BonusItem[] }) {
+  const styles = useStyles();
+  const { t, lang } = useT();
   if (!items.length) return null;
   return (
     <View style={{ marginTop: 8 }} testID="bonus-history">
       {items.slice(0, 5).map(b => (
         <View key={b.id} style={styles.bonusRow}>
-          <Text style={styles.bonusMain} numberOfLines={1}>🏆 {t('rw.c.bonusRow', { n: b.tier })}</Text>
+          <Text style={styles.bonusMain} numberOfLines={1}>🏆 {b.offerName ? t('rw.c.bonusRowOffer', { name: offerName(b, lang), n: b.tier }) : t('rw.c.bonusRow', { n: b.tier })}</Text>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.bonusAmt}>+{pkr(b.amount)}</Text>
             <Text style={styles.bonusState}>{b.paid ? t('rw.paid') : t('rw.due')}</Text>
@@ -229,6 +294,10 @@ const useStyles = makeStyles((colors, shadow) => ({
   tierBonus: { fontSize: 15, fontWeight: '900', color: colors.text, marginTop: 2 },
   chFoot: { fontSize: 13, color: colors.text, fontWeight: '700', marginTop: 10 },
   chRule: { fontSize: 11, color: colors.subtle, marginTop: 3 },
+  offersTitle: { fontSize: 13, fontWeight: '900', color: colors.text, letterSpacing: 0.3 },
+  offerWelcome: { borderColor: colors.warningBorder, backgroundColor: colors.accentSoft },
+  newBadge: { alignSelf: 'flex-start', backgroundColor: colors.accent, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 3, marginBottom: 8 },
+  newBadgeText: { fontSize: 11, fontWeight: '900', color: '#1B1300', letterSpacing: 0.4 },
   bonusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
   bonusMain: { color: colors.text, fontWeight: '600', flex: 1 },
   bonusAmt: { color: colors.success, fontWeight: '800' },

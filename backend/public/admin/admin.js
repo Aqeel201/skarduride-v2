@@ -596,11 +596,48 @@
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
-  const PER_WORD = { day: 'day', week: 'week', month: 'month' };
+  // 19 Dec 2026: several captain offers run at once (Daily quest, Weekly challenge, New captain welcome, your own)
   function tierRow(t, i) {
-    return `<div class="tier-row" data-tier="${i}"><label>Rides<input type="number" min="1" max="500" name="rides" value="${esc(t.rides)}" /></label><label>Bonus (Rs)<input type="number" min="0" max="20000" step="10" name="bonus" value="${esc(t.bonus)}" /></label><button class="mini danger" data-tier-del="${i}" title="Remove tier">✕</button></div>`;
+    return `<div class="tier-row" data-tier="${i}"><label>Rides<input type="number" min="1" max="500" name="rides" value="${esc(t.rides)}" /></label><label>Bonus (Rs)<input type="number" min="0" max="20000" step="10" name="bonus" value="${esc(t.bonus)}" /></label><button class="mini danger" data-tier-del="${i}" title="Remove tier" type="button">✕</button></div>`;
+  }
+  const LENGTHS = [[1, '1 day (today, midnight to midnight)'], [3, '3 days'], [7, '7 days'], [30, '30 days']];
+  function offerBlock(o) {
+    const custom = !LENGTHS.some(([d]) => d === o.days);
+    const hrs = o.hours || {};
+    const hourOpts = v => `<option value="" ${v == null ? 'selected' : ''}>—</option>` + Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${v === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+    return `<div class="rw-offer" data-offer="${esc(o.id || '')}">
+      <div class="rw-offer-head"><label class="switch"><input type="checkbox" name="enabled" ${o.enabled !== false ? 'checked' : ''}/> On</label>
+        <b>${o.oneTime ? '🎉' : o.days === 1 ? '☀️' : '🏆'} ${esc(o.name || 'New offer')}</b>
+        <button class="mini danger" type="button" data-offer-del title="Remove offer">Remove</button></div>
+      <div class="form">
+        <label>Name (English)<input name="name" maxlength="40" value="${esc(o.name || '')}" /></label>
+        <label>Name (Roman Urdu)<input name="nameUr" maxlength="40" value="${esc(o.nameUr || '')}" /></label>
+        <label>Length<select name="len">${LENGTHS.map(([d, l]) => `<option value="${d}" ${!custom && o.days === d ? 'selected' : ''}>${l}</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>Custom…</option></select></label>
+        <label class="${custom ? '' : 'hidden'}" data-custom>Days (1–90)<input name="days" type="number" min="1" max="90" value="${esc(o.days || 7)}" /></label>
+        <label>Peak hours from (PKT)<select name="hFrom">${hourOpts(hrs.from)}</select><span class="hint">Optional: only rides finished in these hours count.</span></label>
+        <label>Peak hours to<select name="hTo">${hourOpts(hrs.to)}</select></label>
+        <label class="check"><input type="checkbox" name="oneTime" ${o.oneTime ? 'checked' : ''}/> One time only: new captains, first round after approval</label>
+      </div>
+      <div class="form tiers-form" data-tiers>${(o.tiers || []).map(tierRow).join('')}</div>
+      <button class="mini" type="button" data-add-tier>+ Add tier</button>
+      <p class="muted small">${o.oneTime ? 'Runs once per captain, from the day they are approved.' : 'Starts again by itself the moment a round ends (each captain\'s own rounds from their approval day; 1-day = today PKT).'} Max per round: <b>${pkr((o.tiers || []).reduce((s, t) => s + (Number(t.bonus) || 0), 0))}</b>.</p>
+    </div>`;
+  }
+  function readOffers() {
+    return [...$('rwOffers').querySelectorAll('.rw-offer')].map(el => {
+      const q = n => el.querySelector(`[name=${n}]`);
+      const len = q('len').value;
+      const hFrom = q('hFrom').value, hTo = q('hTo').value;
+      return {
+        id: el.dataset.offer || undefined, name: q('name').value.trim(), nameUr: q('nameUr').value.trim(), enabled: q('enabled').checked, oneTime: q('oneTime').checked,
+        days: len === 'custom' ? Number(q('days').value) : Number(len),
+        hours: hFrom !== '' && hTo !== '' ? { from: Number(hFrom), to: Number(hTo) } : null,
+        tiers: [...el.querySelectorAll('.tier-row')].map(r => ({ rides: Number(r.querySelector('[name=rides]').value), bonus: Number(r.querySelector('[name=bonus]').value) })),
+      };
+    });
   }
   function renderRewardsConfig(c) {
+    const offers = c.captainOffers || [];
     $('rwConfig').innerHTML = `
       <h3>Settings</h3>
       <form id="rwForm" onsubmit="return false">
@@ -611,32 +648,43 @@
             <label>Rider always pays at least (Rs)<input name="minRiderPays" type="number" min="0" max="500" step="10" value="${esc(c.minRiderPays)}" /><span class="hint">The discount never brings a fare below this.</span></label>
           </div>
         </div>
-        <div class="rw-section full"><h4>🧑‍✈️ Captain challenge <label class="switch"><input type="checkbox" name="captainEnabled" ${c.captainEnabled ? 'checked' : ''}/> On</label></h4>
+        <div class="rw-section full"><h4>🧑‍✈️ Captain bonus offers <label class="switch"><input type="checkbox" name="captainEnabled" ${c.captainEnabled ? 'checked' : ''}/> On</label></h4>
+          <p class="muted small">All offers that are On run at the same time (like Uber / Yango quests) and every ride counts for each of them. Each tier pays once per round.</p>
           <div class="form">
-            <label>Window<select name="captainPeriod">${['day', 'week', 'month'].map(p => `<option value="${p}" ${c.captainPeriod === p ? 'selected' : ''}>${p === 'week' ? 'Weekly (7 days, each captain\'s own cycle)' : p === 'day' ? 'Daily (midnight to midnight)' : 'Monthly (30 days, each captain\'s own cycle)'}</option>`).join('')}</select></label>
             <label>Min ride length (km)<input name="captainMinKm" type="number" min="0" max="20" step="0.5" value="${esc(c.captainMinKm)}" /></label>
-            <label>Max rides per rider<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
+            <label>Max rides per rider (per round)<input name="captainMaxPerRider" type="number" min="1" max="50" value="${esc(c.captainMaxPerRider)}" /><span class="hint">Stops two friends farming rides.</span></label>
           </div>
-          <div id="rwTiers" class="form tiers-form">${c.captainTiers.map(tierRow).join('')}</div>
-          <button class="mini" id="rwAddTier" type="button">+ Add tier</button>
-          <p class="muted small">Each tier pays its own bonus once per ${PER_WORD[c.captainPeriod] || 'week'} cycle. Every captain's cycle starts on the day they were approved and then repeats, so a new captain always gets the full ${c.captainPeriod === 'day' ? 'day' : c.captainPeriod === 'month' ? '30 days' : '7 days'} (e.g. 10 rides → Rs 200, 20 → +Rs 300). Max per captain: <b id="rwMax">${pkr(c.captainTiers.reduce((s, t) => s + t.bonus, 0))}</b>.</p>
+          <div id="rwOffers">${offers.map(offerBlock).join('')}</div>
+          <button class="mini" id="rwAddOffer" type="button">+ Add offer</button> <button class="mini" id="rwResetOffers" type="button">Reset to default offers</button>
         </div>
       </form>
       <div class="form-actions"><span id="rwMsg" class="error"></span><button class="btn" id="rwSave" type="button">Save rewards</button></div>`;
     const form = $('rwForm');
     form.addEventListener('input', () => { rwEditing = true; });
-    $('rwAddTier').onclick = () => { rwEditing = true; const n = $('rwTiers').children.length; if (n >= 5) return; $('rwTiers').insertAdjacentHTML('beforeend', tierRow({ rides: (n + 1) * 10, bonus: 100 }, n)); };
-    $('rwTiers').onclick = e => { const b = e.target.closest('[data-tier-del]'); if (b && $('rwTiers').children.length > 1) { rwEditing = true; b.closest('.tier-row').remove(); } };
-    $('rwSave').onclick = async () => {
-      const f = $('rwForm'), msg = $('rwMsg');
-      const body = {
-        riderEnabled: f.riderEnabled.checked, riderAmount: Number(f.riderAmount.value), riderRides: Number(f.riderRides.value), minRiderPays: Number(f.minRiderPays.value),
-        captainEnabled: f.captainEnabled.checked, captainPeriod: f.captainPeriod.value, captainMinKm: Number(f.captainMinKm.value), captainMaxPerRider: Number(f.captainMaxPerRider.value),
-        captainTiers: [...$('rwTiers').querySelectorAll('.tier-row')].map(r => ({ rides: Number(r.querySelector('[name=rides]').value), bonus: Number(r.querySelector('[name=bonus]').value) })),
-      };
-      msg.className = 'error'; msg.textContent = '';
+    form.addEventListener('change', e => {
+      rwEditing = true;
+      if (e.target.name === 'len') e.target.closest('.rw-offer').querySelector('[data-custom]').classList.toggle('hidden', e.target.value !== 'custom');
+    });
+    $('rwOffers').onclick = e => {
+      const box = e.target.closest('.rw-offer'); if (!box) return;
+      if (e.target.closest('[data-add-tier]')) { rwEditing = true; const t = box.querySelector('[data-tiers]'); const n = t.children.length; if (n < 5) t.insertAdjacentHTML('beforeend', tierRow({ rides: (n + 1) * 5, bonus: 50 }, n)); }
+      const del = e.target.closest('[data-tier-del]'); if (del && box.querySelectorAll('.tier-row').length > 1) { rwEditing = true; del.closest('.tier-row').remove(); }
+      if (e.target.closest('[data-offer-del]') && confirm('Remove this offer? Bonuses already earned stay.')) { rwEditing = true; box.remove(); }
+    };
+    $('rwAddOffer').onclick = () => { rwEditing = true; if ($('rwOffers').children.length >= 8) return; $('rwOffers').insertAdjacentHTML('beforeend', offerBlock({ name: 'Evening rush', nameUr: 'Shaam ka rush', days: 3, enabled: true, hours: { from: 17, to: 21 }, tiers: [{ rides: 5, bonus: 100 }] })); };
+    const save = async body => {
+      const msg = $('rwMsg'); msg.className = 'error'; msg.textContent = '';
       try { await api('/admin/rewards/settings', { method: 'PUT', body: JSON.stringify(body) }); rwEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
       catch (err) { msg.textContent = err.message; }
+    };
+    $('rwResetOffers').onclick = () => { if (confirm('Put back Daily quest, Weekly challenge and New captain welcome? Your own offers are removed. Bonuses already earned stay.')) save({ captainOffers: 'default' }); };
+    $('rwSave').onclick = () => {
+      const f = $('rwForm');
+      save({
+        riderEnabled: f.riderEnabled.checked, riderAmount: Number(f.riderAmount.value), riderRides: Number(f.riderRides.value), minRiderPays: Number(f.minRiderPays.value),
+        captainEnabled: f.captainEnabled.checked, captainMinKm: Number(f.captainMinKm.value), captainMaxPerRider: Number(f.captainMaxPerRider.value),
+        captainOffers: readOffers(),
+      });
     };
   }
   function renderRewards(r, cfg) {
@@ -650,14 +698,14 @@
     ].map(([l, v, hl]) => `<div class="stat ${hl ? 'hl' : ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
     if (!rwEditing || !$('rwForm')) renderRewardsConfig(cfg);
     const ch = r.challenge;
-    $('rwChWindow').textContent = ch.perCaptain ? `· each captain's own ${ch.cycleDays}-day cycle` : `· ${when(ch.from)} → ${when(ch.to)}`;
-    const top = cfg.captainTiers.length ? Math.max(...cfg.captainTiers.map(x => x.rides)) : 1;
-    $('rwChallenge').innerHTML = ch.captains.length ? `
-      <tr><th>Captain</th><th class="num">Completed</th><th class="num">Counted</th><th>Progress</th><th>Next</th><th class="num">Earned</th><th>Cycle ends</th></tr>
-      ${ch.captains.map(c => `<tr><td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td><td class="num">${c.completed}</td><td class="num"><b>${c.counted}</b></td>
-        <td><div class="rw-prog"><i style="width:${Math.min(100, c.counted * 100 / top)}%"></i></div></td>
-        <td>${c.next ? `${c.next.left} more → ${pkr(c.next.bonus)}` : '<span class="rw-tag">all tiers ✓</span>'}</td><td class="num">${c.earned ? `<b style="color:var(--ok)">${pkr(c.earned)}</b>` : '—'}</td><td>${c.to ? `${when(c.to)}<br><small>${c.daysLeft} day(s) left · cycle ${c.cycle}</small>` : '—'}</td></tr>`).join('')}`
-      : '<tr><td class="empty">No completed rides in this window yet</td></tr>';
+    const live = (ch.offers || []).filter(o => o.enabled);
+    $('rwChWindow').textContent = live.length ? `· ${live.length} offer(s) running, each captain's own rounds` : '· no offers on';
+    const cell = o => !o ? '<span class="muted">—</span>' : `<div class="rw-prog"><i style="width:${o.max ? Math.min(100, (o.done ? 100 : (o.count * 100 / Math.max(1, (o.next ? o.next.rides : o.count))))) : 0}%"></i></div>
+      <small>${o.count} rides · ${o.next ? `${o.next.left} more → ${pkr(o.next.bonus)}` : 'all tiers ✓'}${o.credited ? ` · <b style="color:var(--ok)">${pkr(o.credited)}</b>` : ''}<br>${o.days === 1 ? 'today' : `${o.daysLeft} day(s) left · round ${o.round}`}</small>`;
+    $('rwChallenge').innerHTML = ch.captains.length && live.length ? `
+      <tr><th>Captain</th>${live.map(o => `<th>${esc(o.name)}<br><small class="muted">${o.oneTime ? 'one time' : o.days === 1 ? 'daily' : o.days + ' days'}${o.hours ? ` · ${o.hours.from}:00–${o.hours.to}:00` : ''}</small></th>`).join('')}</tr>
+      ${ch.captains.map(c => `<tr><td>${esc(c.name)}<br><small>${esc(c.phone)}</small></td>${live.map(o => `<td>${cell((c.offers || []).find(x => x.id === o.id))}</td>`).join('')}</tr>`).join('')}`
+      : '<tr><td class="empty">No completed rides in the running offers yet</td></tr>';
     $('rwRiderPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
     $('rwRiders').innerHTML = r.riders.length ? `
       <tr><th>Rider</th><th class="num">Discounted rides (period)</th><th class="num">Discount</th><th>Offer used</th><th>Last used</th></tr>
@@ -666,8 +714,8 @@
       : '<tr><td class="empty">No welcome-offer rides in this period</td></tr>';
     $('rwCapPeriod').textContent = '· ' + PERIOD_LABEL[r.period];
     $('rwCaptains').innerHTML = r.captains.length ? `
-      <tr><th>Captain</th><th class="num">Bonuses</th><th>Tiers</th><th class="num">Amount</th><th class="num">Paid out</th></tr>
-      ${r.captains.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.bonuses}</td><td>${x.tiers.map(n => `<span class="rw-tag">${n} rides</span>`).join(' ')}</td>
+      <tr><th>Captain</th><th class="num">Bonuses</th><th>By offer</th><th class="num">Amount</th><th class="num">Paid out</th></tr>
+      ${r.captains.map(x => `<tr><td>${esc(x.name)}<br><small>${esc(x.phone)}</small></td><td class="num">${x.bonuses}</td><td>${Object.entries(x.offers || {}).map(([n, a]) => `<span class="rw-tag">${esc(n)} ${pkr(a)}</span>`).join(' ') || x.tiers.map(n => `<span class="rw-tag">${n} rides</span>`).join(' ')}</td>
         <td class="num"><b>${pkr(x.amount)}</b></td><td class="num">${x.paid ? pkr(x.paid) : '—'}</td></tr>`).join('')}`
       : '<tr><td class="empty">No bonuses earned in this period</td></tr>';
   }
