@@ -75,6 +75,8 @@ const RideSchema = new Schema({
     amount: Number, baseFare: Number, raises: { type: Number, default: 0 },
     counters: [{ captain: { type: Schema.Types.ObjectId, ref: 'User' }, amount: Number, feat: Boolean, status: { type: String, enum: ['pending', 'declined', 'accepted'], default: 'pending' }, at: Date }],
   },
+  // 21 Dec 2026 "Scheduled rides" (src/scheduled.js): set when this ride was created from a booking for later; the pickup time.
+  scheduledFor: Date,
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });

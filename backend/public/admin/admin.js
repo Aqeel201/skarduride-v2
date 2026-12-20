@@ -621,6 +621,38 @@
     };
   }
 
+  // ---------- 21 Dec 2026: Scheduled rides ----------
+  let scEditing = false;
+  function renderScheduled(d) {
+    const c = d.settings, l = d.live || {};
+    const when = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    const rows = (d.rides || []).map(r => `<tr><td>${when(r.when)}</td><td>${esc(r.passenger ? r.passenger.name + ' · ' + r.passenger.phone : '—')}</td><td>${esc(r.pickup && r.pickup.name)} → ${esc(r.drop && r.drop.name)}</td><td>${esc(r.vehicleType)}</td><td>${pkr(r.fare)}</td><td>${badge(r.status)}${r.note ? `<br><small class="muted">${esc(r.note)}</small>` : ''}</td></tr>`).join('') || '<tr><td class="muted">No scheduled rides yet</td></tr>';
+    const liveHtml = `<div class="fee-summary"><span>Upcoming <b>${l.upcoming || 0}</b></span> · <span>Started 24h <b>${l.dispatched24h || 0}</b></span> · <span>Cancelled 24h <b>${l.cancelled24h || 0}</b></span> · <span>Missed 24h <b>${l.missed24h || 0}</b></span></div><div class="table-wrap"><table><tr><th>Pickup time (PKT)</th><th>Rider</th><th>Trip</th><th>Vehicle</th><th>Fare</th><th>Status</th></tr>${rows}</table></div>`;
+    if (scEditing && $('scForm')) { $('scLive').innerHTML = liveHtml; return; }
+    $('scConfig').innerHTML = `
+      <h3>Scheduled rides <small class="muted">only for Rider 2.3.9+; older apps never see it. The fare is the normal fare quoted when booking (cash). Captains earn it minus the normal commission. The booking becomes a normal ride shortly before pickup.</small></h3>
+      <form id="scForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 🗓️ Scheduled rides on</label>
+          <label>Minimum notice (minutes)<input name="minLeadMin" type="number" min="10" max="360" value="${esc(c.minLeadMin)}" /></label>
+          <label>Furthest ahead (days)<input name="maxDays" type="number" min="1" max="30" value="${esc(c.maxDays)}" /></label>
+          <label>Alert captains this many minutes before pickup<input name="dispatchLeadMin" type="number" min="5" max="60" value="${esc(c.dispatchLeadMin)}" /></label>
+          <label>Scheduled rides per rider (max)<input name="maxPerRider" type="number" min="1" max="10" value="${esc(c.maxPerRider)}" /></label>
+          <label>Wait for a busy rider (minutes after pickup time)<input name="graceMin" type="number" min="0" max="60" value="${esc(c.graceMin)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="scMsg" class="error"></span><button class="btn" id="scSave" type="button">Save scheduled rides</button></div>
+      <h4>Upcoming and last 24 hours</h4><div id="scLive">${liveHtml}</div>`;
+    $('scForm').addEventListener('input', () => { scEditing = true; });
+    $('scSave').onclick = async () => {
+      const f = $('scForm'), msg = $('scMsg');
+      const body = { enabled: f.enabled.checked, minLeadMin: Number(f.minLeadMin.value), maxDays: Number(f.maxDays.value), dispatchLeadMin: Number(f.dispatchLeadMin.value), maxPerRider: Number(f.maxPerRider.value), graceMin: Number(f.graceMin.value) };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/scheduled-settings', { method: 'PUT', body: JSON.stringify(body) }); scEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -862,11 +894,12 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr, sg, sgl, of, ofl] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null)]);
+        const [rl, rr, sg, sgl, of, ofl, sc] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
         if (sg && sg.settings) renderSurge(sg.settings, sgl);
         if (of && of.settings) renderOfferFare(of.settings, ofl);
+        if (sc && sc.settings) renderScheduled(sc);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {

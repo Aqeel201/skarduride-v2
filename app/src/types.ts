@@ -78,6 +78,8 @@ export type Ride = {
   surge?: { multiplier: number; level: SurgeLevel; baseFare?: number };
   /** 20 Dec 2026 "Offer your fare": the rider's offer vs the normal fare; counters (rider only, while searching). */
   offer?: RideOffer;
+  /** 21 Dec 2026 scheduled rides: the pickup time this ride was booked for (set when it started from a booking for later). */
+  scheduledFor?: string;
   rating?: number; cancelledBy?: string;
   /** Dec 2026: has the captain rated (or skipped) the rider? undefined = server without the feature / not completed.
    *  riderRating (stars the captain gave) only in the captain's own history. */
@@ -142,6 +144,8 @@ export type RideRequest = {
   surge?: { multiplier: number; level: SurgeLevel; baseFare?: number }; // 18 Dec 2026
   /** 20 Dec 2026: set on rides from Rider 2.3.7+ (counter-offers possible). amount = current fare; max = highest counter; picks = quick counters. */
   offer?: { amount: number; baseFare: number; pct: number; max: number; picks: number[]; counter?: { amount: number; stale?: boolean } };
+  /** 21 Dec 2026: booked for a set pickup time (scheduled rides). */
+  scheduledFor?: string;
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
 /** Dec 2026: the captain's last trip whose rider is not rated yet (from the requests poll). */
@@ -155,7 +159,11 @@ export type SurgeLevel = 'high' | 'busy' | 'normal' | 'quiet';
 export type SurgeInfo = { multiplier: number; level: SurgeLevel };
 export type DemandZone = { name: string; lat: number; lng: number; multiplier: number; level: SurgeLevel; requests: number; captains: number; awayKm?: number };
 export type Demand = { enabled: boolean; here?: SurgeInfo; zones: DemandZone[]; windowMin: number };
-export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number }; surge?: SurgeInfo; offer?: { enabled: boolean; minPct: number; maxPct: number; step: number } };
+export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number }; surge?: SurgeInfo; offer?: { enabled: boolean; minPct: number; maxPct: number; step: number };
+  /** 21 Dec 2026 scheduled rides: window the server allows (only when the app sends the schedule feature). */
+  schedule?: { enabled: boolean; minLeadMin: number; maxDays: number; dispatchLeadMin: number } };
+// 21 Dec 2026 scheduled rides (server src/scheduled.js)
+export type ScheduledRide = { id: string; pickup: Place; drop: Place; vehicleType: VehicleType; distanceKm: number; durationMin: number; fare: number; when: string; dispatchAt: string; status: 'scheduled' | 'dispatched' | 'cancelled' | 'missed'; rideId?: string; rideStatus?: string };
 export type EarningsBlock = { gross: number; commission: number; net: number; trips: number; km: number; bonus?: number };
 // v2.3 P5 rewards
 export type WelcomeStatus = { enabled: boolean; active: boolean; amount: number; total: number; used: number; left: number; minRiderPays: number; onCurrentRide: { discount: number; n: number } | null };

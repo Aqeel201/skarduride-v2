@@ -27,6 +27,8 @@ import { SlideSheet } from '../components/SlideSheet';
 import { rideSheetDefaultOpen } from '../components/sheetLogic';
 import { showAlert } from '../dialog/Dialog';
 import { OfferPicker, CounterOffers } from '../offerFare/OfferFare';
+import { SchedulePicker, UpcomingRides } from '../schedule/Schedule';
+import { bookingBody, clampWhen, scheduleError, scheduleWindow, whenText } from '../schedule/logic';
 import { offerRange, offerRangeError, offerToSend } from '../offerFare/logic';
 import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
 import { showRiderCode } from '../ride/waitLogic';
@@ -50,6 +52,7 @@ export default function PassengerScreen() {
   const [route, setRoute] = useState<Route | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [vehicle, setVehicle] = useState<VehicleType>('car');
+  const [whenAt, setWhenAt] = useState<number | null>(null); // 21 Dec 2026 scheduled rides: null = ride now
   const [offerAmt, setOfferAmt] = useState<number | null>(null); // 20 Dec 2026 "Offer your fare": null = normal fare
   const [picker, setPicker] = useState<Field | null>(null);
   const [mapPick, setMapPick] = useState<Field | null>(null);
@@ -72,7 +75,8 @@ export default function PassengerScreen() {
   const welcome = rewards?.rider;
   const [celebration, setCelebration] = useState<CelebrationInfo>(null);
 
-  useEffect(() => { setOfferAmt(null); }, [vehicle, estimate]); // a new estimate / vehicle starts at the normal fare
+  useEffect(() => { setOfferAmt(null); }, [vehicle, estimate]);
+  useEffect(() => { setWhenAt(null); }, [pickup, drop]); // a new estimate / vehicle starts at the normal fare
 
   // Route + fare whenever both points are set.
   useEffect(() => {
@@ -176,6 +180,24 @@ export default function PassengerScreen() {
     const p = location ?? (await locate());
     if (!p) return showAlert(t('p.locationTitle'), t('p.locationDenied'));
     setPlace(field, { ...p, name: await reverseGeocode(p) });
+  };
+
+
+  // 21 Dec 2026 scheduled rides: book for later (fare locked, captains alerted shortly before pickup)
+  const scheduleRide = async () => {
+    const win = scheduleWindow(estimate);
+    if (!pickup || !drop || whenAt == null || !win) return;
+    setBusy(true);
+    try {
+      const when = clampWhen(whenAt, Date.now(), win);
+      await api.scheduleRide(pickup, drop, vehicle, bookingBody(when).when);
+      setWhenAt(null); setDrop(null);
+      liveBus.invalidate('ride');
+      showAlert(t('sc.doneTitle'), t('sc.doneMsg', { when: whenText(when, Date.now(), { today: t('sc.today'), tomorrow: t('sc.tomorrow') }), min: win.dispatchLeadMin }), undefined, { icon: '🗓️' });
+    } catch (e: any) {
+      const se = scheduleError(e);
+      showAlert(t('sc.title'), se ? se.message : e.message);
+    } finally { setBusy(false); }
   };
 
   const requestRide = async (surgeOk = acceptedMultiplier(estimate)) => {
@@ -351,8 +373,13 @@ export default function PassengerScreen() {
                 const rg = offerRange(o);
                 return o && rg && estimate?.offer?.enabled ? <OfferPicker range={rg} base={o.fare} value={offerAmt ?? o.fare} onChange={setOfferAmt} style={{ marginTop: 0, marginBottom: 10 }} /> : null;
               })()}
-              <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={() => requestRide()} loading={busy} disabled={!estimate} testID="book-ride" />
-              <Text style={styles.cash}>{isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
+              {scheduleWindow(estimate) ? <SchedulePicker win={scheduleWindow(estimate)!} value={whenAt} onChange={setWhenAt} /> : null}
+              {whenAt != null && scheduleWindow(estimate) ? (
+                <Button title={t('sc.book', { vehicle: VEHICLES[vehicle].label, when: whenText(whenAt, Date.now(), { today: t('sc.today'), tomorrow: t('sc.tomorrow') }) })} onPress={scheduleRide} loading={busy} testID="book-scheduled" />
+              ) : (
+                <Button title={estimate ? t('p.book', { vehicle: VEHICLES[vehicle].label }) : t('p.calculating')} onPress={() => requestRide()} loading={busy} disabled={!estimate} testID="book-ride" />
+              )}
+              <Text style={styles.cash}>{whenAt != null ? t('sc.cashNote') : isOnline(payMethod) ? t('pay.onlineNote') : t('p.cashNote')}</Text>
             </View>
           }>
           <View style={styles.opt}>
@@ -385,6 +412,7 @@ export default function PassengerScreen() {
               {showWelcome(welcome) ? <WelcomeBanner amount={welcome!.amount} used={welcome!.used} total={welcome!.total} /> : null}
               <Text style={[styles.h2, showWelcome(welcome) && { marginTop: 14 }]}>{t('p.hello')}</Text>
               <Text style={styles.meta}>{t('p.helloSub')}</Text>
+              <UpcomingRides />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
                 {[
                   { name: 'Skardu International Airport', lat: 35.33881, lng: 75.53655, label: 'quick.airport' as const },
