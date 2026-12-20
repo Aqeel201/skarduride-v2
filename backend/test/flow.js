@@ -1,5 +1,8 @@
 // End-to-end flow test: node test/flow.js [baseUrl]
 const BASE = (process.argv[2] || process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '') + '/api';
+// Test harness only: when the machine is busy (APK builds in parallel) a kept-alive socket can be closed by the server
+// just as undici reuses it ("other side closed"); retry those requests (nothing reached the server).
+{ const realFetch = global.fetch; global.fetch = async (...a) => { for (let i = 0; ; i++) { try { return await realFetch(...a); } catch (e) { if (i >= 3 || !(e && e.cause && e.cause.code === 'UND_ERR_SOCKET')) throw e; await new Promise(r => setTimeout(r, 300)); } } }; }
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 async function call(method, path, body, token) {
