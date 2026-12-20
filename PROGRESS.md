@@ -477,3 +477,17 @@ Aqeel: "bonus hamesha rehna chahiye … Yango / inDrive jaisa karo." Pehle sirf 
 - **Paisa:** bonus SkarduRide ke hisse se, captain ki kamai kabhi kam nahi. Har tier har round mein sirf aik dafa (unique key offer + round + tier). Weekly offer purani `cap:week:` keys rakhta hai → pehle diya hua bonus dobara nahi milta. Purani settings (window/tiers/on-off) Weekly challenge offer mein chali gayi.
 - **Captain app (OTA):** Drive tab par "🎁 Aap ke bonus offers" — har offer ka card: progress bar, "Bas 2 aur, Rs 50 pakke!", kitna waqt baqi (minute/ghante/din), "Naya round raat 12 baje shuru" / "Agla round Sat 26 Dec ko · Round 2", naye captain ko "NAYA CAPTAIN 🎉" badge. Aik ride se 2 bonus mile to "2 bonus aik sath!". Push "Bonus mil gaya" mein offer ka naam. Purani apps ko pehle jaisa sirf weekly card.
 - **Tests:** backend unit **138** (+4), e2e **621** (+28 `test/offers.js`: parallel bonuses, welcome one-time, rollover, disabled hidden, peak hours, admin re-save = no double pay, admin live view, old app), app **151** (+4), typecheck ✅. Purane e2e suites ab sirf weekly offer ke sath chalte hain (un ke paise ke hisaab isi par bane hain).
+
+## ✅ 20 Dec 2026 (raat ka feature): Offer your fare (inDrive style) — release v1.3.8
+
+Rider **2.3.7 (vc21)** / Captain **1.1.8 (vc10)**, poora release (APK + GitHub Release + Vercel), OTA nahi. Tafseel: `docs/OFFER_FARE.md`.
+
+- **Rider:** booking par apna kiraya khud chunein (normal kiraye ka 80%–150%, Rs 10 steps). Normal kiraya chuna to aam ride.
+- **Captain:** har captain offer accept kar sakta hai; Captain 1.1.8+ zyada qeemat ka **counter** bhi bhej sakta hai.
+- **Rider faisla karta hai:** counters (naam, rating, gaari, faasla, qeemat — phone kabhi nahi) → accept / decline / apni offer **raise** (sirf upar, sirf searching mein).
+- **Paisa:** assign hone ke baad qeemat pakki; commission `ride.fare` par jaisa pehle. Rider ki chuni qeemat par welcome/quiet discount ya surge nahi.
+- **Purani apps:** `X-SR-Features: offerfare` ke baghair normal kiraya; purane captain sirf offer wala fare dekh kar Accept.
+- **Admin:** Rides › "Offer your fare" (on/off, minPct, maxPct, maxCounters), live 24h numbers.
+- **Tests:** backend unit **146**, e2e **760**, app **162**, typecheck ✅.
+- **Release:** main 411253b, tag v1.3.8, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.8 (SkarduRide-v2.3.7.apk 55,543,422 B + SkarduRide-Captain-v1.1.8.apk 55,660,746 B, same key 4d5df14f…). Vercel prod dpl_DBUoG6GMe16oeWLB5eYjDXvwh6UV (rollback dpl_Ga6yUxwQCCz4gU4RwU1TcqSxcufA), env vars untouched. Smoke ✅ (health, /admin, estimate with/without offerfare, version 2.3.7/21 + 1.1.8/10).
+- **Agla feature:** Scheduled rides (book for later).
