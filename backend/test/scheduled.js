@@ -9,7 +9,7 @@ module.exports = async function scheduledTest({ ok, BASE, P, C, pickup, drop }) 
     const j = await r.json().catch(() => ({}));
     return { status: r.status, ...j };
   };
-  const NEW = { 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,offerfare,schedule' }; // Rider 2.3.9
+  const NEW = { 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,offerfare,schedule' }; // Rider 2.3.8
   const OLD = { 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,offerfare' };          // Rider 2.3.7
   if (!process.env.ADMIN_PASSWORD || !process.env.MONGO_URI) { ok(false, 'ADMIN_PASSWORD + MONGO_URI needed for scheduled tests'); return; }
   if (mongoose.connection.readyState !== 1) await mongoose.connect(process.env.MONGO_URI, { dbName: process.env.MONGO_DB || 'skarduride' });

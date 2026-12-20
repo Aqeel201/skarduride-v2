@@ -16,7 +16,7 @@
 //     the normal commission % exactly like any ride. No discount is added and nothing is charged at booking time.
 //   - Cash only in this first version (payment is settled on the ride itself like any cash ride).
 //
-// BACKWARD COMPATIBILITY: only apps sending X-SR-Features: ...,schedule (Rider 2.3.9+) can book; older riders never see the
+// BACKWARD COMPATIBILITY: only apps sending X-SR-Features: ...,schedule (Rider 2.3.8+) can book; older riders never see the
 // feature. Older captains see the dispatched ride as a normal request (the scheduledFor field is ignored by them).
 const Setting = require('./models/Setting');
 

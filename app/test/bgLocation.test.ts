@@ -93,8 +93,8 @@ test('config: background location + foreground service + battery permission in t
   assert.ok(!loc(rider).isAndroidBackgroundLocationEnabled && !loc(rider).isAndroidForegroundServiceEnabled, 'rider app: foreground location only');
   assert.ok(cap.android.permissions.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'));
   assert.ok(!rider.android.permissions.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'));
-  assert.equal(cap.version, '1.1.8'); assert.equal(cap.android.versionCode, 10); // 1.1.7 (vc9) introduced it, later releases keep it
-  assert.equal(rider.version, '2.3.7');
+  assert.equal(cap.version, '1.1.9'); assert.equal(cap.android.versionCode, 11); // 1.1.7 (vc9) introduced it, later releases keep it
+  assert.equal(rider.version, '2.3.8');
 });
 
 test('wiring: task defined at startup, stopped on sign-out, guarded for builds without the native module', () => {

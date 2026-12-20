@@ -630,7 +630,7 @@
     const liveHtml = `<div class="fee-summary"><span>Upcoming <b>${l.upcoming || 0}</b></span> · <span>Started 24h <b>${l.dispatched24h || 0}</b></span> · <span>Cancelled 24h <b>${l.cancelled24h || 0}</b></span> · <span>Missed 24h <b>${l.missed24h || 0}</b></span></div><div class="table-wrap"><table><tr><th>Pickup time (PKT)</th><th>Rider</th><th>Trip</th><th>Vehicle</th><th>Fare</th><th>Status</th></tr>${rows}</table></div>`;
     if (scEditing && $('scForm')) { $('scLive').innerHTML = liveHtml; return; }
     $('scConfig').innerHTML = `
-      <h3>Scheduled rides <small class="muted">only for Rider 2.3.9+; older apps never see it. The fare is the normal fare quoted when booking (cash). Captains earn it minus the normal commission. The booking becomes a normal ride shortly before pickup.</small></h3>
+      <h3>Scheduled rides <small class="muted">only for Rider 2.3.8+; older apps never see it. The fare is the normal fare quoted when booking (cash). Captains earn it minus the normal commission. The booking becomes a normal ride shortly before pickup.</small></h3>
       <form id="scForm" onsubmit="return false">
         <div class="form">
           <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 🗓️ Scheduled rides on</label>
