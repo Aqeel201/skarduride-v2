@@ -1,5 +1,8 @@
 // End-to-end flow test: node test/flow.js [baseUrl]
 const BASE = (process.argv[2] || process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '') + '/api';
+// Test harness only: when the machine is busy (APK builds in parallel) a kept-alive socket can be closed by the server
+// just as undici reuses it ("other side closed"); retry those requests (nothing reached the server).
+{ const realFetch = global.fetch; global.fetch = async (...a) => { for (let i = 0; ; i++) { try { return await realFetch(...a); } catch (e) { if (i >= 3 || !(e && e.cause && e.cause.code === 'UND_ERR_SOCKET')) throw e; await new Promise(r => setTimeout(r, 300)); } } }; }
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 async function call(method, path, body, token) {
@@ -217,6 +220,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./surge')({ ok, BASE, P, C, pickup, drop });
   // 20 Dec 2026: Offer your fare (rider-chosen price, captain counters, raise / accept / decline, money, old apps) (test/offerfare.js)
   if (process.env.ADMIN_PASSWORD) await require('./offerfare')({ ok, BASE, P, C, pickup, drop });
+  // 21 Dec 2026: Scheduled rides (book for later, dispatch, cancel, limits, old apps) (test/scheduled.js)
+  if (process.env.ADMIN_PASSWORD) await require('./scheduled')({ ok, BASE, P, C, pickup, drop });
   // 19 Dec 2026: CNIC half-auto verification (OCR auto-fill, expired / duplicate / under-18, face match, admin guard) (test/cnic.js)
   if (process.env.ADMIN_PASSWORD) await require('./cnic')({ ok, BASE });
   // 19 Dec 2026: Captain background location heartbeat, map freshness, stop-signal, stale sweep (test/bgloc.js)

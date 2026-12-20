@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { translate, translateError } from '../i18n/LanguageContext';
 import { base64Bytes, base64Chunks, SINGLE_MAX_BYTES } from '../media/mediaUtils';
-import type { Celebrate, Demand, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, Ride, RideRequest, RideToRate, User, Vehicle, VehicleType, LatLng } from '../types';
+import type { Celebrate, Demand, Rewards, CallInfo, ChatMessage, ChatResponse, IceServer, EmergencyContact, MediaFile, MediaKind, ProfileStats, AppVersion, Overdue, PaymentMethod, PaymentOption, RidePaymentAttempt, CommissionPayment, CommissionSummary, Earnings, KycInfo, KycKind, Estimate, Place, ScheduledRide, Ride, RideRequest, RideToRate, User, Vehicle, VehicleType, LatLng } from '../types';
 
 let authToken: string | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
@@ -21,7 +21,7 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method), waitotp = waiting charge
       // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them),
       // surge = demand pricing + quiet-time discount (18 Dec 2026, Rider 2.3.3 / Captain 1.1.3; older apps: normal fares).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare,schedule', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -105,6 +105,10 @@ export const api = {
   /** surgeAccepted = the demand multiplier the rider saw (18 Dec 2026); the server answers 409 surgeChanged if it rose. */
   requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType, paymentMethod: PaymentMethod = 'cash', surgeAccepted = 1, offerFare?: number) =>
     request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod, surgeAccepted, ...(offerFare ? { offerFare } : {}) }),
+  /** 21 Dec 2026 scheduled rides: book for later, list upcoming, cancel before captains are alerted. */
+  scheduleRide: (pickup: Place, drop: Place, vehicleType: VehicleType, when: string) => request<{ scheduled: ScheduledRide }>('POST', '/scheduled-rides', { pickup, drop, vehicleType, when }),
+  scheduledRides: () => request<{ scheduled: ScheduledRide[] }>('GET', '/scheduled-rides'),
+  cancelScheduled: (id: string) => request<{ scheduled: ScheduledRide }>('POST', `/scheduled-rides/${id}/cancel`, {}),
   /** 20 Dec 2026 "Offer your fare": rider raises the offer / accepts or declines a captain's counter; captain counters. */
   raiseOffer: (id: string, amount: number) => request<{ ride: Ride }>('POST', `/rides/${id}/offer/raise`, { amount }),
   acceptCounter: (id: string, counterId: string) => request<{ ride: Ride }>('POST', `/rides/${id}/offer/accept`, { counterId }),

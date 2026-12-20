@@ -33,6 +33,8 @@ const manualPay = require('./manualPay');
 const rideRules = require('./rideRules');
 const surge = require('./surge');
 const offerFare = require('./offerFare');
+const scheduled = require('./scheduled');
+const ScheduledRide = require('./models/ScheduledRide');
 const cnicVerify = require('./cnicVerify');
 // 19 Dec 2026: Captain apps that auto-read the CNIC and send its expiry / birth date send X-SR-Features: ...,cnicauto
 const wantsCnicAuto = req => /(^|,)\s*cnicauto\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
@@ -209,6 +211,7 @@ async function rideRuleFields(r) {
   const viewer = req && req.user ? String(req.user._id) : null;
   const pid = r.passenger && (r.passenger._id || r.passenger), cid = r.captain && (r.captain._id || r.captain);
   const isRider = !!viewer && String(pid) === viewer, isCaptain = !!viewer && !!cid && String(cid) === viewer;
+  if (r.scheduledFor) out.scheduledFor = r.scheduledFor; // 21 Dec 2026 scheduled rides
   if (r.waitCharge > 0) { out.fareBase = r.fareBase; out.waitCharge = r.waitCharge; }
   if (r.status === 'searching') {
     const cfg = await rideRules.getConfig();
@@ -244,6 +247,7 @@ let lastSweep = 0;
 async function expireSearches() {
   if (Date.now() - lastSweep < 20 * 1000) return; // at most every 20 s per instance
   lastSweep = Date.now();
+  await dispatchScheduled().catch(e => console.warn('scheduled dispatch failed:', e.message));
   const cfg = await rideRules.getConfig();
   const stale = await Ride.find({ status: 'searching', createdAt: { $lte: new Date(Date.now() - cfg.searchTimeoutMin * 60e3) } }).limit(20);
   for (const r of stale) await expireRide(r, cfg).catch(e => console.warn('expire failed:', e.message));
@@ -585,7 +589,9 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
       options.forEach(o => { const b = offerFare.bounds(o.fare, ocfg); o.offerMin = b.min; o.offerMax = b.max; o.offerPicks = offerFare.suggestions(o.fare, ocfg); });
     }
   }
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo, offer });
+  let schedule; // 21 Dec 2026 scheduled rides: window for the rider app
+  if (scheduled.wants(req)) { const scfg = await scheduled.getConfig(); if (scfg.enabled) schedule = { enabled: true, minLeadMin: scfg.minLeadMin, maxDays: scfg.maxDays, dispatchLeadMin: scfg.dispatchLeadMin }; }
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo, offer, schedule });
 }));
 
 // ---------- passenger rides ----------
@@ -645,6 +651,90 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   }
   await push.safe(() => alertCaptains(ride));
   res.status(201).json({ ride: await rideView(ride) });
+}));
+
+// ---------- 21 Dec 2026 scheduled rides (src/scheduled.js) ----------
+const schedView = (b, ride) => ({ id: b._id, pickup: b.pickup, drop: b.drop, vehicleType: b.vehicleType, distanceKm: b.distanceKm, durationMin: b.durationMin,
+  fare: b.fare, when: b.when, dispatchAt: b.dispatchAt, status: b.status === 'dispatching' ? 'scheduled' : b.status, rideId: b.ride || undefined, rideStatus: ride ? ride.status : undefined, createdAt: b.createdAt });
+const fmtWhen = d => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+// Turn due bookings into normal rides (called from expireSearches, every 20 s per instance at most).
+async function dispatchScheduled() {
+  const cfg = await scheduled.getConfig(), now = Date.now();
+  const due = await ScheduledRide.find({ status: 'scheduled', dispatchAt: { $lte: new Date(now) } }).sort({ dispatchAt: 1 }).limit(20);
+  for (const b of due) {
+    const claimed = await ScheduledRide.findOneAndUpdate({ _id: b._id, status: 'scheduled' }, { $set: { status: 'dispatching' } }, { new: true });
+    if (!claimed) continue; // another instance has it
+    try {
+      const u = await User.findById(b.passenger).select('blocked deletedAt').lean();
+      const busy = await Ride.findOne({ passenger: b.passenger, status: { $in: ACTIVE } }).select('_id').lean();
+      if (!u || u.blocked || u.deletedAt) { await ScheduledRide.updateOne({ _id: b._id }, { $set: { status: 'cancelled', cancelledBy: 'system', note: 'account unavailable' } }); continue; }
+      if (busy) {
+        if (scheduled.isMissed(b, now, cfg)) {
+          await ScheduledRide.updateOne({ _id: b._id }, { $set: { status: 'missed', note: 'rider had another active ride' } });
+          await push.notify(b.passenger, 'customer', 'scheduledMissed', { time: fmtWhen(b.when) }, {});
+        } else await ScheduledRide.updateOne({ _id: b._id }, { $set: { status: 'scheduled' } }); // try again on the next sweep
+        continue;
+      }
+      if (scheduled.isMissed(b, now, cfg)) { await ScheduledRide.updateOne({ _id: b._id }, { $set: { status: 'missed', note: 'dispatch came too late' } }); await push.notify(b.passenger, 'customer', 'scheduledMissed', { time: fmtWhen(b.when) }, {}); continue; }
+      const ride = await Ride.create({ passenger: b.passenger, pickup: b.pickup, drop: b.drop, vehicleType: b.vehicleType, distanceKm: b.distanceKm, durationMin: b.durationMin,
+        fare: b.fare, payment: { method: 'cash', status: 'unpaid' }, feat: { rider: true }, scheduledFor: b.when });
+      await ScheduledRide.updateOne({ _id: b._id }, { $set: { status: 'dispatched', ride: ride._id } });
+      await push.notify(b.passenger, 'customer', 'scheduledStarted', { time: fmtWhen(b.when), pickup: b.pickup && b.pickup.name }, { rideId: String(ride._id) });
+      await push.safe(() => alertCaptains(ride));
+    } catch (e) {
+      console.warn('dispatch failed for', String(b._id), e.message);
+      await ScheduledRide.updateOne({ _id: b._id, status: 'dispatching' }, { $set: { status: 'scheduled' } }).catch(() => {});
+    }
+  }
+}
+app.post('/api/scheduled-rides', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  if (!scheduled.wants(req)) return res.status(400).json({ error: 'Please update the app to schedule rides' });
+  const cfg = await scheduled.getConfig();
+  if (!cfg.enabled) return res.status(400).json({ error: 'Scheduled rides are switched off right now. Please book a normal ride.' });
+  const { pickup, drop, vehicleType } = req.body;
+  if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
+  if (!RATES[vehicleType]) return res.status(400).json({ error: 'Choose a vehicle type' });
+  if (haversineKm(pickup, drop) < 0.2) return res.status(400).json({ error: 'Pickup and drop are too close together' });
+  const w = scheduled.checkWhen(req.body.when, Date.now(), cfg);
+  if (w.error) return res.status(400).json({ error: w.error, code: w.code });
+  const mine = await ScheduledRide.find({ passenger: req.user._id, status: 'scheduled' }).select('when').lean();
+  if (mine.length >= cfg.maxPerRider) return res.status(400).json({ error: `You can have ${cfg.maxPerRider} scheduled rides at a time. Cancel one to add another.`, code: 'tooMany' });
+  if (scheduled.clashes(w.whenMs, mine)) return res.status(400).json({ error: `You already have a scheduled ride within ${scheduled.CLASH_MIN} minutes of this time`, code: 'clash' });
+  const r = await routeInfo(pickup, drop);
+  const fare = fareFor(vehicleType, r.km, r.min);
+  const b = await ScheduledRide.create({ passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType, distanceKm: r.km, durationMin: r.min,
+    fare, when: new Date(w.whenMs), dispatchAt: new Date(scheduled.dispatchAt(w.whenMs, cfg)) });
+  res.status(201).json({ scheduled: schedView(b) });
+}));
+app.get('/api/scheduled-rides', requireUser, wrap(async (req, res) => {
+  await push.safe(expireSearches, 4000);
+  const list = await ScheduledRide.find({ passenger: req.user._id, status: { $in: ['scheduled', 'dispatching', 'dispatched'] }, when: { $gte: new Date(Date.now() - 6 * 3600e3) } }).sort({ when: 1 }).limit(20);
+  const rides = await Ride.find({ _id: { $in: list.map(b => b.ride).filter(Boolean) } }).select('status').lean();
+  const st = new Map(rides.map(x => [String(x._id), x]));
+  res.json({ scheduled: list.map(b => schedView(b, b.ride && st.get(String(b.ride)))).filter(x => x.status === 'scheduled' || (x.rideStatus && ['searching', 'accepted', 'arriving', 'ontrip'].includes(x.rideStatus))) });
+}));
+app.post('/api/scheduled-rides/:id/cancel', requireUser, wrap(async (req, res) => {
+  const b = await ScheduledRide.findOne({ _id: req.params.id, passenger: req.user._id }).catch(() => null);
+  if (!b) return res.status(404).json({ error: 'Scheduled ride not found' });
+  if (b.status === 'cancelled') return res.json({ scheduled: schedView(b) });
+  if (b.status !== 'scheduled') return res.status(400).json({ error: b.status === 'dispatched' ? 'Captains are already being alerted. Cancel the ride from the ride screen.' : 'This ride can no longer be cancelled here', ride: b.ride });
+  const done = await ScheduledRide.findOneAndUpdate({ _id: b._id, status: 'scheduled' }, { $set: { status: 'cancelled', cancelledBy: 'passenger' } }, { new: true });
+  if (!done) return res.status(409).json({ error: 'Captains are already being alerted. Cancel the ride from the ride screen.' });
+  res.json({ scheduled: schedView(done) });
+}));
+app.get('/api/admin/scheduled-settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await scheduled.getConfig(), defaults: scheduled.DEFAULTS })));
+app.put('/api/admin/scheduled-settings', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await scheduled.saveConfig(req.body || {}) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.get('/api/admin/scheduled-rides', requireAdmin, wrap(async (req, res) => {
+  await expireSearches();
+  const since = new Date(Date.now() - 24 * 3600e3);
+  const list = await ScheduledRide.find({ $or: [{ status: { $in: ['scheduled', 'dispatching'] } }, { updatedAt: { $gte: since } }] }).sort({ when: 1 }).limit(200).populate('passenger', 'name phone');
+  const count = async s => ScheduledRide.countDocuments({ status: s });
+  res.json({ settings: await scheduled.getConfig(), live: { upcoming: await count('scheduled'), dispatched24h: await ScheduledRide.countDocuments({ status: 'dispatched', updatedAt: { $gte: since } }),
+    cancelled24h: await ScheduledRide.countDocuments({ status: 'cancelled', updatedAt: { $gte: since } }), missed24h: await ScheduledRide.countDocuments({ status: 'missed', updatedAt: { $gte: since } }) },
+    rides: list.map(b => ({ ...schedView(b), passenger: b.passenger ? { name: b.passenger.name, phone: b.passenger.phone } : null, note: b.note })) });
 }));
 // Push "New ride request" to approved captains who are online nearby with the right vehicle.
 async function alertCaptains(ride, exclude = []) {
@@ -845,6 +935,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
     awayKm: here ? +haversineKm(here, r.pickup).toFixed(1) : null,
     surge: r.surge && r.surge.multiplier > 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined, // 18 Dec 2026 (new field)
     offer: reqOffer(r, u, ocfg), // 20 Dec 2026 "Offer your fare" (new field)
+    scheduledFor: r.scheduledFor || undefined, // 21 Dec 2026 scheduled rides (new field)
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list, toRate });
 }));

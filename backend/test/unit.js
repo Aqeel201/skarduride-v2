@@ -830,6 +830,58 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(!OF.wants({ headers: {} }));
     });
   }
+  { // 21 Dec 2026 "Scheduled rides" (src/scheduled.js): pure helpers
+    const SC = require('../src/scheduled');
+    const NOW = Date.parse('2026-12-21T10:00:00Z'), MIN = 60e3, cfg = SC.DEFAULTS;
+    t('scheduled: pickup time must be at least the minimum notice ahead', () => {
+      assert.strictEqual(SC.checkWhen(new Date(NOW + 29 * MIN).toISOString(), NOW, cfg).code, 'tooSoon');
+      assert.strictEqual(SC.checkWhen(new Date(NOW + 30 * MIN).toISOString(), NOW, cfg).whenMs, NOW + 30 * MIN);
+    });
+    t('scheduled: pickup time cannot be further than maxDays ahead', () => {
+      assert.strictEqual(SC.checkWhen(NOW + 7 * 24 * 60 * MIN + MIN, NOW, cfg).code, 'tooFar');
+      assert.ok(SC.checkWhen(NOW + 7 * 24 * 60 * MIN, NOW, cfg).whenMs);
+    });
+    t('scheduled: nonsense times are refused, seconds are dropped', () => {
+      assert.ok(SC.checkWhen('tomorrow-ish', NOW, cfg).error);
+      assert.ok(SC.checkWhen(null, NOW, cfg).error);
+      assert.ok(SC.checkWhen('', NOW, cfg).error);
+      assert.strictEqual(SC.checkWhen(NOW + 60 * MIN + 45e3, NOW, cfg).whenMs, NOW + 60 * MIN);
+      assert.strictEqual(SC.checkWhen(String(NOW + 90 * MIN), NOW, cfg).whenMs, NOW + 90 * MIN);
+    });
+    t('scheduled: captains are alerted dispatchLeadMin before pickup', () => {
+      assert.strictEqual(SC.dispatchAt(NOW + 60 * MIN, cfg), NOW + 45 * MIN);
+      assert.strictEqual(SC.dispatchAt(NOW + 60 * MIN, { ...cfg, dispatchLeadMin: 20 }), NOW + 40 * MIN);
+    });
+    t('scheduled: two bookings of one rider need 45 min between them', () => {
+      assert.ok(SC.clashes(NOW + 100 * MIN, [{ when: new Date(NOW + 120 * MIN) }]));
+      assert.ok(!SC.clashes(NOW + 100 * MIN, [{ when: new Date(NOW + 145 * MIN) }]));
+      assert.ok(!SC.clashes(NOW + 100 * MIN, []));
+    });
+    t('scheduled: due / missed checks', () => {
+      const b = { status: 'scheduled', dispatchAt: new Date(NOW), when: new Date(NOW + 15 * MIN) };
+      assert.ok(SC.isDue(b, NOW)); assert.ok(!SC.isDue(b, NOW - 1)); assert.ok(!SC.isDue({ ...b, status: 'cancelled' }, NOW));
+      assert.ok(!SC.isMissed(b, NOW + 24 * MIN, cfg)); assert.ok(SC.isMissed(b, NOW + 26 * MIN, cfg));
+      assert.strictEqual(SC.minutesUntil(NOW + 90 * MIN, NOW), 90);
+    });
+    t('scheduled: admin settings validate and keep alert lead below minimum notice', () => {
+      assert.deepStrictEqual(SC.validate({}), { ...SC.DEFAULTS });
+      assert.strictEqual(SC.validate({ maxDays: 14 }).maxDays, 14);
+      assert.throws(() => SC.validate({ minLeadMin: 5 }), /Minimum notice/);
+      assert.throws(() => SC.validate({ maxDays: 90 }), /ahead/);
+      assert.throws(() => SC.validate({ maxPerRider: 0 }));
+      assert.throws(() => SC.validate({ dispatchLeadMin: 40 }), /before the minimum notice/);
+      assert.strictEqual(SC.validate({ enabled: 'false' }).enabled, false);
+    });
+    t('scheduled: X-SR-Features schedule detection', () => {
+      assert.ok(SC.wants({ headers: { 'x-sr-features': 'chat,offerfare,schedule' } }));
+      assert.ok(!SC.wants({ headers: { 'x-sr-features': 'chat,offerfare' } }));
+      assert.ok(!SC.wants({ headers: { 'x-sr-features': 'scheduled' } }));
+    });
+    t('scheduled: push texts exist in English and Roman Urdu', () => {
+      const PU = require('../src/push');
+      for (const k of ['scheduledStarted', 'scheduledMissed']) { const m = PU.TEMPLATES[k]({ time: '22 Dec, 9:00 am', pickup: 'Airport' }); assert.ok(m.en[0] && m.en[1] && m.ur[0] && m.ur[1]); }
+    });
+  }
   { // 18 Dec 2026 demand pricing (src/surge.js): pure math
     const SG = require('../src/surge');
     const cfg = SG.normalize({});

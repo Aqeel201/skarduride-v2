@@ -71,7 +71,7 @@ test('captain: rider price vs normal, counter picks, never shown without an offe
 
 test('both apps send the offerfare feature header', () => {
   const src = readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8');
-  assert.match(src, /'X-SR-Features': '[^']*,offerfare'/);
+  assert.match(src, /'X-SR-Features': '[^']*,offerfare[,']/);
   assert.match(src, /offerFare\?: number/);
   assert.match(src, /\/offer\/accept/); assert.match(src, /\/offer\/raise/); assert.match(src, /\/offer\/decline/); assert.match(src, /\/counter`/);
 });

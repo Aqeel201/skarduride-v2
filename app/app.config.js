@@ -8,8 +8,8 @@ const VARIANTS = {
     name: 'SkarduRide',
     slug: 'skarduride',
     package: 'com.skarduride.app',
-    version: '2.3.7',
-    versionCode: 21,
+    version: '2.3.8',
+    versionCode: 23,
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
@@ -21,8 +21,8 @@ const VARIANTS = {
     name: 'SkarduRide Captain',
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.8',
-    versionCode: 10,
+    version: '1.1.9',
+    versionCode: 11,
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
@@ -43,7 +43,7 @@ const path = require('path');
 // no Google sign-in (Fire OS has no Google Play services), no OTA (an OTA from the GitHub build would bring those back).
 // Own versionCode above the GitHub line; it is the same package, so it installs over / under it like any update.
 const STORES = {
-  amazon: { version: '2.3.7-amazon', versionCode: 22 }, // 20 = 2.3.6-amazon; 18 = 2.3.5-amazon, 16 = 2.3.4-amazon, 12 = 2.3.2-amazon (built 17 Dec), 14 = 2.3.3-amazon; GitHub 2.3.3 took 13, 2.3.4 took 15, 2.3.5 took 17, 2.3.6 took 19
+  amazon: { version: '2.3.8-amazon', versionCode: 24 }, // 22 = 2.3.7-amazon (not built); 20 = 2.3.6-amazon; 18 = 2.3.5-amazon, 16 = 2.3.4-amazon, 12 = 2.3.2-amazon (built 17 Dec), 14 = 2.3.3-amazon; GitHub 2.3.3 took 13, 2.3.4 took 15, 2.3.5 took 17, 2.3.6 took 19
 };
 
 module.exports = ({ config }) => {
