@@ -9,7 +9,7 @@ import { useLive } from '../live/useLive';
 import { makeStyles, radius } from '../theme';
 import type { RideRequest, ScheduledRide } from '../types';
 import { pkr } from '../utils/format';
-import { alertInMin, clampWhen, dayOffset, dayOptions, dateLabel, requestWhen, setDay, stepWhen, timeLabel, upcoming, whenText, type ScheduleWindow } from './logic';
+import { clampWhen, dayOffset, dayOptions, dateLabel, requestWhen, setDay, stepWhen, timeLabel, upcoming, whenText, type ScheduleWindow } from './logic';
 
 const STEPS: { label: string; min: number }[] = [{ label: '−1h', min: -60 }, { label: '−15m', min: -15 }, { label: '+15m', min: 15 }, { label: '+1h', min: 60 }];
 
@@ -78,7 +78,7 @@ export function UpcomingRides({ enabled = true, style }: { enabled?: boolean; st
           <View style={{ flex: 1 }}>
             <Text style={styles.when}>{whenText(new Date(b.when).getTime(), now, { today: t('sc.today'), tomorrow: t('sc.tomorrow') })}</Text>
             <Text style={styles.route} numberOfLines={1}>{b.pickup.name} → {b.drop.name}</Text>
-            <Text style={styles.meta}>{pkr(b.fare)} · {t('sc.alertIn', { min: alertInMin(b, now) })}</Text>
+            <Text style={styles.meta}>{pkr(b.fare)} · {t('sc.alertIn', { time: timeLabel(new Date(b.dispatchAt).getTime()) })}</Text>
           </View>
           <Pressable style={styles.cancel} disabled={busy === b.id} onPress={() => cancel(b)} testID={`cancel-${b.id}`}><Text style={styles.cancelText}>{busy === b.id ? '…' : t('common.cancel')}</Text></Pressable>
         </View>
