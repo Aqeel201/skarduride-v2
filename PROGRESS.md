@@ -491,3 +491,14 @@ Rider **2.3.7 (vc21)** / Captain **1.1.8 (vc10)**, poora release (APK + GitHub R
 - **Tests:** backend unit **146**, e2e **760**, app **162**, typecheck ✅.
 - **Release:** main 411253b, tag v1.3.8, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.8 (SkarduRide-v2.3.7.apk 55,543,422 B + SkarduRide-Captain-v1.1.8.apk 55,660,746 B, same key 4d5df14f…). Vercel prod dpl_DBUoG6GMe16oeWLB5eYjDXvwh6UV (rollback dpl_Ga6yUxwQCCz4gU4RwU1TcqSxcufA), env vars untouched. Smoke ✅ (health, /admin, estimate with/without offerfare, version 2.3.7/21 + 1.1.8/10).
 - **Agla feature:** Scheduled rides (book for later).
+
+## ✅ 21 Dec 2026 (raat ka feature): Scheduled rides — release v1.3.9
+
+Rider **2.3.8 (vc23)** / Captain **1.1.9 (vc11)**, poora release (APK + GitHub Release + Vercel), OTA nahi. Tafseel: `docs/SCHEDULED_RIDES.md`.
+
+- **Rider:** ride baad ke liye book karein (30 min se 7 din aage). Kiraya booking par lock (normal kiraya, cash). Pickup se ~15 min pehle server khud captain dhoondta hai + notification.
+- **Home:** Upcoming rides card (alert time), dispatch se pehle muft cancel.
+- **Captain:** scheduled ride aam request ki tarah, "Pickup 9:30 am" label; normal kiraya, normal commission.
+- **Purani apps:** `X-SR-Features: schedule` ke baghair estimate mein schedule nahi aata.
+- **Admin:** Rides › Scheduled rides (settings + list).
+- **Release:** main 75e8c17 (APKs from branch commit fa77375), tag v1.3.9, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.9 (SkarduRide-v2.3.8.apk 55,559,018 B sha256 23840f72…c64696 + SkarduRide-Captain-v1.1.9.apk 55,676,342 B sha256 ac55b7fe…51bbfd2, same key 4d5df14f…). Vercel prod dpl_3dZ7nFQjSLoSm3Vdc1Z3GPiWwc1n (rollback dpl_DBUoG6GMe16oeWLB5eYjDXvwh6UV), env vars untouched. Smoke ✅ (health db up, /admin 200, estimate with/without schedule header, version 2.3.8/23 + 1.1.9/11, admin endpoints 401 unauthenticated).
