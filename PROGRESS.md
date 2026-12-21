@@ -513,3 +513,16 @@ Sirf admin UI (`backend/public/admin/index.html`, `admin.css`, `admin.js`). API,
 - **Har page:** naye tables (sticky header, hover), dot badges, buttons, toggle switches (pehle bade checkbox the), forms focus ring, frosted modals (sidebar/header bhi dhak jate hain), empty states icon ke sath, loading shimmer.
 - **Tests:** backend unit **155**, e2e **722**, ALL PASSED (local Mongo; test proxy ne sirf 429 rate-limit retries kiye).
 - **Release:** main d281fdd, tag v1.3.10, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.10 (no APKs, admin-only; v1.3.9 stays "Latest" for the apps). Vercel prod dpl_5NdmFB4jK9nM3xknaKSEgydC1ZoZ (rollback dpl_3dZ7nFQjSLoSm3Vdc1Z3GPiWwc1n), env vars untouched. Smoke ✅ (health db up, /admin 200 with new sidebar, version 2.3.8/23, admin endpoints 401 unauthenticated).
+
+## ✅ 22 Dec 2026 (raat ka feature): Saved places (Home / Work) + recent destinations — release v1.3.11 (backend + admin live; APKs pending)
+
+Tafseel: `docs/SAVED_PLACES.md`. Uber / Careem / Yango jaisa.
+
+- **Rider (2.3.9+):** Home par 🏠 Ghar · 💼 Kaam · recent trips chips (ek tap = drop). Search mein "Saved places" (Home/Work set / badlein / hatayein) + "Recent" (naye pehle, 150 m wale aik, "3 safar", Saaf karein). Kisi result par long-press = "Home / Work save karein".
+- **Captain (1.1.10+):** Drive tab par "🏠 Mera ghar" card; jo request ghar ki taraf le jaye (drop pickup se ≥1 km zyada qareeb) us par "🏠 Aap ke ghar ki taraf". Sirf info: fare / commission / bonus bilkul wahi.
+- **Admin › Rides › Saved places:** on/off, toward-home tag on/off, 5 named places, 5 recent, 90 din, 1 km; usage numbers.
+- **Purani apps:** `X-SR-Features: places` ke baghair kuch naya nahi. DB sirf additive (`savedplaces` collection, `User.placesRecentClearedAt`).
+- **Tests:** backend unit **161** (+6), e2e **757** (+35 `test/places.js`), app **179** (+7 `test/places.test.ts`), typecheck ✅. (Test fixes: support test ab website par Safepay wala contact number allow karta hai; schedule test header regex.)
+- **Release:** main c62455c, tag v1.3.11, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.11 (no APKs, v1.3.9 "Latest" rehta hai). Vercel prod dpl_8zNKUYSaxeBdiJ7AU4pQr1UPzrET (rollback dpl_6XVMVRzuqUT939bXRaqSiU4prGHk), code-only deploy, env vars untouched. Smoke ✅ (health db up, /admin 200 + naya panel, estimate, version 2.3.8/23, admin endpoints 401).
+- **APK ruke:** release upload keystore (4d5df14f…) is machine par nahi, EAS par bhi credentials nahi, GitHub secrets khali. Naye key se APK purani app ke upar install nahi hogi, is liye nahi banaye. App code main par hai; `/api/app/version` 2.3.8 par hi.
+- **Agla feature:** Add a stop (multi-stop rides).
