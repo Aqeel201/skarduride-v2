@@ -37,12 +37,35 @@
   });
   $('logout').onclick = logout;
 
-  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  // Layout (2026-12 redesign): left sidebar, mobile drawer, collapse + theme toggle. UI only.
+  const root = document.documentElement;
+  const mobile = () => window.matchMedia('(max-width: 960px)').matches;
+  const setDrawer = open => { document.body.classList.toggle('drawer-open', open); $('menuBtn').setAttribute('aria-expanded', String(open)); };
+  $('menuBtn').onclick = () => setDrawer(!document.body.classList.contains('drawer-open'));
+  $('scrim').onclick = () => setDrawer(false);
+  $('collapseBtn').onclick = () => {
+    const c = root.classList.toggle('side-collapsed');
+    try { localStorage.setItem('skarduride.admin.collapsed', c ? '1' : '0'); } catch (e) {}
+  };
+  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  $('themeBtn').onclick = () => {
+    root.dataset.theme = isDark() ? 'light' : 'dark';
+    try { localStorage.setItem('skarduride.admin.theme', root.dataset.theme); } catch (e) {}
+  };
+  function go(name) {
+    const b = document.querySelector(`nav button[data-view="${name}"]`);
+    if (!b) return;
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
-    view = b.dataset.view;
+    view = name;
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('hidden', v.id !== 'view-' + view));
+    $('pageTitle').textContent = b.querySelector('.nl') ? b.querySelector('.nl').textContent : b.textContent.trim();
+    if (mobile()) setDrawer(false);
+    window.scrollTo(0, 0);
     load();
-  }));
+  }
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+  document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => go(b.dataset.goto)));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
   $('rideStatus').onchange = () => load();
   $('kycStatus').onchange = () => load();
   $('kycClose').onclick = closeKyc;
@@ -97,6 +120,26 @@
     : `<span class="av ini" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px;background:${avColor(u && u.name)}">${esc(initials(u && u.name))}</span>`;
   const person = (u, sub) => `<div class="who">${av(u)}<div>${esc(u && u.name)}${sub ? `<br><small>${sub}</small>` : ''}</div></div>`;
   const mb = b => (b / 1048576).toFixed(b >= 10 * 1048576 ? 0 : 1) + ' MB';
+  // Dashboard KPI cards: computed only from /admin/stats (no new endpoints).
+  const KPI_IC = {
+    rides: '<path d="M5 17h14l-1.5-6.2A2 2 0 0 0 15.6 9H8.4a2 2 0 0 0-1.9 1.8L5 17Z"/><path d="M3 17h18v2H3z"/>',
+    cap: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    day: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    money: '<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  };
+  function kpiCards(s) {
+    const n = x => Number(x || 0).toLocaleString('en-PK');
+    const done = Number(s.completed || 0), canc = Number(s.cancelled || 0);
+    const rate = done + canc ? Math.round((done / (done + canc)) * 100) : null;
+    const capPct = s.captains ? Math.round((Number(s.onlineCaptains || 0) / s.captains) * 100) : 0;
+    const k = [
+      { ic: 'rides', tone: 'teal', l: 'Total rides', v: n(s.rides), sub: `${n(done)} completed · ${n(canc)} cancelled`, extra: rate == null ? '' : `<div class="meter" title="Completion rate"><i style="width:${rate}%"></i></div><div class="kpi-foot">${rate}% completion rate</div>` },
+      { ic: 'cap', tone: 'green', l: 'Online captains', v: n(s.onlineCaptains), sub: `of ${n(s.captains)} captains`, extra: `<div class="meter" title="Captains online"><i style="width:${capPct}%"></i></div><div class="kpi-foot">${capPct}% online now</div>` },
+      { ic: 'day', tone: 'blue', l: 'Rides (last 24h)', v: n(s.rides24h), sub: `${n(s.active)} active right now`, extra: `<div class="kpi-foot">${n(s.users)} users registered</div>` },
+      { ic: 'money', tone: 'amber', l: `Commission (${s.commissionRatePct}%)`, v: pkr(s.commissionPkr), sub: `of ${pkr(s.grossPkr)} gross fares`, extra: `<div class="kpi-foot"><span class="dot ok"></span>Paid ${pkr(s.commissionPaidPkr)} <span class="dot warn"></span>Owed ${pkr(s.commissionOwedPkr)}</div>` },
+    ];
+    return k.map(c => `<div class="kpi tone-${c.tone}"><div class="kpi-top"><span class="kpi-l">${esc(c.l)}</span><span class="kpi-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${KPI_IC[c.ic]}</svg></span></div><div class="kpi-v">${c.v}</div><div class="kpi-sub">${c.sub}</div>${c.extra}</div>`).join('');
+  }
   function storageCard(st) {
     if (!st) return '';
     const pct = st.usedPct == null ? null : Math.min(100, st.usedPct);
@@ -867,11 +910,12 @@
     try {
       if (view === 'dashboard') {
         const [s, r, st] = await Promise.all([api('/admin/stats'), api('/admin/rides'), api('/admin/storage').catch(() => null)]);
+        $('kpis').innerHTML = kpiCards(s);
         const cards = [
-          ['Total users', s.users], ['Captains', s.captains], ['Online captains', s.onlineCaptains],
-          ['Active rides', s.active], ['Rides (24h)', s.rides24h], ['Total rides', s.rides],
+          ['Total users', s.users], ['Captains', s.captains],
+          ['Active rides', s.active],
           ['Completed', s.completed], ['Cancelled', s.cancelled],
-          ['Gross fares', pkr(s.grossPkr), true], [`Commission (${s.commissionRatePct}%)`, pkr(s.commissionPkr), true],
+          ['Gross fares', pkr(s.grossPkr), true],
           ['Commission owed', pkr(s.commissionOwedPkr), true], ['Commission paid', pkr(s.commissionPaidPkr), true],
         ];
         setKycCount(s.kycPending || 0); setPayCount(s.paymentsPending || 0); setFareCount(s.ridePaymentsPending || 0);
