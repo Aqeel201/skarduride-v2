@@ -502,3 +502,13 @@ Rider **2.3.8 (vc23)** / Captain **1.1.9 (vc11)**, poora release (APK + GitHub R
 - **Purani apps:** `X-SR-Features: schedule` ke baghair estimate mein schedule nahi aata.
 - **Admin:** Rides › Scheduled rides (settings + list).
 - **Release:** main 75e8c17 (APKs from branch commit fa77375), tag v1.3.9, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.9 (SkarduRide-v2.3.8.apk 55,559,018 B sha256 23840f72…c64696 + SkarduRide-Captain-v1.1.9.apk 55,676,342 B sha256 ac55b7fe…51bbfd2, same key 4d5df14f…). Vercel prod dpl_3dZ7nFQjSLoSm3Vdc1Z3GPiWwc1n (rollback dpl_DBUoG6GMe16oeWLB5eYjDXvwh6UV), env vars untouched. Smoke ✅ (health db up, /admin 200, estimate with/without schedule header, version 2.3.8/23 + 1.1.9/11, admin endpoints 401 unauthenticated).
+
+## ✅ 21 Dec 2026 (raat): Admin panel redesign — release v1.3.10 (web only)
+
+Sirf admin UI (`backend/public/admin/index.html`, `admin.css`, `admin.js`). API, auth, data writes bilkul wahi. Koi app build nahi.
+
+- **Left sidebar** icons ke sath (Overview / Operations / Money / Engage groups), counts (payments, fares, KYC) sidebar mein. Desktop par collapse (icon-only, yaad rehta hai), mobile par hamburger → drawer.
+- **Glass header:** breadcrumb + page title, Live/updated dot, light/dark toggle (system default rehta hai, choice browser mein save), Logout.
+- **Dashboard:** 4 KPI cards (Total rides + completion rate, Online captains of total, Rides last 24h + active, Commission + paid/owed) sirf `/admin/stats` se; baqi numbers "More numbers" tiles mein; Latest rides table + "View all rides".
+- **Har page:** naye tables (sticky header, hover), dot badges, buttons, toggle switches (pehle bade checkbox the), forms focus ring, frosted modals (sidebar/header bhi dhak jate hain), empty states icon ke sath, loading shimmer.
+- **Tests:** backend unit **155**, e2e **722**, ALL PASSED (local Mongo; test proxy ne sirf 429 rate-limit retries kiye).
