@@ -10,6 +10,65 @@ let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const t = (m, fn) => { try { fn(); ok(true, m); } catch (e) { ok(false, m + ' -> ' + e.message); } };
 
+// ---- Saved places + recent destinations (22 Dec 2026, src/savedPlaces.js) ----
+{
+  const SP = require('../src/savedPlaces');
+  const home = { lat: 35.2824, lng: 75.6128 }; // Kushmarah
+  const airport = { name: 'Skardu International Airport', lat: 35.33881, lng: 75.53655 };
+  const bazaar = { name: 'Yadgar Chowk', lat: 35.30098, lng: 75.63017 };
+  t('places: feature header detection', () => {
+    assert.ok(SP.wants({ headers: { 'x-sr-features': 'chat,schedule,places' } }));
+    assert.ok(SP.wants({ headers: { 'x-sr-features': 'places' } }));
+    assert.ok(!SP.wants({ headers: { 'x-sr-features': 'chat,placesx' } }));
+    assert.ok(!SP.wants({ headers: {} }));
+  });
+  t('places: defaults + admin validation', () => {
+    assert.deepStrictEqual(SP.normalize({}), { ...SP.DEFAULTS });
+    const v = SP.validate({ maxOther: '8', recentCount: 3, towardHomeMinKm: '2.25', enabled: 'false' });
+    assert.strictEqual(v.maxOther, 8); assert.strictEqual(v.recentCount, 3); assert.strictEqual(v.towardHomeMinKm, 2.3); assert.strictEqual(v.enabled, false);
+    assert.throws(() => SP.validate({ maxOther: 50 }), /between 0 and 20/);
+    assert.throws(() => SP.validate({ recentCount: 'abc' }), /between 0 and 10/);
+    assert.throws(() => SP.validate({ recentDays: 2 }), /between 7 and 365/);
+  });
+  t('places: checkPlace cleans names, fixes Home / Work labels, needs a label for other places', () => {
+    const h = SP.checkPlace({ name: '  Kushmarah <b>home</b> ', lat: 35.28241234567, lng: 75.6128, label: 'whatever' }, 'home');
+    assert.strictEqual(h.label, 'Home'); assert.strictEqual(h.name, 'Kushmarah bhome/b'); assert.strictEqual(h.lat, 35.282412);
+    assert.strictEqual(SP.checkPlace({ lat: 1, lng: 2 }, 'work').name, 'Pinned location');
+    assert.strictEqual(SP.checkPlace({ lat: 1, lng: 2, label: 'Ammi ka ghar' }, 'other').label, 'Ammi ka ghar');
+    assert.throws(() => SP.checkPlace({ lat: 1, lng: 2 }, 'other'), /name/);
+    assert.throws(() => SP.checkPlace({ lat: 100, lng: 2 }, 'home'), /map/);
+    assert.throws(() => SP.checkPlace({ lat: 'x', lng: 2 }, 'home'), /map/);
+    assert.throws(() => SP.checkPlace({ lat: 1, lng: 2 }, 'hotel'), /Unknown/);
+  });
+  t('places: Home first, then Work, then others by name', () => {
+    const s = SP.sortSaved([{ kind: 'other', label: 'Zoo' }, { kind: 'work', label: 'Work' }, { kind: 'other', label: 'Ammi' }, { kind: 'home', label: 'Home' }]);
+    assert.deepStrictEqual(s.map(x => x.label), ['Home', 'Work', 'Ammi', 'Zoo']);
+  });
+  t('places: recent = newest drops, 150 m duplicates merged, saved places + cleared rides left out, max N', () => {
+    const at = m => new Date(Date.parse('2026-12-21T10:00:00Z') - m * 60e3);
+    const rides = [
+      { drop: airport, createdAt: at(1) },
+      { drop: { ...airport, lat: airport.lat + 0.0005, name: 'Airport gate' }, createdAt: at(2) }, // ~55 m away = same place
+      { drop: bazaar, createdAt: at(3) },
+      { drop: { name: 'Home', ...home }, createdAt: at(4) },
+      { drop: { name: 'Bad', lat: 'x' }, createdAt: at(5) },
+      { drop: { name: 'Satpara Lake', lat: 35.22857, lng: 75.62999 }, createdAt: at(600) },
+    ];
+    const r = SP.recentFrom(rides, [home], { max: 5 });
+    assert.deepStrictEqual(r.map(x => x.name), ['Skardu International Airport', 'Yadgar Chowk', 'Satpara Lake']);
+    assert.strictEqual(r[0].count, 2);
+    assert.strictEqual(SP.recentFrom(rides, [], { max: 2 }).length, 2);
+    assert.deepStrictEqual(SP.recentFrom(rides, [home], { max: 5, clearedAt: at(2.5) }).map(x => x.name), ['Skardu International Airport']);
+    assert.deepStrictEqual(SP.recentFrom(rides, [], { max: 0 }), []);
+  });
+  t('places: captain toward-home flag only when the drop is clearly closer to home', () => {
+    assert.strictEqual(SP.towardHome(home, airport, bazaar, 1), true);   // airport -> bazaar heads to Kushmarah
+    assert.strictEqual(SP.towardHome(home, bazaar, airport, 1), false);  // away from home
+    assert.strictEqual(SP.towardHome(home, bazaar, { lat: bazaar.lat + 0.001, lng: bazaar.lng }, 1), false); // tiny move
+    assert.strictEqual(SP.towardHome(null, airport, bazaar), false);
+  });
+}
+
 // ---- Captain background location / heartbeat freshness (19 Dec 2026, src/presence.js) ----
 {
   const P = require('../src/presence');

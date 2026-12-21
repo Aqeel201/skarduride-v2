@@ -25,6 +25,8 @@ const UserSchema = new Schema({
   // Dec 2026: rating this user gets AS A RIDER from captains (rating / ratingCount above are as a captain).
   riderRating: { type: Number, default: 5 },
   riderRatingCount: { type: Number, default: 0 },
+  // 22 Dec 2026 saved places: recent destinations hidden up to this time ("Clear recent"). Additive only.
+  placesRecentClearedAt: Date,
   blocked: { type: Boolean, default: false },
   // v2.3: profile photo + captain's vehicle photo (GridFS ids in bucket "media", see src/media.js).
   photo: { avatar: { type: Schema.Types.ObjectId }, vehicle: { type: Schema.Types.ObjectId } },

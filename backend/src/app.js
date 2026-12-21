@@ -35,6 +35,8 @@ const surge = require('./surge');
 const offerFare = require('./offerFare');
 const scheduled = require('./scheduled');
 const ScheduledRide = require('./models/ScheduledRide');
+const savedPlaces = require('./savedPlaces'); // 22 Dec 2026 saved places + recent destinations
+const SavedPlace = require('./models/SavedPlace');
 const cnicVerify = require('./cnicVerify');
 // 19 Dec 2026: Captain apps that auto-read the CNIC and send its expiry / birth date send X-SR-Features: ...,cnicauto
 const wantsCnicAuto = req => /(^|,)\s*cnicauto\s*(,|$)/.test(String(req.headers['x-sr-features'] || ''));
@@ -396,7 +398,7 @@ app.post('/api/me/delete', requireUser, limit(5, 10 * 60 * 1000), wrap(async (re
     if (s.commission.owed > 0) return res.status(409).json({ error: 'Please pay your pending commission before deleting your account', owed: s.commission.owed });
   }
   await media.removeOwned(u._id);
-  await Promise.all([KycImage.deleteMany({ user: u._id }), PushToken.deleteMany({ user: u._id })]);
+  await Promise.all([KycImage.deleteMany({ user: u._id }), PushToken.deleteMany({ user: u._id }), SavedPlace.deleteMany({ user: u._id })]);
   u.name = 'Deleted user'; u.phone = `deleted-${u._id}`; u.email = undefined; u.googleId = undefined;
   u.photo = {}; u.emergencyContact = { name: '', phone: '' }; u.online = false; u.blocked = true; u.deletedAt = new Date();
   if (u.kyc) { u.kyc.cnic = ''; u.kyc.fullName = ''; }
@@ -722,6 +724,69 @@ app.post('/api/scheduled-rides/:id/cancel', requireUser, wrap(async (req, res) =
   if (!done) return res.status(409).json({ error: 'Captains are already being alerted. Cancel the ride from the ride screen.' });
   res.json({ scheduled: schedView(done) });
 }));
+// ---------- 22 Dec 2026 saved places + recent destinations (src/savedPlaces.js) ----------
+async function placesFor(u, cfg) {
+  const saved = savedPlaces.sortSaved((await SavedPlace.find({ user: u._id }).lean()).map(savedPlaces.view));
+  let recent = [];
+  if (cfg.recentCount > 0) {
+    const rides = await Ride.find({ passenger: u._id, status: { $ne: 'cancelled' }, createdAt: { $gte: new Date(Date.now() - cfg.recentDays * 864e5) } }).sort({ createdAt: -1 }).limit(40).select('drop createdAt').lean();
+    recent = savedPlaces.recentFrom(rides, saved, { max: cfg.recentCount, clearedAt: u.placesRecentClearedAt });
+  }
+  return { enabled: true, saved, recent, maxOther: cfg.maxOther };
+}
+async function placesGate(req, res) {
+  if (!savedPlaces.wants(req)) { res.status(400).json({ error: 'Please update the app to save places' }); return null; }
+  const cfg = await savedPlaces.getConfig();
+  if (!cfg.enabled) { res.status(400).json({ error: 'Saved places are switched off right now' }); return null; }
+  return cfg;
+}
+app.get('/api/places', requireUser, wrap(async (req, res) => {
+  const cfg = await savedPlaces.getConfig();
+  if (!savedPlaces.wants(req) || !cfg.enabled) return res.json({ enabled: false, saved: [], recent: [] });
+  res.json(await placesFor(req.user, cfg));
+}));
+app.put('/api/places/:kind(home|work)', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await placesGate(req, res); if (!cfg) return;
+  let p; try { p = savedPlaces.checkPlace(req.body || {}, req.params.kind); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  await SavedPlace.findOneAndUpdate({ user: req.user._id, kind: p.kind }, { $set: p }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  res.json(await placesFor(req.user, cfg));
+}));
+app.post('/api/places', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await placesGate(req, res); if (!cfg) return;
+  let p; try { p = savedPlaces.checkPlace(req.body || {}, 'other'); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const n = await SavedPlace.countDocuments({ user: req.user._id, kind: 'other' });
+  if (n >= cfg.maxOther) return res.status(400).json({ error: `You can save ${cfg.maxOther} other places. Remove one to add another.`, code: 'tooMany' });
+  await SavedPlace.create({ user: req.user._id, ...p });
+  res.status(201).json(await placesFor(req.user, cfg));
+}));
+app.delete('/api/places/:id', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await placesGate(req, res); if (!cfg) return;
+  const id = String(req.params.id);
+  if (savedPlaces.KINDS.includes(id)) await SavedPlace.deleteMany({ user: req.user._id, kind: id === 'other' ? '__none__' : id });
+  else if (/^[a-f0-9]{24}$/.test(id)) await SavedPlace.deleteOne({ _id: id, user: req.user._id }); // only your own
+  else return res.status(400).json({ error: 'Unknown place' });
+  res.json(await placesFor(req.user, cfg));
+}));
+app.post('/api/places/recent/clear', requireUser, limit(10, 60 * 1000), wrap(async (req, res) => {
+  const cfg = await placesGate(req, res); if (!cfg) return;
+  req.user.placesRecentClearedAt = new Date(); await req.user.save();
+  res.json(await placesFor(req.user, cfg));
+}));
+app.get('/api/admin/saved-places', requireAdmin, wrap(async (req, res) => {
+  const since = new Date(Date.now() - 864e5);
+  const [byKind, users, new24h] = await Promise.all([
+    SavedPlace.aggregate([{ $group: { _id: '$kind', n: { $sum: 1 } } }]),
+    SavedPlace.distinct('user'),
+    SavedPlace.countDocuments({ createdAt: { $gte: since } }),
+  ]);
+  const k = Object.fromEntries(byKind.map(x => [x._id, x.n]));
+  res.json({ settings: await savedPlaces.getConfig(), defaults: savedPlaces.DEFAULTS,
+    live: { home: k.home || 0, work: k.work || 0, other: k.other || 0, users: users.length, new24h } });
+}));
+app.put('/api/admin/saved-places', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await savedPlaces.saveConfig(req.body || {}) }); }
+  catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+}));
 app.get('/api/admin/scheduled-settings', requireAdmin, wrap(async (req, res) => res.json({ settings: await scheduled.getConfig(), defaults: scheduled.DEFAULTS })));
 app.put('/api/admin/scheduled-settings', requireAdmin, wrap(async (req, res) => {
   try { res.json({ settings: await scheduled.saveConfig(req.body || {}) }); }
@@ -929,6 +994,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id }, 'offer.counters': { $not: { $elemMatch: { captain: u._id, status: 'declined' } } } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const ocfg = await offerFare.getConfig();
+  const pcfg = await savedPlaces.getConfig();
+  const capHome = savedPlaces.wants(req) && pcfg.enabled && pcfg.towardHome && rides.length ? await SavedPlace.findOne({ user: u._id, kind: 'home' }).lean() : null;
   const list = rides.map(r => ({
     id: r._id, pickup: r.pickup, drop: r.drop, fare: r.fare, riderPays: r.discount > 0 ? rewards.riderPays(r) : undefined, discount: r.discount > 0 ? r.discount : undefined, distanceKm: r.distanceKm, durationMin: r.durationMin, vehicleType: r.vehicleType, createdAt: r.createdAt,
     passenger: r.passenger ? { name: r.passenger.name, rating: riderRating1(r.passenger), ratingCount: r.passenger.riderRatingCount || 0, avatarUrl: avatarUrl(r.passenger) } : null,
@@ -936,6 +1003,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
     surge: r.surge && r.surge.multiplier > 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined, // 18 Dec 2026 (new field)
     offer: reqOffer(r, u, ocfg), // 20 Dec 2026 "Offer your fare" (new field)
     scheduledFor: r.scheduledFor || undefined, // 21 Dec 2026 scheduled rides (new field)
+    towardHome: capHome && savedPlaces.towardHome(capHome, r.pickup, r.drop, pcfg.towardHomeMinKm) ? true : undefined, // 22 Dec 2026 saved places (new field)
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list, toRate });
 }));

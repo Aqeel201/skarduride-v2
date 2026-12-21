@@ -10,7 +10,9 @@ import { useT } from '../i18n/LanguageContext';
 import MapView from '../map/MapView';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { Earnings, Overdue, Ride, RideRequest } from '../types';
-import { fetchRoute } from '../utils/geo';
+import { fetchRoute, reverseGeocode } from '../utils/geo';
+import PlacePicker from '../components/PlacePicker';
+import { CaptainHomeCard, TowardHomeChip, usePlaces } from '../places/Places';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useLiveLocation, useMyLocation } from '../utils/useMyLocation';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -56,6 +58,8 @@ function CaptainDashboard() {
   const { location, locate } = useMyLocation();
   const [online, setOnline] = useState(!!user?.online);
   const [requests, setRequests] = useState<RideRequest[]>([]);
+  const [homePicker, setHomePicker] = useState(false); // 22 Dec 2026 saved places: captain's Home
+  const homePlaces = usePlaces();
   const [current, setCurrent] = useState<Ride | null>(null);
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const { data: commissionInfo, setData: setCommission, load: loadCommission } = useCommission();
@@ -333,6 +337,7 @@ function CaptainDashboard() {
             {r.surge && r.surge.multiplier > 1 ? <SurgeChip multiplier={r.surge.multiplier} extra={surgeExtra(r)} /> : null}
             {r.offer ? <CaptainOffer r={r} /> : null}
             <PickupTimeChip r={r} />
+            <TowardHomeChip r={r} />
             {r.discount && r.riderPays != null ? <Text style={styles.reqReward} testID="req-reward">🎁 {t('rw.cap.req', { pays: pkr(r.riderPays), earn: pkr(r.fare) })}</Text> : null}
             <Row style={{ gap: 10, marginTop: 10 }}>
               <Avatar name={r.passenger?.name} uri={r.passenger?.avatarUrl} size={36} />
@@ -442,6 +447,7 @@ function CaptainDashboard() {
           {/* 19 Dec 2026: several bonus offers at once; servers before that send only the single weekly challenge */}
           {rewards?.captain?.offers ? <OffersList offers={rewards.captain.offers} minKm={rewards.captain.minKm} maxPerRider={rewards.captain.maxPerRider} style={{ marginBottom: 14 }} />
             : challenge && challenge.enabled ? <ChallengeCard ch={challenge} style={{ marginBottom: 14 }} /> : null}
+          {current ? null : <CaptainHomeCard onSet={() => setHomePicker(true)} style={{ marginBottom: 14 }} />}
           {online && bg.supported && (bg.status === 'no-permission' || bg.status === 'error') ? (
             <Card style={{ marginBottom: 14, borderColor: colors.warningBorder, borderWidth: 1 }}>
               <Text style={styles.section}>⚠️ {t('bg.warnTitle')}</Text>
@@ -473,6 +479,12 @@ function CaptainDashboard() {
         </SlideSheet>
       )}
       <Celebration info={celebration} onClose={() => setCelebration(null)} />
+      <PlacePicker visible={homePicker} title={t('pl.chooseHome')} saveAs="home" onClose={() => setHomePicker(false)}
+        onPick={() => setHomePicker(false)}
+        onUseMyLocation={myPos ? async () => {
+          const p = myPos; setHomePicker(false);
+          try { await homePlaces.save('home', { ...p, name: await reverseGeocode(p) }); } catch (e: any) { showAlert(t('pl.title'), e.message); }
+        } : undefined} />
       <RateRiderSheet target={rateTarget} onSubmit={submitRating} onSkip={skipRating} />
       <StartCodeSheet visible={!!codeSheet && !!current} onClose={() => setCodeSheet(null)} onSubmit={code => advance(code)}
         busy={!!current && busyId === current.id} error={codeSheet?.error} attemptsLeft={codeSheet?.attemptsLeft} />

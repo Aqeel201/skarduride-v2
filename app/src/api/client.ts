@@ -20,8 +20,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       // welcome discount is only applied for apps that can show the struck-through fare), manualpay = "Pay online"
       // bank / Raast / wallet transfer with TID (2026-12-16; older apps never get that method), waitotp = waiting charge
       // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them),
+      // places = saved Home / Work + recent destinations (22 Dec 2026, Rider 2.3.9 / Captain 1.1.10).
       // surge = demand pricing + quiet-time discount (18 Dec 2026, Rider 2.3.3 / Captain 1.1.3; older apps: normal fares).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare,schedule', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare,schedule,places', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -105,6 +106,12 @@ export const api = {
   /** surgeAccepted = the demand multiplier the rider saw (18 Dec 2026); the server answers 409 surgeChanged if it rose. */
   requestRide: (pickup: Place, drop: Place, vehicleType: VehicleType, paymentMethod: PaymentMethod = 'cash', surgeAccepted = 1, offerFare?: number) =>
     request<{ ride: Ride }>('POST', '/rides', { pickup, drop, vehicleType, paymentMethod, surgeAccepted, ...(offerFare ? { offerFare } : {}) }),
+  /** 22 Dec 2026 saved places (Home / Work / named) + recent destinations. Older servers: 404 -> callers show nothing. */
+  places: () => request<any>('GET', '/places'),
+  savePlace: (kind: 'home' | 'work', p: { name: string; lat: number; lng: number }) => request<any>('PUT', `/places/${kind}`, p),
+  addPlace: (p: { label: string; name: string; lat: number; lng: number }) => request<any>('POST', '/places', p),
+  removePlace: (id: string) => request<any>('DELETE', `/places/${encodeURIComponent(id)}`),
+  clearRecentPlaces: () => request<any>('POST', '/places/recent/clear', {}),
   /** 21 Dec 2026 scheduled rides: book for later, list upcoming, cancel before captains are alerted. */
   scheduleRide: (pickup: Place, drop: Place, vehicleType: VehicleType, when: string) => request<{ scheduled: ScheduledRide }>('POST', '/scheduled-rides', { pickup, drop, vehicleType, when }),
   scheduledRides: () => request<{ scheduled: ScheduledRide[] }>('GET', '/scheduled-rides'),
