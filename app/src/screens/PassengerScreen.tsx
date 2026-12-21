@@ -28,6 +28,7 @@ import { rideSheetDefaultOpen } from '../components/sheetLogic';
 import { showAlert } from '../dialog/Dialog';
 import { OfferPicker, CounterOffers } from '../offerFare/OfferFare';
 import { SchedulePicker, UpcomingRides } from '../schedule/Schedule';
+import { PlaceChips } from '../places/Places';
 import { bookingBody, clampWhen, scheduleError, scheduleWindow, whenText } from '../schedule/logic';
 import { offerRange, offerRangeError, offerToSend } from '../offerFare/logic';
 import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
@@ -413,6 +414,7 @@ export default function PassengerScreen() {
               <Text style={[styles.h2, showWelcome(welcome) && { marginTop: 14 }]}>{t('p.hello')}</Text>
               <Text style={styles.meta}>{t('p.helloSub')}</Text>
               <UpcomingRides />
+              <PlaceChips style={{ marginTop: 12 }} onPick={p => setDrop(p)} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
                 {[
                   { name: 'Skardu International Airport', lat: 35.33881, lng: 75.53655, label: 'quick.airport' as const },
@@ -438,6 +440,7 @@ export default function PassengerScreen() {
         onPick={p => { if (picker) setPlace(picker, p); setPicker(null); }}
         onPickOnMap={() => { setMapPick(picker); setPicker(null); }}
         onUseMyLocation={() => picker && useMyLocationFor(picker)}
+        saved
       />
       <Celebration info={celebration} onClose={() => setCelebration(null)} />
     </View>

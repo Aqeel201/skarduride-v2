@@ -696,6 +696,36 @@
     };
   }
 
+  // ---------- 22 Dec 2026: Saved places (Home / Work) + recent destinations ----------
+  let spEditing = false;
+  function renderSavedPlaces(d) {
+    const c = d.settings, l = d.live || {};
+    const liveHtml = `<div class="fee-summary"><span>🏠 Home saved <b>${l.home || 0}</b></span> · <span>💼 Work saved <b>${l.work || 0}</b></span> · <span>⭐ Other <b>${l.other || 0}</b></span> · <span>Users with saved places <b>${l.users || 0}</b></span> · <span>New 24h <b>${l.new24h || 0}</b></span></div>`;
+    if (spEditing && $('spForm')) { $('spLive').innerHTML = liveHtml; return; }
+    $('spConfig').innerHTML = `
+      <h3>Saved places + recent destinations <small class="muted">only for Rider 2.3.9+ / Captain 1.1.10+; older apps never see it. Riders save Home / Work and get their recent trips at the top of the search. Captains with a saved Home see a "Toward your home" tag on requests going that way. No fare, commission or bonus changes.</small></h3>
+      <form id="spForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 📍 Saved places on</label>
+          <label class="switch"><input type="checkbox" name="towardHome" ${c.towardHome ? 'checked' : ''}/> 🏠 Captain "Toward your home" tag</label>
+          <label>Other named places per user (max)<input name="maxOther" type="number" min="0" max="20" value="${esc(c.maxOther)}" /></label>
+          <label>Recent destinations shown<input name="recentCount" type="number" min="0" max="10" value="${esc(c.recentCount)}" /></label>
+          <label>Recent look-back (days)<input name="recentDays" type="number" min="7" max="365" value="${esc(c.recentDays)}" /></label>
+          <label>Toward home: drop at least this much closer (km)<input name="towardHomeMinKm" type="number" min="0.5" max="20" step="0.5" value="${esc(c.towardHomeMinKm)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="spMsg" class="error"></span><button class="btn" id="spSave" type="button">Save saved places</button></div>
+      <h4>Usage</h4><div id="spLive">${liveHtml}</div>`;
+    $('spForm').addEventListener('input', () => { spEditing = true; });
+    $('spSave').onclick = async () => {
+      const f = $('spForm'), msg = $('spMsg');
+      const body = { enabled: f.enabled.checked, towardHome: f.towardHome.checked, maxOther: Number(f.maxOther.value), recentCount: Number(f.recentCount.value), recentDays: Number(f.recentDays.value), towardHomeMinKm: Number(f.towardHomeMinKm.value) };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/saved-places', { method: 'PUT', body: JSON.stringify(body) }); spEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -938,12 +968,13 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr, sg, sgl, of, ofl, sc] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null)]);
+        const [rl, rr, sg, sgl, of, ofl, sc, sp] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null), api('/admin/saved-places').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
         if (sg && sg.settings) renderSurge(sg.settings, sgl);
         if (of && of.settings) renderOfferFare(of.settings, ofl);
         if (sc && sc.settings) renderScheduled(sc);
+        if (sp && sp.settings) renderSavedPlaces(sp);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {

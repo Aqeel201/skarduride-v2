@@ -75,7 +75,7 @@ test('captain request time', () => {
 });
 test('Rider sends the schedule feature header; strings exist in English and Roman Urdu', () => {
   const client = fs.readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8');
-  assert.match(client, /X-SR-Features': '[^']*,schedule'/);
+  assert.match(client, /X-SR-Features': '[^']*,schedule(,|')/); // 22 Dec 2026: places comes after it
   for (const k of Object.keys(en).filter(k => k.startsWith('sc.'))) { assert.ok((ur as any)[k], k); }
   assert.ok(Object.keys(en).filter(k => k.startsWith('sc.')).length >= 14);
 });

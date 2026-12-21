@@ -6,17 +6,23 @@ import { makeStyles, radius, useTheme } from '../theme';
 import type { Place } from '../types';
 import { searchLocal, searchOnline } from '../utils/geo';
 import { useKeyboardHeight } from './KeyboardAware';
+import { PickerSaved, usePlaces, useSaveAs } from '../places/Places';
+import { showAlert } from '../dialog/Dialog';
 
 type Props = {
   visible: boolean;
   title: string;
   onClose: () => void;
   onPick: (p: Place) => void;
-  onPickOnMap: () => void;
+  onPickOnMap?: () => void;
   onUseMyLocation?: () => void;
+  /** 22 Dec 2026: show saved Home / Work + recent trips on top (rider). */
+  saved?: boolean;
+  /** 22 Dec 2026: the picker only chooses a place to save as Home / Work (captain "My home"). */
+  saveAs?: 'home' | 'work';
 };
 
-export default function PlacePicker({ visible, title, onClose, onPick, onPickOnMap, onUseMyLocation }: Props) {
+export default function PlacePicker({ visible, title, onClose, onPick, onPickOnMap, onUseMyLocation, saved, saveAs }: Props) {
   const { colors } = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -25,9 +31,20 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
   const [online, setOnline] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const local = useMemo(() => searchLocal(q), [q]);
+  const places = usePlaces();
+  const saveAsPrompt = useSaveAs();
+  // "Set Home" / "Set Work": the next place chosen is saved instead of used for the trip.
+  const [setting, setSetting] = useState<'home' | 'work' | null>(null);
+  const mode = saveAs ?? setting;
+  const choose = async (p: Place) => {
+    if (!mode) return onPick(p);
+    try { await places.save(mode, p); } catch (e: any) { return showAlert(t('pl.title'), e.message); }
+    if (saveAs) return onPick(p);
+    setSetting(null); setQ('');
+  };
   const kb = useKeyboardHeight(); // the Modal window is edge-to-edge too, so keep results scrollable above the keyboard
 
-  useEffect(() => { if (!visible) { setQ(''); setOnline([]); } }, [visible]);
+  useEffect(() => { if (!visible) { setQ(''); setOnline([]); setSetting(null); } }, [visible]);
 
   useEffect(() => {
     if (q.trim().length < 3 || local.length >= 5) { setOnline([]); return; }
@@ -46,7 +63,7 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
       <View style={[styles.wrap, { paddingTop: insets.top + 8 }]}>
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>✕</Text></Pressable>
-          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.title}>{mode ? t(mode === 'home' ? 'pl.chooseHome' : 'pl.chooseWork') : title}</Text>
         </View>
         <TextInput
           style={styles.search}
@@ -57,25 +74,27 @@ export default function PlacePicker({ visible, title, onClose, onPick, onPickOnM
           autoFocus
         />
         <View style={styles.quick}>
-          {onUseMyLocation ? (
+          {onUseMyLocation && !setting ? (
             <Pressable style={styles.quickBtn} onPress={onUseMyLocation}>
               <Text style={styles.quickText}>{t('pp.myLocation')}</Text>
             </Pressable>
           ) : undefined}
-          <Pressable style={styles.quickBtn} onPress={onPickOnMap}>
-            <Text style={styles.quickText}>{t('pp.onMap')}</Text>
-          </Pressable>
+          {onPickOnMap && !mode ? (
+            <Pressable style={styles.quickBtn} onPress={onPickOnMap}>
+              <Text style={styles.quickText}>{t('pp.onMap')}</Text>
+            </Pressable>
+          ) : undefined}
         </View>
         <FlatList
           data={data}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(p, i) => `${p.name}-${p.lat}-${i}`}
           contentContainerStyle={{ paddingBottom: (kb > 0 ? kb : insets.bottom) + 24 }}
-          ListHeaderComponent={<Text style={styles.section}>{q ? t('pp.results') : t('pp.popular')}</Text>}
+          ListHeaderComponent={<View>{saved && !mode && !q ? <PickerSaved onPick={onPick} onSet={k => setSetting(k)} /> : null}<Text style={styles.section}>{q ? t('pp.results') : t('pp.popular')}</Text></View>}
           ListFooterComponent={loading ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} /> : undefined}
           ListEmptyComponent={!loading ? <Text style={styles.none}>{t('pp.none')}</Text> : undefined}
           renderItem={({ item }) => (
-            <Pressable style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.bg }]} onPress={() => onPick(item)}>
+            <Pressable style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.bg }]} onPress={() => choose(item)} onLongPress={saved && !mode ? () => saveAsPrompt(item) : undefined}>
               <View style={styles.icon}><Text style={{ fontSize: 18 }}>{(item as any).icon ?? '📍'}</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>{item.name}</Text>

@@ -146,6 +146,8 @@ export type RideRequest = {
   offer?: { amount: number; baseFare: number; pct: number; max: number; picks: number[]; counter?: { amount: number; stale?: boolean } };
   /** 21 Dec 2026: booked for a set pickup time (scheduled rides). */
   scheduledFor?: string;
+  /** 22 Dec 2026: the drop is on the way to the captain's saved Home (Captain 1.1.10+). Information only. */
+  towardHome?: boolean;
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
 /** Dec 2026: the captain's last trip whose rider is not rated yet (from the requests poll). */

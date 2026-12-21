@@ -23,7 +23,11 @@ function walk(dir: string, out: string[]) {
 }
 test('no old support contacts left in apps, website, store texts, docs', () => {
   const bad = /aqeelah633@gmail\.com|aqeelah3076@gmail\.com|team\.mediapp@gmail\.com|9535156/;
-  const hits = walk(root, []).filter(f => bad.test(readFileSync(f, 'utf8')));
+  // 21 Dec 2026 (Safepay merchant review, Aqeel's request): the website pages must show a business contact number, so the
+  // number is allowed in backend/public/*.html only. Personal emails stay banned everywhere; the apps never show the number.
+  const webOnly = /aqeelah633@gmail\.com|aqeelah3076@gmail\.com|team\.mediapp@gmail\.com/;
+  const isWeb = (f: string) => f.includes('/backend/public/') && f.endsWith('.html');
+  const hits = walk(root, []).filter(f => (isWeb(f) ? webOnly : bad).test(readFileSync(f, 'utf8')));
   assert.deepEqual(hits, []);
 });
 test('website pages and in-app support show the new email; 1122 button kept', () => {
