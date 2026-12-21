@@ -3,7 +3,7 @@ try { require('fs').readFileSync(path.join(__dirname, '..', '.env'), 'utf8').spl
 const express = require('express');
 const app = require('./app');
 const root = express();
-root.use(express.static(path.join(__dirname, '..', 'public')));
+root.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 root.use(app);
 const port = process.env.PORT || 4000;
 root.listen(port, () => console.log('SkarduRide API on :' + port));

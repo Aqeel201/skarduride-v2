@@ -27,6 +27,10 @@
     {
       "source": "/pricing",
       "destination": "/pricing.html"
+    },
+    {
+      "source": "/complaints",
+      "destination": "/complaints.html"
     }
   ],
   "functions": {
