@@ -526,3 +526,8 @@ Tafseel: `docs/SAVED_PLACES.md`. Uber / Careem / Yango jaisa.
 - **Release:** main c62455c, tag v1.3.11, https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.11 (no APKs, v1.3.9 "Latest" rehta hai). Vercel prod dpl_8zNKUYSaxeBdiJ7AU4pQr1UPzrET (rollback dpl_6XVMVRzuqUT939bXRaqSiU4prGHk), code-only deploy, env vars untouched. Smoke ✅ (health db up, /admin 200 + naya panel, estimate, version 2.3.8/23, admin endpoints 401).
 - **APK ruke:** release upload keystore (4d5df14f…) is machine par nahi, EAS par bhi credentials nahi, GitHub secrets khali. Naye key se APK purani app ke upar install nahi hogi, is liye nahi banaye. App code main par hai; `/api/app/version` 2.3.8 par hi.
 - **Agla feature:** Add a stop (multi-stop rides).
+
+## 2026-12-23 v1.3.12 Add a stop (multi-stop rides)
+- Backend + admin live (Vercel dpl_DcdPLBLpGohJ9eb2uyCgVQMYbo6w; rollback dpl_4MWpn4RvDvvYYSzrtDBSVG5pSkHw). Rider 2.3.10 (vc27) + Captain 1.1.11 (vc14) APKs on the v1.3.12 release.
+- Fare = full OSRM route + Rs 30 per stop (admin: 1-2 stops, fee); captain earns the whole fare; feature header `stops`; old captains never see rides with stops.
+- Tests: unit 171, e2e 788, app 187. Docs: docs/ADD_A_STOP.md
