@@ -9,7 +9,7 @@ const VARIANTS = {
     slug: 'skarduride',
     package: 'com.skarduride.app',
     version: '2.3.9',
-    versionCode: 25, // 24 = 2.3.8-amazon
+    versionCode: 25, // 24 = 2.3.8-amazon (not built), 26 = 2.3.10-amazon; next GitHub Rider = vc27
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
@@ -22,7 +22,7 @@ const VARIANTS = {
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
     version: '1.1.10',
-    versionCode: 12,
+    versionCode: 12, // 13 = 1.1.10-amazon (Captain Amazon build); next GitHub Captain = vc14
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
@@ -39,17 +39,22 @@ const VARIANTS = {
 const fs = require('fs');
 const path = require('path');
 
-// Store builds: STORE=amazon (rider app only) -> Amazon Appstore build: no in-app APK updater, no "Download app" APK links,
+// Store builds: STORE=amazon (rider + Captain since 22 Dec 2026) -> Amazon Appstore build: no in-app APK updater, no "Download app" APK links,
 // no Google sign-in (Fire OS has no Google Play services), no OTA (an OTA from the GitHub build would bring those back).
 // Own versionCode above the GitHub line; it is the same package, so it installs over / under it like any update.
 const STORES = {
-  amazon: { version: '2.3.8-amazon', versionCode: 24 }, // 22 = 2.3.7-amazon (not built); 20 = 2.3.6-amazon; 18 = 2.3.5-amazon, 16 = 2.3.4-amazon, 12 = 2.3.2-amazon (built 17 Dec), 14 = 2.3.3-amazon; GitHub 2.3.3 took 13, 2.3.4 took 15, 2.3.5 took 17, 2.3.6 took 19
+  amazon: { version: '2.3.10-amazon', versionCode: 26 }, // 24 = 2.3.8-amazon (not built); 22 = 2.3.7-amazon (not built); 20 = 2.3.6-amazon; 18 = 2.3.5-amazon, 16 = 2.3.4-amazon, 12 = 2.3.2-amazon (built 17 Dec), 14 = 2.3.3-amazon; GitHub 2.3.3 took 13, 2.3.4 took 15, 2.3.5 took 17, 2.3.6 took 19
+};
+// Captain app on Amazon Appstore (separate package com.skarduride.captain): same store rules as the rider build.
+const CAPTAIN_STORES = {
+  amazon: { version: '1.1.10-amazon', versionCode: 13 }, // GitHub Captain 1.1.10 = vc12; next GitHub Captain = vc14
 };
 
 module.exports = ({ config }) => {
   const key = process.env.APP_VARIANT === 'captain' ? 'captain' : 'customer';
-  const storeKey = key === 'customer' && STORES[process.env.STORE] ? process.env.STORE : null;
-  const v = { ...VARIANTS[key], ...(storeKey ? STORES[storeKey] : {}) };
+  const storeTable = key === 'captain' ? CAPTAIN_STORES : STORES;
+  const storeKey = storeTable[process.env.STORE] ? process.env.STORE : null;
+  const v = { ...VARIANTS[key], ...(storeKey ? storeTable[storeKey] : {}) };
   const a = v.assets;
   const plugins = (config.plugins || []).map(p => {
     if (Array.isArray(p) && p[0] === 'expo-splash-screen') {
