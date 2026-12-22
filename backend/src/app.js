@@ -35,6 +35,7 @@ const surge = require('./surge');
 const offerFare = require('./offerFare');
 const scheduled = require('./scheduled');
 const ScheduledRide = require('./models/ScheduledRide');
+const stops = require('./stops'); // 23 Dec 2026 multi-stop rides
 const savedPlaces = require('./savedPlaces'); // 22 Dec 2026 saved places + recent destinations
 const SavedPlace = require('./models/SavedPlace');
 const cnicVerify = require('./cnicVerify');
@@ -178,6 +179,8 @@ async function rideView(r, opts = {}) {
     // 18 Dec 2026 demand pricing (src/surge.js): multiplier + level the ride was booked at; baseFare = normal fare (new fields)
     surge: r.surge && r.surge.multiplier && r.surge.multiplier !== 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined,
     offer: await offerView(r), // 20 Dec 2026 "Offer your fare" (new field)
+    stops: r.stops && r.stops.length ? r.stops.map(x => ({ name: x.name, lat: x.lat, lng: x.lng })) : undefined, // 23 Dec 2026 "Add a stop" (new field)
+    stopFee: r.stops && r.stops.length ? r.stopFee || 0 : undefined,
   };
 }
 // 20 Dec 2026 "Offer your fare" (src/offerFare.js): what the rider offered and, while searching, the captains' counters
@@ -552,8 +555,20 @@ app.post('/api/kyc/submit', requireUser, limit(10, 10 * 60 * 1000), wrap(async (
 app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   const { pickup, drop } = req.body;
   if (!validPlace(pickup) || !validPlace(drop)) return res.status(400).json({ error: 'Choose pickup and drop' });
-  const r = await routeInfo(pickup, drop);
+  // 23 Dec 2026 "Add a stop": apps sending X-SR-Features stops can add stops; the fare is the full route + a small fee per stop
+  let stopsInfo, stopList = [];
+  if (stops.wants(req)) {
+    const stcfg = await stops.getConfig();
+    if (stcfg.enabled) {
+      const c = stops.checkStops(req.body.stops, pickup, drop, stcfg);
+      if (c.error) return res.status(400).json({ error: c.error });
+      stopList = c.stops;
+      stopsInfo = { enabled: true, max: stcfg.maxStops, fee: stcfg.stopFee, count: stopList.length, feeTotal: stops.feeFor(stopList.length, stcfg) };
+    }
+  }
+  const r = await routeInfo(pickup, drop, stopList);
   const options = estimates(r.km, r.min);
+  if (stopsInfo && stopsInfo.feeTotal) options.forEach(o => { o.fare += stopsInfo.feeTotal; });
   // 18 Dec 2026 demand pricing: only apps that send X-SR-Features surge (Rider 2.3.3+). Older apps: normal fares.
   let surgeInfo;
   const surgeTok = surge.wants(req) ? peek(req) : null;
@@ -593,7 +608,7 @@ app.post('/api/fare/estimate', limit(60, 60 * 1000), wrap(async (req, res) => {
   }
   let schedule; // 21 Dec 2026 scheduled rides: window for the rider app
   if (scheduled.wants(req)) { const scfg = await scheduled.getConfig(); if (scfg.enabled) schedule = { enabled: true, minLeadMin: scfg.minLeadMin, maxDays: scfg.maxDays, dispatchLeadMin: scfg.dispatchLeadMin }; }
-  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo, offer, schedule });
+  res.json({ distanceKm: r.km, durationMin: r.min, source: r.source, options, reward, surge: surgeInfo, offer, schedule, stops: stopsInfo });
 }));
 
 // ---------- passenger rides ----------
@@ -607,8 +622,15 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   let existing = await Ride.findOne({ passenger: req.user._id, status: { $in: ACTIVE } });
   if (existing && existing.status === 'searching') { existing = await expireRide(existing, await rideRules.getConfig()); if (existing.status === 'cancelled') existing = null; }
   if (existing) return res.status(409).json({ error: 'You already have an active ride', ride: await rideView(existing) });
-  const r = await routeInfo(pickup, drop);
-  const baseFare = fareFor(vehicleType, r.km, r.min);
+  let stopList = [], stopFee = 0;
+  if (stops.wants(req) && req.body.stops != null) { // 23 Dec 2026 "Add a stop"
+    const stcfg = await stops.getConfig();
+    const c = stops.checkStops(req.body.stops, pickup, drop, stcfg);
+    if (c.error) return res.status(400).json({ error: c.error });
+    stopList = c.stops; stopFee = stops.feeFor(stopList.length, stcfg);
+  }
+  const r = await routeInfo(pickup, drop, stopList);
+  const baseFare = fareFor(vehicleType, r.km, r.min) + stopFee;
   // 18 Dec 2026 demand pricing (src/surge.js), only for apps sending X-SR-Features surge. The rider app sends the
   // multiplier it showed (surgeAccepted); if demand rose since then the rider must see the new fare first (409).
   let sg = null;
@@ -634,6 +656,7 @@ app.post('/api/rides', requireUser, limit(15, 60 * 1000), wrap(async (req, res) 
   }
   const ride = await Ride.create({
     passenger: req.user._id, pickup: cleanPlace(pickup), drop: cleanPlace(drop), vehicleType,
+    ...(stopList.length ? { stops: stopList, stopFee } : {}),
     distanceKm: r.km, durationMin: r.min, fare: custom ? custom.amount : sg && sg.multiplier > 1 ? surge.surgedFare(baseFare, sg.multiplier) : baseFare,
     payment: { method: paymentMethod, status: 'unpaid' },
     ...(custom ? { offer: { amount: custom.amount, baseFare: custom.baseFare, counters: [] } } : {}),
@@ -800,6 +823,18 @@ app.get('/api/admin/scheduled-rides', requireAdmin, wrap(async (req, res) => {
   res.json({ settings: await scheduled.getConfig(), live: { upcoming: await count('scheduled'), dispatched24h: await ScheduledRide.countDocuments({ status: 'dispatched', updatedAt: { $gte: since } }),
     cancelled24h: await ScheduledRide.countDocuments({ status: 'cancelled', updatedAt: { $gte: since } }), missed24h: await ScheduledRide.countDocuments({ status: 'missed', updatedAt: { $gte: since } }) },
     rides: list.map(b => ({ ...schedView(b), passenger: b.passenger ? { name: b.passenger.name, phone: b.passenger.phone } : null, note: b.note })) });
+}));
+// 23 Dec 2026 "Add a stop": does this captain's app show stops? (the app sends the header on every call)
+const stopsCapable = async req => stops.wants(req);
+app.get('/api/admin/stops-settings', requireAdmin, wrap(async (req, res) => {
+  const since = new Date(Date.now() - 24 * 3600e3), q = { 'stops.0': { $exists: true } };
+  const [total, last24, active] = await Promise.all([Ride.countDocuments(q), Ride.countDocuments({ ...q, createdAt: { $gte: since } }), Ride.countDocuments({ ...q, status: { $in: ACTIVE } })]);
+  const done = await Ride.find({ ...q, status: 'completed', createdAt: { $gte: new Date(Date.now() - 30 * 24 * 3600e3) } }).select('stopFee stops').lean();
+  res.json({ settings: await stops.getConfig(), defaults: stops.DEFAULTS, live: { total, last24h: last24, active, completed30d: done.length, stopFees30d: done.reduce((a, x) => a + (x.stopFee || 0), 0) } });
+}));
+app.put('/api/admin/stops-settings', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await stops.saveConfig(req.body || {}) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 }));
 // Push "New ride request" to approved captains who are online nearby with the right vehicle.
 async function alertCaptains(ride, exclude = []) {
@@ -991,7 +1026,8 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
   if (overdue.blocked) return res.json({ current: null, requests: [], overdue, blockedMessage: overdueMsg(overdue), toRate });
   await expireSearches();
   const since = new Date(Date.now() - (await rideRules.getConfig()).searchTimeoutMin * 60 * 1000);
-  const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id }, 'offer.counters': { $not: { $elemMatch: { captain: u._id, status: 'declined' } } } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
+  const capStops = await stopsCapable(req); // 23 Dec 2026: rides with stops only for captain apps that show them
+  const rides = await Ride.find({ status: 'searching', vehicleType: u.vehicle.type, createdAt: { $gte: since }, passenger: { $ne: u._id }, ...(capStops ? {} : { 'stops.0': { $exists: false } }), 'offer.counters': { $not: { $elemMatch: { captain: u._id, status: 'declined' } } } }).sort({ createdAt: 1 }).limit(30).populate('passenger');
   const here = u.location && u.location.lat != null ? u.location : null;
   const ocfg = await offerFare.getConfig();
   const pcfg = await savedPlaces.getConfig();
@@ -1003,6 +1039,7 @@ app.get('/api/captain/requests', requireUser, requireCaptain, wrap(async (req, r
     surge: r.surge && r.surge.multiplier > 1 ? { multiplier: r.surge.multiplier, level: r.surge.level, baseFare: r.surge.baseFare } : undefined, // 18 Dec 2026 (new field)
     offer: reqOffer(r, u, ocfg), // 20 Dec 2026 "Offer your fare" (new field)
     scheduledFor: r.scheduledFor || undefined, // 21 Dec 2026 scheduled rides (new field)
+    stops: r.stops && r.stops.length ? r.stops.map(x => ({ name: x.name, lat: x.lat, lng: x.lng })) : undefined, // 23 Dec 2026 "Add a stop" (new field)
     towardHome: capHome && savedPlaces.towardHome(capHome, r.pickup, r.drop, pcfg.towardHomeMinKm) ? true : undefined, // 22 Dec 2026 saved places (new field)
   })).filter(x => x.awayKm == null || x.awayKm <= SEARCH_RADIUS_KM).sort((a, b) => (a.awayKm ?? 0) - (b.awayKm ?? 0));
   res.json({ current: null, requests: list, toRate });
@@ -1136,8 +1173,9 @@ app.post('/api/captain/rides/:id/accept', requireUser, requireCaptain, requireAp
   const busy = await Ride.exists({ captain: req.user._id, status: { $in: ['accepted', 'arriving', 'ontrip'] } });
   if (busy) return res.status(409).json({ error: 'Please complete your current ride first' });
   const searchMin = (await rideRules.getConfig()).searchTimeoutMin; // OTA 2026-12-17: an expired search can't be taken
+  const capStopsOk = await stopsCapable(req);
   const ride = await Ride.findOneAndUpdate(
-    { _id: req.params.id, status: 'searching', passenger: { $ne: req.user._id }, createdAt: { $gt: new Date(Date.now() - searchMin * 60e3) } },
+    { _id: req.params.id, status: 'searching', passenger: { $ne: req.user._id }, ...(capStopsOk ? {} : { 'stops.0': { $exists: false } }), createdAt: { $gt: new Date(Date.now() - searchMin * 60e3) } },
     { $set: { status: 'accepted', captain: req.user._id, 'times.accepted': new Date() } }, { new: true },
   ).catch(() => null);
   if (!ride) return res.status(409).json({ error: 'This ride was taken by another captain or cancelled' });

@@ -77,6 +77,10 @@ const RideSchema = new Schema({
   },
   // 21 Dec 2026 "Scheduled rides" (src/scheduled.js): set when this ride was created from a booking for later; the pickup time.
   scheduledFor: Date,
+  // 23 Dec 2026 "Add a stop" (src/stops.js): stops between pickup and drop, in order (additive; absent on normal rides).
+  // stopFee = flat PKR added to `fare` for them (the captain earns it like the rest of the fare).
+  stops: { type: [new Schema({ name: String, lat: Number, lng: Number }, { _id: false })], default: undefined },
+  stopFee: Number,
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });

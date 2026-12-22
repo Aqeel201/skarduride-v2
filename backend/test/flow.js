@@ -224,6 +224,8 @@ async function commissionAfter(C, fare) {
   if (process.env.ADMIN_PASSWORD) await require('./scheduled')({ ok, BASE, P, C, pickup, drop });
   // 22 Dec 2026: Saved places (Home / Work) + recent destinations + captain toward-home (test/places.js)
   if (process.env.ADMIN_PASSWORD) await require('./places')({ ok, BASE, P, C, pickup, drop });
+  // 23 Dec 2026: Add a stop (multi-stop rides, fare on the full route + fee, captain apps with / without the feature) (test/stops.js)
+  if (process.env.ADMIN_PASSWORD) await require('./stops')({ ok, BASE, P, C, pickup, drop });
   // 19 Dec 2026: CNIC half-auto verification (OCR auto-fill, expired / duplicate / under-18, face match, admin guard) (test/cnic.js)
   if (process.env.ADMIN_PASSWORD) await require('./cnic')({ ok, BASE });
   // 19 Dec 2026: Captain background location heartbeat, map freshness, stop-signal, stale sweep (test/bgloc.js)

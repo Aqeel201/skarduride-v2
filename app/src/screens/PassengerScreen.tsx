@@ -14,7 +14,7 @@ import { useTrackedRoute } from '../map/useTrackedRoute';
 import { SKARDU_CENTER } from '../config';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { Estimate, LatLng, PaymentMethod, PaymentOption, Place, Ride, VehicleType } from '../types';
-import { fetchRoute, reverseGeocode, type Route } from '../utils/geo';
+import { fetchRouteVia, reverseGeocode, type Route } from '../utils/geo';
 import { km, mins, pkr, statusText, VEHICLES } from '../utils/format';
 import { useMyLocation } from '../utils/useMyLocation';
 import { liveBus, optimistic } from '../live/policy';
@@ -29,6 +29,8 @@ import { showAlert } from '../dialog/Dialog';
 import { OfferPicker, CounterOffers } from '../offerFare/OfferFare';
 import { SchedulePicker, UpcomingRides } from '../schedule/Schedule';
 import { PlaceChips } from '../places/Places';
+import { StopRows } from '../stops/Stops';
+import { removeStopAt, reverseStops, setStopAt, stopsBody, stopsRules, tripPoints } from '../stops/logic';
 import { bookingBody, clampWhen, scheduleError, scheduleWindow, whenText } from '../schedule/logic';
 import { offerRange, offerRangeError, offerToSend } from '../offerFare/logic';
 import { AskMoreTime, FareBreakdown, RideCodeCard, SearchCountdown, WaitTimer } from '../ride/RideExtras';
@@ -38,7 +40,7 @@ import { acceptedMultiplier, isQuietReward, isWelcomeReward, multLabel, surgeCha
 
 const celebrateOnce = onceTracker(); // v2.3 P5: confetti once per discounted ride
 
-type Field = 'pickup' | 'drop';
+type Field = 'pickup' | 'drop' | 'stop';
 
 export default function PassengerScreen() {
   const { colors } = useTheme();
@@ -50,8 +52,13 @@ export default function PassengerScreen() {
 
   const [pickup, setPickup] = useState<Place | null>(null);
   const [drop, setDrop] = useState<Place | null>(null);
+  const [stops, setStops] = useState<Place[]>([]); // 23 Dec 2026 "Add a stop": between pickup and drop
+  const [stopAt, setStopAt_] = useState(0); // which stop the place search is for (== stops.length: a new one)
   const [route, setRoute] = useState<Route | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [rulesSeen, setRulesSeen] = useState<ReturnType<typeof stopsRules>>(null); // the stop rules stay while a new estimate loads (the "Add a stop" row does not flicker)
+  const estimateRules = stopsRules(estimate) ?? rulesSeen;
+  useEffect(() => { const r = stopsRules(estimate); if (r) setRulesSeen(r); }, [estimate]);
   const [vehicle, setVehicle] = useState<VehicleType>('car');
   const [whenAt, setWhenAt] = useState<number | null>(null); // 21 Dec 2026 scheduled rides: null = ride now
   const [offerAmt, setOfferAmt] = useState<number | null>(null); // 20 Dec 2026 "Offer your fare": null = normal fare
@@ -77,7 +84,8 @@ export default function PassengerScreen() {
   const [celebration, setCelebration] = useState<CelebrationInfo>(null);
 
   useEffect(() => { setOfferAmt(null); }, [vehicle, estimate]);
-  useEffect(() => { setWhenAt(null); }, [pickup, drop]); // a new estimate / vehicle starts at the normal fare
+  useEffect(() => { if (!drop) setStops([]); }, [drop]);
+  useEffect(() => { setWhenAt(null); }, [pickup, drop, stops]); // a new estimate / vehicle starts at the normal fare
 
   // Route + fare whenever both points are set.
   useEffect(() => {
@@ -86,14 +94,14 @@ export default function PassengerScreen() {
     if (!pickup || !drop) return;
     let alive = true;
     setEstimating(true);
-    Promise.all([fetchRoute(pickup, drop), api.estimate(pickup, drop).catch(() => null)]).then(([r, e]) => {
+    Promise.all([fetchRouteVia(tripPoints(pickup, stops, drop)), api.estimate(pickup, drop, stopsBody(stops)).catch(() => null)]).then(([r, e]) => {
       if (!alive) return;
       setRoute(r);
       setEstimate(e);
       setEstimating(false);
     });
     return () => { alive = false; };
-  }, [pickup, drop]);
+  }, [pickup, drop, stops]);
 
   // Route line for the ride in progress (also after an app restart).
   const shownId = (ride ?? finished)?.id;
@@ -102,7 +110,7 @@ export default function PassengerScreen() {
     setRideRoute(null);
     if (!r) return;
     let alive = true;
-    fetchRoute(r.pickup, r.drop).then(x => alive && setRideRoute(x?.coordinates ?? null));
+    fetchRouteVia(tripPoints(r.pickup, r.stops ?? [], r.drop)).then(x => alive && setRideRoute(x?.coordinates ?? null));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownId]);
@@ -166,7 +174,7 @@ export default function PassengerScreen() {
   const rideStatus = ride?.status ?? null;
   useEffect(() => { setSheetOpen(rideStatus ? rideSheetDefaultOpen(rideStatus) : false); }, [rideStatus, ride?.id, !!(pickup && drop)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : setDrop(p));
+  const setPlace = (field: Field, p: Place) => (field === 'pickup' ? setPickup(p) : field === 'stop' ? setStops(cur => setStopAt(cur, stopAt, p, estimateRules?.max ?? 2)) : setDrop(p));
 
   const onMapTap = useCallback(async (p: LatLng) => {
     if (!mapPick || ride) return;
@@ -207,7 +215,7 @@ export default function PassengerScreen() {
     try {
       const opt = estimate?.options.find(o => o.type === vehicle);
       const sendOffer = offerToSend(offerAmt, opt?.fare, offerRange(opt));
-      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod, surgeOk, sendOffer);
+      const { ride } = await api.requestRide(pickup, drop, vehicle, payMethod, surgeOk, sendOffer, stopsBody(stops));
       setRide(ride);
       liveBus.invalidate('history');
     } catch (e: any) {
@@ -248,6 +256,7 @@ export default function PassengerScreen() {
     const f = finished;
     setFinished(null);
     setDrop(null);
+    setStops([]);
     setRoute(null);
     if (f && !skip) api.rateRide(f.id, stars).then(() => liveBus.invalidate('history', 'me')).catch(() => {});
   };
@@ -260,7 +269,7 @@ export default function PassengerScreen() {
   const etaLabel = !live || tracked.etaMin == null ? null
     : live.status === 'arriving' || (live.status === 'accepted' && tracked.etaMin === 0) ? t('trk.here')
     : `${t('trk.min', { n: tracked.etaMin })}<small>${km(tracked.remainingKm ?? 0)}</small>`;
-  const swap = () => { setPickup(drop); setDrop(pickup); };
+  const swap = () => { setPickup(drop); setDrop(pickup); setStops(reverseStops(stops)); };
   // Which bottom sheet: the slide-up one while choosing a ride or riding, a plain one on home / rating.
   const slide: 'ride' | 'choose' | null = finished ? null : ride ? 'ride' : pickup && drop ? 'choose' : null;
   const recenterAbove = (
@@ -297,6 +306,7 @@ export default function PassengerScreen() {
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
             <Text style={[styles.fieldText, !pickup && styles.placeholder]} numberOfLines={1}>{pickup?.name ?? t('p.whereFrom')}</Text>
           </Pressable>
+          {pickup && drop ? <StopRows stops={stops} rules={estimateRules} onEdit={i => { setStopAt_(i); setPicker('stop'); }} onAdd={() => { setStopAt_(stops.length); setPicker('stop'); }} onRemove={i => setStops(cur => removeStopAt(cur, i))} /> : null}
           <View style={styles.divider} />
           <Pressable style={styles.field} onPress={() => setPicker('drop')}>
             <View style={[styles.dot, { backgroundColor: colors.danger, borderRadius: 2 }]} />
@@ -435,7 +445,7 @@ export default function PassengerScreen() {
 
       <PlacePicker
         visible={!!picker}
-        title={picker === 'pickup' ? t('p.pickupLocation') : t('p.dropLocation')}
+        title={picker === 'pickup' ? t('p.pickupLocation') : picker === 'stop' ? t('st.pickTitle') : t('p.dropLocation')}
         onClose={() => setPicker(null)}
         onPick={p => { if (picker) setPlace(picker, p); setPicker(null); }}
         onPickOnMap={() => { setMapPick(picker); setPicker(null); }}
@@ -524,6 +534,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
 
       <View style={styles.tripBox}>
         <Text style={styles.tripLine} numberOfLines={1}>🟢  {ride.pickup.name}</Text>
+        {(ride.stops ?? []).map((s, i) => <Text key={i} style={styles.tripLine} numberOfLines={1}>🟠  {s.name}</Text>)}
         <Text style={styles.tripLine} numberOfLines={1}>🔴  {ride.drop.name}</Text>
         <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
           <Chip text={`${VEHICLES[ride.vehicleType].icon} ${VEHICLES[ride.vehicleType].label}`} />
