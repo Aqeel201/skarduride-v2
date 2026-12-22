@@ -10,8 +10,10 @@ import { useT } from '../i18n/LanguageContext';
 import MapView from '../map/MapView';
 import { makeStyles, radius, useTheme } from '../theme';
 import type { Earnings, Overdue, Ride, RideRequest } from '../types';
-import { fetchRoute, reverseGeocode } from '../utils/geo';
+import { fetchRouteVia, reverseGeocode } from '../utils/geo';
+import { tripPoints } from '../stops/logic';
 import PlacePicker from '../components/PlacePicker';
+import { CaptainStopHint, CaptainStopLines } from '../stops/Stops';
 import { CaptainHomeCard, TowardHomeChip, usePlaces } from '../places/Places';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useLiveLocation, useMyLocation } from '../utils/useMyLocation';
@@ -140,7 +142,7 @@ function CaptainDashboard() {
     setRoute(null);
     if (!current) return;
     let alive = true;
-    fetchRoute(current.pickup, current.drop).then(r => alive && setRoute(r?.coordinates ?? null));
+    fetchRouteVia(tripPoints(current.pickup, current.stops ?? [], current.drop)).then(r => alive && setRoute(r?.coordinates ?? null));
     return () => { alive = false; };
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -333,6 +335,7 @@ function CaptainDashboard() {
               <Text style={styles.meta}>{r.awayKm != null ? t('c.away', { km: r.awayKm }) : ''}{timeAgo(r.createdAt, t)}</Text>
             </Row>
             <Text style={styles.line} numberOfLines={1}>🟢  {r.pickup.name}</Text>
+            <CaptainStopLines r={r} />
             <Text style={styles.line} numberOfLines={1}>🔴  {r.drop.name}</Text>
             {r.surge && r.surge.multiplier > 1 ? <SurgeChip multiplier={r.surge.multiplier} extra={surgeExtra(r)} /> : null}
             {r.offer ? <CaptainOffer r={r} /> : null}
@@ -409,7 +412,9 @@ function CaptainDashboard() {
           }
           footer={<Button title={actionLabel} onPress={() => advance()} loading={busyId === current.id} testID="ride-action" />}>
           <Text style={styles.line} numberOfLines={2}>🟢  {current.pickup.name}</Text>
+          <CaptainStopLines r={current} numberOfLines={2} />
           <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
+          <CaptainStopHint r={current} />
           <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
           {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
           {captainMoney(current).topUp > 0 ? (

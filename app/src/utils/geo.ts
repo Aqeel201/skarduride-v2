@@ -21,6 +21,21 @@ export async function fetchRoute(a: LatLng, b: LatLng): Promise<Route | null> {
   }
 }
 
+/** Route through several points in order (23 Dec 2026 "Add a stop"): one OSRM request. Two points = fetchRoute. */
+export async function fetchRouteVia(points: LatLng[]): Promise<Route | null> {
+  if (points.length <= 2) return points.length === 2 ? fetchRoute(points[0], points[1]) : null;
+  try {
+    const url = `${OSRM_URL}/route/v1/driving/${points.map(p => `${p.lng},${p.lat}`).join(';')}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { headers: UA });
+    const j = await res.json();
+    const r = j?.routes?.[0];
+    if (!r) return null;
+    return { coordinates: r.geometry.coordinates, distanceKm: r.distance / 1000, durationMin: r.duration / 60 };
+  } catch {
+    return null;
+  }
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
 
 export function searchLocal(q: string): Place[] {

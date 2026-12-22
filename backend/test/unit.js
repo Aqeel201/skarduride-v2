@@ -1128,6 +1128,65 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.ok(r.error && r.pct === undefined);
     });
   }
+  { // 23 Dec 2026 "Add a stop" (src/stops.js): pure helpers
+    const ST = require('../src/stops'), FR = require('../src/fare');
+    const pk = { lat: 35.2975, lng: 75.6335 }, dr = { lat: 35.3355, lng: 75.5361 }, mid = { name: 'Bazaar', lat: 35.2950, lng: 75.6300 }, mid2 = { name: 'Two', lat: 35.31, lng: 75.6 };
+    t('stops: defaults are 2 stops, Rs 30 each', () => { assert.deepStrictEqual({ ...ST.DEFAULTS }, { enabled: true, maxStops: 2, stopFee: 30 }); });
+    t('stops: admin validation', () => {
+      assert.deepStrictEqual(ST.validate({ stopFee: 50 }), { enabled: true, maxStops: 2, stopFee: 50 });
+      assert.strictEqual(ST.validate({ enabled: false }).enabled, false);
+      assert.throws(() => ST.validate({ maxStops: 3 }), /1 or 2/);
+      assert.throws(() => ST.validate({ maxStops: 0 }));
+      assert.throws(() => ST.validate({ stopFee: -1 }), /Rs 500/);
+      assert.throws(() => ST.validate({ stopFee: 501 }));
+      assert.throws(() => ST.validate({ stopFee: 'x' }));
+      assert.strictEqual(ST.validate({ stopFee: 0 }).stopFee, 0);
+    });
+    t('stops: X-SR-Features stops detection', () => {
+      assert.ok(ST.wants({ headers: { 'x-sr-features': 'chat,places,stops' } }));
+      assert.ok(!ST.wants({ headers: { 'x-sr-features': 'chat,places' } }));
+      assert.ok(!ST.wants({ headers: { 'x-sr-features': 'stopsx' } }));
+      assert.ok(!ST.wants({ headers: {} }));
+    });
+    t('stops: checkStops accepts 0, 1, 2 stops and cleans them', () => {
+      assert.deepStrictEqual(ST.checkStops(undefined, pk, dr), { stops: [] });
+      assert.deepStrictEqual(ST.checkStops([], pk, dr), { stops: [] });
+      const one = ST.checkStops([{ ...mid, junk: 1 }], pk, dr);
+      assert.deepStrictEqual(one.stops, [{ name: 'Bazaar', lat: mid.lat, lng: mid.lng }]);
+      assert.strictEqual(ST.checkStops([mid, mid2], pk, dr).stops.length, 2);
+    });
+    t('stops: checkStops refuses too many, bad, or overlapping stops', () => {
+      assert.ok(ST.checkStops([mid, mid2, mid], pk, dr).error);
+      assert.ok(ST.checkStops([mid, mid2], pk, dr, { ...ST.DEFAULTS, maxStops: 1 }).error);
+      assert.ok(ST.checkStops('x', pk, dr).error);
+      assert.ok(ST.checkStops([{ lat: 'a', lng: 1 }], pk, dr).error);
+      assert.ok(ST.checkStops([{ lat: 95, lng: 1 }], pk, dr).error);
+      assert.ok(ST.checkStops([{ ...pk }], pk, dr).error, 'on top of the pickup');
+      assert.ok(ST.checkStops([{ ...dr }], pk, dr).error, 'on top of the drop');
+      assert.ok(ST.checkStops([mid], pk, dr, { ...ST.DEFAULTS, enabled: false }).error);
+    });
+    t('stops: fee is per stop and never negative', () => {
+      assert.strictEqual(ST.feeFor(0), 0); assert.strictEqual(ST.feeFor(1), 30); assert.strictEqual(ST.feeFor(2), 60);
+      assert.strictEqual(ST.feeFor(2, { stopFee: 0 }), 0); assert.strictEqual(ST.feeFor(-3), 0);
+    });
+    t('stops: trip path order is pickup, stops, drop', () => { assert.deepStrictEqual(ST.path(pk, [mid, mid2], dr), [pk, mid, mid2, dr]); assert.strictEqual(ST.path(pk, undefined, dr).length, 2); });
+    await at('stops: route estimate through stops is longer than direct (offline fallback)', async () => {
+      const realF = global.fetch; global.fetch = async () => { throw new Error('offline'); };
+      try {
+        const direct = await FR.routeInfo(pk, dr), via = await FR.routeInfo(pk, dr, [mid, mid2]);
+        assert.ok(via.km > direct.km && via.source === 'estimate', JSON.stringify({ direct, via }));
+      } finally { global.fetch = realF; }
+    });
+    await at('stops: OSRM request carries every waypoint in order', async () => {
+      const realF = global.fetch; let url = '';
+      global.fetch = async u => { url = String(u); return { json: async () => ({ code: 'Ok', routes: [{ distance: 12345, duration: 1500 }] }) }; };
+      try { const r = await FR.routeInfo(pk, dr, [mid]); assert.strictEqual(r.km, 12.35); assert.strictEqual(r.min, 25); assert.ok(url.includes(`${pk.lng},${pk.lat};${mid.lng},${mid.lat};${dr.lng},${dr.lat}`), url); } finally { global.fetch = realF; }
+    });
+    t('stops: fare with stops = route fare + stop fee, captain earns all of it', () => {
+      const f = FR.fareFor('car', 10, 20), withFee = f + ST.feeFor(2);
+      assert.strictEqual(withFee - f, 60);
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

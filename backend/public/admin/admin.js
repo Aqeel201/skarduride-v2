@@ -189,7 +189,7 @@
       <td>${when(r.createdAt)}</td><td>${badge(r.status)}</td>
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
-      <td class="wrap">${esc(r.pickup?.name)} → ${esc(r.drop?.name)}</td>
+      <td class="wrap">${esc(r.pickup?.name)}${(r.stops || []).map(x => ` → <small>📍${esc(x.name)}</small>`).join('')} → ${esc(r.drop?.name)}${r.stops && r.stops.length ? `<br><small class="muted">${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}${r.stopFee ? ' · fee ' + pkr(r.stopFee) : ''}</small>` : ''}</td>
       <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.offer && r.offer.baseFare && r.offer.amount !== r.offer.baseFare ? `<br><small class="sg-tag ${r.offer.amount < r.offer.baseFare ? 'lo' : 'hi'}">💬 offered ${pkr(r.offer.amount)} (normal ${pkr(r.offer.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
       <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
@@ -726,6 +726,33 @@
     };
   }
 
+  // ---------- 23 Dec 2026: Add a stop (multi-stop rides) ----------
+  let stEditing = false;
+  function renderStops(d) {
+    const c = d.settings, l = d.live || {};
+    const liveHtml = `<div class="fee-summary"><span>Rides with stops (all time) <b>${l.total || 0}</b></span> · <span>Last 24h <b>${l.last24h || 0}</b></span> · <span>On the road now <b>${l.active || 0}</b></span> · <span>Completed (30 days) <b>${l.completed30d || 0}</b></span> · <span>Stop fees earned by captains (30 days) <b>${pkr(l.stopFees30d || 0)}</b></span></div>`;
+    if (stEditing && $('stForm')) { $('stLive').innerHTML = liveHtml; return; }
+    $('stConfig').innerHTML = `
+      <h3>Add a stop (multi-stop rides) <small class="muted">only for Rider 2.3.10+ / Captain 1.1.11+; older apps never see it. The rider adds 1-2 stops; the fare is worked out on the whole route plus a small fee per stop. The captain earns the whole fare (fee included) minus the normal commission. Rides with stops are shown only to captains whose app supports them.</small></h3>
+      <form id="stForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 📍 Add a stop on</label>
+          <label>Stops per ride (max, 1 or 2)<input name="maxStops" type="number" min="1" max="2" value="${esc(c.maxStops)}" /></label>
+          <label>Fee per stop (Rs, goes to the captain)<input name="stopFee" type="number" min="0" max="500" step="5" value="${esc(c.stopFee)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="stMsg" class="error"></span><button class="btn" id="stSave" type="button">Save stops</button></div>
+      <h4>Usage</h4><div id="stLive">${liveHtml}</div>`;
+    $('stForm').addEventListener('input', () => { stEditing = true; });
+    $('stSave').onclick = async () => {
+      const f = $('stForm'), msg = $('stMsg');
+      const body = { enabled: f.enabled.checked, maxStops: Number(f.maxStops.value), stopFee: Number(f.stopFee.value) };
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/stops-settings', { method: 'PUT', body: JSON.stringify(body) }); stEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -968,13 +995,14 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr, sg, sgl, of, ofl, sc, sp] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null), api('/admin/saved-places').catch(() => null)]);
+        const [rl, rr, sg, sgl, of, ofl, sc, sp, stp] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null), api('/admin/saved-places').catch(() => null), api('/admin/stops-settings').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
         if (sg && sg.settings) renderSurge(sg.settings, sgl);
         if (of && of.settings) renderOfferFare(of.settings, ofl);
         if (sc && sc.settings) renderScheduled(sc);
         if (sp && sp.settings) renderSavedPlaces(sp);
+        if (stp && stp.settings) renderStops(stp);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {

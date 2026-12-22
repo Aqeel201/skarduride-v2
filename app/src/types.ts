@@ -78,6 +78,8 @@ export type Ride = {
   surge?: { multiplier: number; level: SurgeLevel; baseFare?: number };
   /** 20 Dec 2026 "Offer your fare": the rider's offer vs the normal fare; counters (rider only, while searching). */
   offer?: RideOffer;
+  /** 23 Dec 2026 "Add a stop": stops between pickup and drop, in order; stopFee = part of the fare for them. */
+  stops?: Place[]; stopFee?: number;
   /** 21 Dec 2026 scheduled rides: the pickup time this ride was booked for (set when it started from a booking for later). */
   scheduledFor?: string;
   rating?: number; cancelledBy?: string;
@@ -148,6 +150,8 @@ export type RideRequest = {
   scheduledFor?: string;
   /** 22 Dec 2026: the drop is on the way to the captain's saved Home (Captain 1.1.10+). Information only. */
   towardHome?: boolean;
+  /** 23 Dec 2026: stops between pickup and drop, in order (shown only to Captain 1.1.11+). */
+  stops?: Place[];
   passenger: { name: string; rating: number; ratingCount?: number; avatarUrl?: string } | null;
 };
 /** Dec 2026: the captain's last trip whose rider is not rated yet (from the requests poll). */
@@ -162,6 +166,8 @@ export type SurgeInfo = { multiplier: number; level: SurgeLevel };
 export type DemandZone = { name: string; lat: number; lng: number; multiplier: number; level: SurgeLevel; requests: number; captains: number; awayKm?: number };
 export type Demand = { enabled: boolean; here?: SurgeInfo; zones: DemandZone[]; windowMin: number };
 export type Estimate = { distanceKm: number; durationMin: number; source: string; options: FareOption[]; reward?: { kind: 'welcome'; amount: number; n: number; of: number; left: number }; surge?: SurgeInfo; offer?: { enabled: boolean; minPct: number; maxPct: number; step: number };
+  /** 23 Dec 2026 "Add a stop": rules + the stops counted in this estimate (only when the app sends the stops feature). */
+  stops?: { enabled: boolean; max: number; fee: number; count: number; feeTotal: number };
   /** 21 Dec 2026 scheduled rides: window the server allows (only when the app sends the schedule feature). */
   schedule?: { enabled: boolean; minLeadMin: number; maxDays: number; dispatchLeadMin: number } };
 // 21 Dec 2026 scheduled rides (server src/scheduled.js)
