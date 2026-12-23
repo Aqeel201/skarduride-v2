@@ -103,7 +103,7 @@ export default function AuthScreen() {
     <KeyboardAwareScrollView style={{ backgroundColor: colors.dark }} contentContainerStyle={{ flexGrow: 1 }} spacerStyle={{ backgroundColor: colors.card }}>
         <View style={[styles.hero, { paddingTop: insets.top + 36 }]}>
           <Text style={styles.mountains}>🏔️</Text>
-          <Text style={styles.brand}>Skardu<Text style={{ color: colors.accent }}>Ride</Text></Text>
+          <Text style={styles.brand}>Skardu <Text style={{ color: colors.accent }}>Ride</Text></Text>
           {IS_CAPTAIN_APP ? <View style={styles.capPill}><Text style={styles.capPillText}>CAPTAIN</Text></View> : null}
           <Text style={styles.tagline}>{t(IS_CAPTAIN_APP ? 'auth.taglineCaptain' : 'auth.tagline')}</Text>
         </View>

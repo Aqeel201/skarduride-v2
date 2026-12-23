@@ -29,13 +29,13 @@ test('GitHub builds (rider + Captain) declare REQUEST_INSTALL_PACKAGES for the i
     assert.ok(c.android.permissions.includes('REQUEST_INSTALL_PACKAGES'));
     assert.ok(!(c.android.blockedPermissions || []).includes('android.permission.REQUEST_INSTALL_PACKAGES'));
   }
-  assert.strictEqual(cfg({ STORE: undefined, APP_VARIANT: 'captain' }).android.versionCode, 14); // Captain 1.1.11
+  assert.strictEqual(cfg({ STORE: undefined, APP_VARIANT: 'captain' }).android.versionCode, 15); // Captain 1.1.12
 });
 test('GitHub build unchanged: no store flag, OTA still on', () => {
   const gh = cfg({ STORE: undefined, APP_VARIANT: undefined });
   assert.strictEqual(gh.extra.store, undefined);
   assert.strictEqual(gh.updates.enabled, true);
-  assert.strictEqual(gh.android.versionCode, 27);
+  assert.strictEqual(gh.android.versionCode, 28);
 });
 test('Captain has an Amazon build too (22 Dec 2026); unknown stores are ignored', () => {
   const caz = cfg({ STORE: 'amazon', APP_VARIANT: 'captain' });

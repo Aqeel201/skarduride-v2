@@ -28,8 +28,8 @@ export const RIDER_GUIDE: GuideStep[] = [
     id: 'fares', icon: '💰', image: 'rider-03-fares',
     title: { en: 'See the fare before you book', ur: 'Book se pehle kiraya dekhein' },
     body: {
-      en: 'Pick Bike, Mini or Car. Each one shows its fare before you book. ⚡ High demand means more riders than captains near you, so fares are a bit higher and the extra goes to your captain. 🌙 Quiet time means many free captains, so you get a discount paid by SkarduRide.',
-      ur: 'Bike, Mini ya Car chunein. Har ek ka kiraya book karne se pehle nazar aata hai. ⚡ High demand ka matlab hai qareeb captains kam aur riders zyada hain, is liye kiraya thora zyada hota hai aur ye izafa aap ke captain ko milta hai. 🌙 Quiet time mein bohat se captains free hote hain, is liye discount milta hai jo SkarduRide deta hai.',
+      en: 'Pick Bike, Mini or Car. Each one shows its fare before you book. ⚡ High demand means more riders than captains near you, so fares are a bit higher and the extra goes to your captain. 🌙 Quiet time means many free captains, so you get a discount paid by Skardu Ride.',
+      ur: 'Bike, Mini ya Car chunein. Har ek ka kiraya book karne se pehle nazar aata hai. ⚡ High demand ka matlab hai qareeb captains kam aur riders zyada hain, is liye kiraya thora zyada hota hai aur ye izafa aap ke captain ko milta hai. 🌙 Quiet time mein bohat se captains free hote hain, is liye discount milta hai jo Skardu Ride deta hai.',
     },
   },
   {
@@ -68,16 +68,16 @@ export const RIDER_GUIDE: GuideStep[] = [
     id: 'pay', icon: '💳', image: 'rider-08-pay',
     title: { en: 'Pay and rate', ur: 'Payment aur rating' },
     body: {
-      en: 'At the end, pay the captain the total in cash, or choose online payment (bank / wallet): send the fare to the SkarduRide account shown and enter the transaction ID (TID). Then give your captain stars and an optional note.',
-      ur: 'Aakhir mein captain ko total cash dein, ya online payment (bank / wallet) chunein: dikhaye gaye SkarduRide account mein kiraya bhejein aur transaction ID (TID) likhein. Phir captain ko stars aur chahein to note dein.',
+      en: 'At the end, pay the captain the total in cash, or choose online payment (bank / wallet): send the fare to the Skardu Ride account shown and enter the transaction ID (TID). Then give your captain stars and an optional note.',
+      ur: 'Aakhir mein captain ko total cash dein, ya online payment (bank / wallet) chunein: dikhaye gaye Skardu Ride account mein kiraya bhejein aur transaction ID (TID) likhein. Phir captain ko stars aur chahein to note dein.',
     },
   },
   {
     id: 'update', icon: '⬆️', image: 'rider-09-update',
     title: { en: 'Keep the app updated', ur: 'App update rakhein' },
     body: {
-      en: 'Profile → App updates → Check for updates. If a new version is ready, tap Download & install: it downloads inside the app and Android\'s installer opens. If Android asks, allow "Install unknown apps" for SkarduRide.',
-      ur: 'Profile → App updates → Check for updates. Naya version ho to Download & install dabayen: app ke andar download hota hai aur Android ka installer khul jata hai. Android pooche to SkarduRide ke liye "Install unknown apps" allow karein.',
+      en: 'Profile → App updates → Check for updates. If a new version is ready, tap Download & install: it downloads inside the app and Android\'s installer opens. If Android asks, allow "Install unknown apps" for Skardu Ride.',
+      ur: 'Profile → App updates → Check for updates. Naya version ho to Download & install dabayen: app ke andar download hota hai aur Android ka installer khul jata hai. Android pooche to Skardu Ride ke liye "Install unknown apps" allow karein.',
     },
     tip: { en: 'Your past rides and receipts are in the Rides tab.', ur: 'Aap ki purani rides Rides tab mein hain.' },
   },
@@ -144,24 +144,24 @@ export const CAPTAIN_GUIDE: GuideStep[] = [
     id: 'challenge', icon: '🏆', image: 'captain-08-challenge',
     title: { en: 'Weekly challenge', ur: 'Weekly challenge' },
     body: {
-      en: 'Complete rides to reach the challenge targets and earn a bonus. Your challenge starts on the day you became a captain and lasts 7 days, then a new one starts. The card shows each target, the bonus, how many rides you have done and the days left. Bonuses come from SkarduRide\'s share, not from riders.',
-      ur: 'Rides complete karke challenge ke targets poore karein aur bonus kamayen. Aap ka challenge us din se shuru hota hai jab aap captain bane, 7 din chalta hai, phir naya shuru hota hai. Card par har target, bonus, aap ki ab tak ki rides aur baqi din nazar aate hain. Bonus SkarduRide ke hisse se milta hai, riders se nahi.',
+      en: 'Complete rides to reach the challenge targets and earn a bonus. Your challenge starts on the day you became a captain and lasts 7 days, then a new one starts. The card shows each target, the bonus, how many rides you have done and the days left. Bonuses come from Skardu Ride\'s share, not from riders.',
+      ur: 'Rides complete karke challenge ke targets poore karein aur bonus kamayen. Aap ka challenge us din se shuru hota hai jab aap captain bane, 7 din chalta hai, phir naya shuru hota hai. Card par har target, bonus, aap ki ab tak ki rides aur baqi din nazar aate hain. Bonus Skardu Ride ke hisse se milta hai, riders se nahi.',
     },
   },
   {
     id: 'commission', icon: '🧾', image: 'captain-09-commission',
     title: { en: 'Pay your commission', ur: 'Commission ada karein' },
     body: {
-      en: 'SkarduRide takes a commission only on rides you complete. Profile → Commission shows what is due. Tap Pay with Easypaisa, send the amount, then enter the transaction ID (TID). Nothing due means nothing to pay.',
-      ur: 'SkarduRide sirf complete ki hui rides par commission leta hai. Profile → Commission mein baqaya nazar aata hai. Pay with Easypaisa dabayen, raqam bhejein, phir transaction ID (TID) likhein. Kuch baqi nahi to kuch dena nahi.',
+      en: 'Skardu Ride takes a commission only on rides you complete. Profile → Commission shows what is due. Tap Pay with Easypaisa, send the amount, then enter the transaction ID (TID). Nothing due means nothing to pay.',
+      ur: 'Skardu Ride sirf complete ki hui rides par commission leta hai. Profile → Commission mein baqaya nazar aata hai. Pay with Easypaisa dabayen, raqam bhejein, phir transaction ID (TID) likhein. Kuch baqi nahi to kuch dena nahi.',
     },
   },
   {
     id: 'update', icon: '⬆️', image: 'captain-10-update',
     title: { en: 'Keep the app updated', ur: 'App update rakhein' },
     body: {
-      en: 'Profile → App updates → Check for updates. If a new version is ready, tap Download & install: it downloads inside the app and Android\'s installer opens. If Android asks, allow "Install unknown apps" for SkarduRide Captain.',
-      ur: 'Profile → App updates → Check for updates. Naya version ho to Download & install dabayen: app ke andar download hota hai aur Android ka installer khul jata hai. Android pooche to SkarduRide Captain ke liye "Install unknown apps" allow karein.',
+      en: 'Profile → App updates → Check for updates. If a new version is ready, tap Download & install: it downloads inside the app and Android\'s installer opens. If Android asks, allow "Install unknown apps" for Skardu Ride Captain.',
+      ur: 'Profile → App updates → Check for updates. Naya version ho to Download & install dabayen: app ke andar download hota hai aur Android ka installer khul jata hai. Android pooche to Skardu Ride Captain ke liye "Install unknown apps" allow karein.',
     },
   },
 ];

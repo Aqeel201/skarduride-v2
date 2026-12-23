@@ -1,15 +1,16 @@
 // One codebase, two Android apps (Expo "app variants").
-//   APP_VARIANT unset / "customer" -> SkarduRide          (com.skarduride.app, updates over v2.1.x)
-//   APP_VARIANT=captain            -> SkarduRide Captain  (com.skarduride.captain, separate install)
+//   APP_VARIANT unset / "customer" -> Skardu Ride          (com.skarduride.app, updates over v2.1.x)
+//   APP_VARIANT=captain            -> Skardu Ride Captain  (com.skarduride.captain, separate install)
+// Display names got a space on 23 Dec 2026 (Rider 2.3.11 / Captain 1.1.12); package names, slugs, schemes and URLs did NOT change.
 // Both talk to the same backend and use the same login (phone OTP / Google).
 // app.json holds the shared base config; this file only swaps what differs per variant.
 const VARIANTS = {
   customer: {
-    name: 'SkarduRide',
+    name: 'Skardu Ride', // launcher label (was 'SkarduRide' up to 2.3.10)
     slug: 'skarduride',
     package: 'com.skarduride.app',
-    version: '2.3.10',
-    versionCode: 27, // 26 = 2.3.10-amazon (live on Amazon); 25 = 2.3.9; next GitHub Rider = vc28
+    version: '2.3.11',
+    versionCode: 28, // 27 = 2.3.10; 26 = 2.3.10-amazon (live on Amazon); 25 = 2.3.9; next GitHub Rider = vc30 (29 left for 2.3.11-amazon)
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
@@ -18,11 +19,11 @@ const VARIANTS = {
     updatesChannel: 'rider-production', // OTA channel: `eas update --channel rider-production` (see docs/OTA.md)
   },
   captain: {
-    name: 'SkarduRide Captain',
+    name: 'Skardu Ride Captain', // launcher label (was 'SkarduRide Captain' up to 1.1.11)
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.11',
-    versionCode: 14, // 13 = 1.1.10-amazon (Captain Amazon build); 12 = 1.1.10; next GitHub Captain = vc15
+    version: '1.1.12',
+    versionCode: 15, // 14 = 1.1.11; 13 = 1.1.10-amazon (Captain Amazon build); 12 = 1.1.10; next GitHub Captain = vc17 (16 left for 1.1.12-amazon)
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',
@@ -58,14 +59,16 @@ module.exports = ({ config }) => {
   const a = v.assets;
   const plugins = (config.plugins || []).map(p => {
     if (Array.isArray(p) && p[0] === 'expo-splash-screen') {
-      return ['expo-splash-screen', { ...p[1], image: `${a}/splash-icon.png`, backgroundColor: v.splashBg, dark: { image: `${a}/splash-icon.png`, backgroundColor: '#0B1F1A' } }];
+      // 23 Dec 2026: the native splash is only the brand colour (transparent image); the JS AnimatedSplash pops the logo in
+      // on the same colour right after, so there is no white flash and no logo size jump. Dark mode uses the same colour.
+      return ['expo-splash-screen', { ...p[1], image: './assets/splash/blank.png', backgroundColor: v.splashBg, dark: { image: './assets/splash/blank.png', backgroundColor: v.splashBg } }];
     }
     // 19 Dec 2026 (Captain 1.1.7): Online captains keep sending their location with the app closed (src/bgLocation):
     // background location ("Allow all the time") + a location foreground service, Captain app only. The rider app keeps
     // foreground-only location.
     if (key === 'captain' && Array.isArray(p) && p[0] === 'expo-location') {
       return ['expo-location', { ...p[1],
-        locationAlwaysAndWhenInUsePermission: 'SkarduRide Captain aap ki location riders ko dikhane ke liye istemal karta hai jab aap Online hon, app band ho tab bhi.',
+        locationAlwaysAndWhenInUsePermission: 'Skardu Ride Captain aap ki location riders ko dikhane ke liye istemal karta hai jab aap Online hon, app band ho tab bhi.',
         isAndroidBackgroundLocationEnabled: true, isAndroidForegroundServiceEnabled: true }];
     }
     return p;

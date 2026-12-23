@@ -47,7 +47,7 @@ async function ensureChannels() {
     name: 'Calls', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 800, 400, 800, 400, 800], lightColor: '#0E7C66',
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
   });
-  await Notifications.setNotificationChannelAsync('news', { name: 'News from SkarduRide', importance: Notifications.AndroidImportance.DEFAULT });
+  await Notifications.setNotificationChannelAsync('news', { name: 'News from Skardu Ride', importance: Notifications.AndroidImportance.DEFAULT });
 }
 
 export async function getNotificationPref(): Promise<boolean> {
