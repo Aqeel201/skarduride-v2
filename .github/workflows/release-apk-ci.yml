@@ -1,0 +1,37 @@
+name: Release APK build (temporary, unsigned for local re-sign)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/**']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [customer, captain]
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: echo "ANDROID_HOME=$ANDROID_HOME"; ls $ANDROID_HOME; ls $ANDROID_HOME/ndk || true
+      - run: npm ci
+      - name: Firebase config
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: echo "$GSJ" | base64 -d > google-services.json
+      - run: APP_VARIANT=${{ matrix.variant }} ./scripts/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.variant }}
+          path: app/dist/*.apk
