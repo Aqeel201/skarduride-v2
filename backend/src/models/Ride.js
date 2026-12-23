@@ -81,8 +81,14 @@ const RideSchema = new Schema({
   // stopFee = flat PKR added to `fare` for them (the captain earns it like the rest of the fare).
   stops: { type: [new Schema({ name: String, lat: Number, lng: Number }, { _id: false })], default: undefined },
   stopFee: Number,
+  // 24 Dec 2026 "Share trip + safety check-in" (src/share.js). Additive; absent on rides that never used it.
+  // share: the family tracking link (token in the URL /t/<token>). checkIn: the rider's "are you OK?" state; anchor = where the
+  // captain's car was last seen standing and since when.
+  share: { token: String, createdAt: Date, revokedAt: Date, views: Number },
+  checkIn: { pending: Boolean, reason: String, askedAt: Date, answeredAt: Date, answer: String, snoozeUntil: Date, escalatedAt: Date, count: Number, anchor: { lat: Number, lng: Number, at: Date } },
   // v2.3 P4 in-app voice call currently ringing / connected on this ride (full record in Call).
   liveCall: { callId: Schema.Types.ObjectId, from: String, status: String, at: Date },
 }, { timestamps: true });
+RideSchema.index({ 'share.token': 1 }, { sparse: true });
 RideSchema.index({ 'payment.status': 1, 'payment.method': 1 });
 module.exports = models.Ride || model('Ride', RideSchema);

@@ -5,6 +5,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/t/(.*)",
+      "destination": "/t.html"
+    },
+    {
       "source": "/admin",
       "destination": "/admin/index.html"
     },

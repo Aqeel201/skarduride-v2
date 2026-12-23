@@ -36,6 +36,8 @@ const offerFare = require('./offerFare');
 const scheduled = require('./scheduled');
 const ScheduledRide = require('./models/ScheduledRide');
 const stops = require('./stops'); // 23 Dec 2026 multi-stop rides
+const share = require('./share'); // 24 Dec 2026 share trip link + safety check-in
+const SafetyAlert = require('./models/SafetyAlert');
 const savedPlaces = require('./savedPlaces'); // 22 Dec 2026 saved places + recent destinations
 const SavedPlace = require('./models/SavedPlace');
 const cnicVerify = require('./cnicVerify');
@@ -158,8 +160,9 @@ async function rideView(r, opts = {}) {
   opts = opts && typeof opts === 'object' ? opts : {};
   await r.populate([{ path: 'captain' }, { path: 'passenger' }]);
   const rules = await rideRuleFields(r);
+  const shareF = await shareFields(r).catch(e => { console.warn('share fields failed:', e.message); return {}; }); // 24 Dec 2026 (new fields, only for apps sending the feature)
   return {
-    ...rules,
+    ...rules, ...shareF,
     id: r._id, status: r.status, vehicleType: r.vehicleType, pickup: r.pickup, drop: r.drop,
     // v2.3 P5: `fare` is what the RIDER pays (so every app, old or new, collects / charges the right amount);
     // fareFull is the full fare the captain earns, discount what SkarduRide pays from its share.
@@ -253,6 +256,7 @@ async function expireSearches() {
   if (Date.now() - lastSweep < 20 * 1000) return; // at most every 20 s per instance
   lastSweep = Date.now();
   await dispatchScheduled().catch(e => console.warn('scheduled dispatch failed:', e.message));
+  await escalateCheckIns().catch(e => console.warn('check-in escalation failed:', e.message));
   const cfg = await rideRules.getConfig();
   const stale = await Ride.find({ status: 'searching', createdAt: { $lte: new Date(Date.now() - cfg.searchTimeoutMin * 60e3) } }).limit(20);
   for (const r of stale) await expireRide(r, cfg).catch(e => console.warn('expire failed:', e.message));
@@ -874,6 +878,140 @@ app.get('/api/rides/history', requireUser, wrap(async (req, res) => {
   const as = req.query.as === 'captain' ? 'captain' : 'passenger';
   const rides = await Ride.find({ [as]: req.user._id }).sort({ createdAt: -1 }).limit(50);
   res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: as === 'captain' }))) }); // captain sees the stars they gave
+}));
+// ---------- 24 Dec 2026 share trip link + safety check-in (src/share.js) ----------
+const baseUrl = () => (process.env.PUBLIC_BASE_URL || PUBLIC_BASE_URL).replace(/\/$/, '');
+/** Asks the rider "are you OK?" when the car stood still / the trip runs long. Returns the check-in state to show. */
+async function evalCheckIn(r, cfg) {
+  const ci = (r.checkIn && (r.checkIn.toObject ? r.checkIn.toObject() : r.checkIn)) || {};
+  if (r.status !== 'ontrip' || !cfg.checkInEnabled) return ci.pending && r.status === 'ontrip' ? ci : {};
+  const c = r.captain;
+  const tr = share.trackAnchor(ci.anchor && ci.anchor.lat != null ? ci.anchor : null, c && c.location, c && c.live && c.live.at, Date.now(), haversineKm);
+  if (tr.changed) { ci.anchor = tr.anchor; await Ride.updateOne({ _id: r._id }, { $set: { 'checkIn.anchor': tr.anchor } }); }
+  if (ci.pending) return ci;
+  const reason = share.checkInReason({ status: r.status, times: r.times, durationMin: r.durationMin, checkIn: ci }, tr.stoppedMin, cfg);
+  if (!reason) return {};
+  const now = new Date();
+  const done = await Ride.updateOne({ _id: r._id, status: 'ontrip', 'checkIn.pending': { $ne: true } }, { $set: { 'checkIn.pending': true, 'checkIn.reason': reason, 'checkIn.askedAt': now }, $unset: { 'checkIn.escalatedAt': 1, 'checkIn.answer': 1 }, $inc: { 'checkIn.count': 1 } });
+  if (!done.modifiedCount) return {};
+  await push.notify(r.passenger._id || r.passenger, 'customer', 'safetyCheckIn', {}, { rideId: String(r._id) });
+  return { ...ci, pending: true, reason, askedAt: now };
+}
+async function shareFields(r) {
+  const req = (reqCtx.getStore() || {}).req;
+  if (!req || !req.user || !share.wants(req)) return {};
+  const viewer = String(req.user._id);
+  const pid = r.passenger && (r.passenger._id || r.passenger), cid = r.captain && (r.captain._id || r.captain);
+  const isRider = String(pid) === viewer, isCaptain = !!cid && String(cid) === viewer;
+  if (!isRider && !isCaptain) return {};
+  const cfg = await share.getConfig();
+  if (!cfg.enabled) return {};
+  const live = ['searching', 'accepted', 'arriving', 'ontrip'].includes(r.status);
+  const open = share.linkOpen(r, cfg);
+  const out = {};
+  if (isRider) {
+    out.share = { available: live, active: open, url: open ? share.shareUrl(baseUrl(), r.share.token) : undefined };
+    const ci = await evalCheckIn(r, cfg);
+    if (ci.pending && r.status === 'ontrip') out.checkIn = { pending: true, reason: ci.reason, askedAt: ci.askedAt, escalateMin: cfg.escalateMin };
+    else if (live) out.checkIn = { pending: false };
+  } else {
+    if (open && live) out.share = { active: true };
+    if (r.status === 'ontrip' && r.checkIn && r.checkIn.pending) out.checkIn = { pending: true };
+  }
+  return out;
+}
+async function escalateCheckIns() {
+  const cfg = await share.getConfig();
+  if (!cfg.enabled || !cfg.checkInEnabled) return;
+  const due = await Ride.find({ status: 'ontrip', 'checkIn.pending': true, 'checkIn.escalatedAt': { $exists: false }, 'checkIn.askedAt': { $lte: new Date(Date.now() - cfg.escalateMin * 60e3) } }).limit(20).populate('captain', 'location');
+  for (const r of due) {
+    const claimed = await Ride.updateOne({ _id: r._id, 'checkIn.pending': true, 'checkIn.escalatedAt': { $exists: false } }, { $set: { 'checkIn.escalatedAt': new Date() } });
+    if (!claimed.modifiedCount) continue;
+    await SafetyAlert.create({ ride: r._id, rider: r.passenger, captain: r.captain && (r.captain._id || r.captain), kind: 'no_reply', reason: r.checkIn.reason, location: r.captain && r.captain.location && r.captain.location.lat != null ? { lat: r.captain.location.lat, lng: r.captain.location.lng } : undefined });
+  }
+}
+app.post('/api/rides/:id/share', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  if (!share.wants(req)) return res.status(400).json({ error: 'Please update the app to share your trip' });
+  const cfg = await share.getConfig();
+  if (!cfg.enabled) return res.status(400).json({ error: 'Trip sharing is switched off right now' });
+  const ride = await Ride.findOne({ _id: req.params.id, passenger: req.user._id }).catch(() => null);
+  if (!ride) return res.status(404).json({ error: 'Ride not found' });
+  if (!ACTIVE.includes(ride.status)) return res.status(400).json({ error: 'This trip has ended, so it can no longer be shared' });
+  if (!share.linkOpen(ride, cfg)) { ride.set('share', { token: share.newToken(), createdAt: new Date(), views: 0 }); await ride.save(); }
+  res.json({ url: share.shareUrl(baseUrl(), ride.share.token), ride: await rideView(ride) });
+}));
+app.delete('/api/rides/:id/share', requireUser, wrap(async (req, res) => {
+  const ride = await Ride.findOne({ _id: req.params.id, passenger: req.user._id }).catch(() => null);
+  if (!ride) return res.status(404).json({ error: 'Ride not found' });
+  if (ride.share && ride.share.token && !ride.share.revokedAt) { ride.share.revokedAt = new Date(); await ride.save(); }
+  res.json({ ride: await rideView(ride) });
+}));
+app.post('/api/rides/:id/checkin', requireUser, limit(30, 60 * 1000), wrap(async (req, res) => {
+  if (!share.wants(req)) return res.status(400).json({ error: 'Please update the app to use safety check-in' });
+  const cfg = await share.getConfig();
+  const ride = await Ride.findOne({ _id: req.params.id, passenger: req.user._id }).catch(() => null);
+  if (!ride) return res.status(404).json({ error: 'Ride not found' });
+  const answer = req.body && req.body.answer;
+  if (!['ok', 'help'].includes(answer)) return res.status(400).json({ error: 'Answer must be ok or help' });
+  if (!['accepted', 'arriving', 'ontrip'].includes(ride.status)) return res.status(400).json({ error: 'There is no trip running right now' });
+  const ci = ride.checkIn || {}, now = new Date();
+  const set = { 'checkIn.pending': false, 'checkIn.answeredAt': now, 'checkIn.answer': answer, 'checkIn.snoozeUntil': new Date(Date.now() + cfg.snoozeMin * 60e3), 'checkIn.anchor.at': now };
+  await Ride.updateOne({ _id: ride._id }, { $set: set });
+  if (answer === 'help') {
+    const cap = await User.findById(ride.captain).select('location').lean();
+    const open = await SafetyAlert.findOne({ ride: ride._id, kind: 'help', status: 'open' });
+    if (!open) await SafetyAlert.create({ ride: ride._id, rider: ride.passenger, captain: ride.captain, kind: 'help', reason: ci.pending ? ci.reason : 'manual', location: cap && cap.location && cap.location.lat != null ? { lat: cap.location.lat, lng: cap.location.lng } : undefined });
+  }
+  res.json({ ok: true, ride: await rideView(await Ride.findById(ride._id)) });
+}));
+// Public trip page data: no login. Only first names, car + plate, route and the car's position. Never phones, fare or ids.
+app.get('/api/share/:token', limit(120, 60 * 1000), wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const gone = () => res.status(404).json({ error: 'This trip link has ended or does not exist' });
+  if (!share.validToken(req.params.token)) return gone();
+  const ride = await Ride.findOne({ 'share.token': req.params.token }).populate('captain', 'name vehicle location live ratingSum ratingCount rating').populate('passenger', 'name');
+  const cfg = await share.getConfig();
+  if (!ride || !cfg.enabled || !share.linkOpen(ride, cfg)) return gone();
+  Ride.updateOne({ _id: ride._id }, { $inc: { 'share.views': 1 } }).catch(() => {});
+  const live = LIVE_STATES.includes(ride.status), c = ride.captain;
+  const t = live && c ? tracking.tracking(ride, c) : null;
+  const ended = ['completed', 'cancelled'].includes(ride.status);
+  res.json({
+    status: ride.status, statusText: share.statusText(ride.status), ended,
+    rider: share.firstName(ride.passenger && ride.passenger.name),
+    pickup: ride.pickup, drop: ride.drop, stops: ride.stops && ride.stops.length ? ride.stops.map(x => ({ name: x.name, lat: x.lat, lng: x.lng })) : undefined,
+    captain: c ? { name: share.firstName(c.name), vehicle: c.vehicle ? { type: c.vehicle.type, model: c.vehicle.model, color: c.vehicle.color, plate: c.vehicle.plate } : undefined,
+      location: live ? c.location : undefined, heading: live && c.live && c.live.heading != null ? c.live.heading : undefined, locationAt: live && c.live ? c.live.at : undefined } : undefined,
+    eta: t ? { target: t.target, etaMin: t.etaMin, distanceKm: t.distanceKm, stale: t.stale } : undefined,
+    startedAt: ride.times && ride.times.ontrip, updatedAt: new Date(),
+  });
+}));
+app.get('/api/admin/share-settings', requireAdmin, wrap(async (req, res) => {
+  const since = new Date(Date.now() - 24 * 3600e3);
+  res.json({ settings: await share.getConfig(), defaults: share.DEFAULTS, live: {
+    shared24h: await Ride.countDocuments({ 'share.createdAt': { $gte: since } }),
+    sharedTotal: await Ride.countDocuments({ 'share.token': { $exists: true } }),
+    checkIns24h: await Ride.countDocuments({ 'checkIn.askedAt': { $gte: since } }),
+    helpOpen: await SafetyAlert.countDocuments({ status: 'open' }),
+    alerts24h: await SafetyAlert.countDocuments({ createdAt: { $gte: since } }) } });
+}));
+app.put('/api/admin/share-settings', requireAdmin, wrap(async (req, res) => {
+  try { res.json({ settings: await share.saveConfig(req.body || {}) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+}));
+app.get('/api/admin/safety-alerts', requireAdmin, wrap(async (req, res) => {
+  await escalateCheckIns().catch(() => {});
+  const since = new Date(Date.now() - 7 * 24 * 3600e3);
+  const list = await SafetyAlert.find({ $or: [{ status: 'open' }, { createdAt: { $gte: since } }] }).sort({ status: -1, createdAt: -1 }).limit(100).populate('rider', 'name phone emergencyContact').populate('captain', 'name phone vehicle').populate('ride', 'pickup drop status');
+  res.json({ alerts: list.map(a => ({ id: a._id, kind: a.kind, reason: a.reason, status: a.status, createdAt: a.createdAt, resolvedAt: a.resolvedAt, note: a.note, location: a.location,
+    rider: a.rider ? { name: a.rider.name, phone: a.rider.phone, emergency: a.rider.emergencyContact && a.rider.emergencyContact.phone ? { name: a.rider.emergencyContact.name, phone: a.rider.emergencyContact.phone } : undefined } : null,
+    captain: a.captain ? { name: a.captain.name, phone: a.captain.phone, plate: a.captain.vehicle && a.captain.vehicle.plate } : null,
+    ride: a.ride ? { id: a.ride._id, status: a.ride.status, pickup: a.ride.pickup && a.ride.pickup.name, drop: a.ride.drop && a.ride.drop.name } : null })) });
+}));
+app.post('/api/admin/safety-alerts/:id/resolve', requireAdmin, wrap(async (req, res) => {
+  const a = await SafetyAlert.findOneAndUpdate({ _id: req.params.id, status: 'open' }, { $set: { status: 'resolved', resolvedAt: new Date(), note: String((req.body && req.body.note) || '').slice(0, 300) } }, { new: true }).catch(() => null);
+  if (!a) return res.status(404).json({ error: 'Open alert not found' });
+  res.json({ ok: true });
 }));
 app.get('/api/rides/:id', requireUser, wrap(async (req, res) => {
   let ride = await Ride.findById(req.params.id).catch(() => null);
@@ -1539,7 +1677,7 @@ app.get('/api/admin/rides', requireAdmin, wrap(async (req, res) => {
   await expireSearches();
   const q = req.query.status ? { status: req.query.status } : {};
   const rides = await Ride.find(q).sort({ createdAt: -1 }).limit(300);
-  res.json({ rides: await Promise.all(rides.map(r => rideView(r, { riderStars: true }))) });
+  res.json({ rides: await Promise.all(rides.map(async r => ({ ...(await rideView(r, { riderStars: true })), safety: (r.share && r.share.token) || (r.checkIn && r.checkIn.count) ? { shared: !!(r.share && r.share.token), views: (r.share && r.share.views) || 0, checkIns: (r.checkIn && r.checkIn.count) || 0, lastAnswer: (r.checkIn && r.checkIn.answer) || undefined } : undefined }))) });
 }));
 
 // Rider payments (Easypaisa / JazzCash / Safepay), gateway callbacks, owner Earnings + payouts.

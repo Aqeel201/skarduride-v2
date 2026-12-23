@@ -52,7 +52,7 @@ test('every stops string exists in English and Roman Urdu', () => {
 });
 test('apps announce the stops feature and send the stops', () => {
   const client = fs.readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8');
-  assert.match(client, /X-SR-Features': '[^']*,places,stops'/);
+  assert.match(client, /X-SR-Features': '[^']*,places,stops(,share)?'/);
   assert.match(client, /'\/fare\/estimate', \{ pickup, drop, \.\.\.\(stops \? \{ stops \} : \{\}\) \}/);
   assert.equal(client.split('...(stops ? { stops } : {})').length - 1, 2, 'estimate + booking both send the stops');
 });

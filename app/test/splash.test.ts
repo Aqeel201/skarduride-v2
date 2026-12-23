@@ -75,8 +75,8 @@ test('display names: "Skardu Ride" / "Skardu Ride Captain" on GitHub and Amazon 
   for (const c of [rider, rAz]) { assert.equal(c.name, DISPLAY_NAME.customer); assert.equal(c.android.package, 'com.skarduride.app'); assert.equal(c.slug, 'skarduride'); assert.equal(c.scheme, 'skarduride'); assert.equal(c.web.name, 'Skardu Ride'); }
   for (const c of [cap, cAz]) { assert.equal(c.name, DISPLAY_NAME.captain); assert.equal(c.android.package, 'com.skarduride.captain'); assert.equal(c.slug, 'skarduride-captain'); assert.equal(c.scheme, 'skarduride-captain'); }
   assert.equal(base.name, 'Skardu Ride');
-  assert.equal(rider.version, '2.3.11'); assert.equal(rider.android.versionCode, 28);
-  assert.equal(cap.version, '1.1.12'); assert.equal(cap.android.versionCode, 15);
+  assert.equal(rider.version, '2.3.12'); assert.equal(rider.android.versionCode, 30);
+  assert.equal(cap.version, '1.1.13'); assert.equal(cap.android.versionCode, 17);
 });
 test('native splash = brand colour only (light + dark), so the JS splash takes over without a flash', () => {
   for (const [v, bg] of [[undefined, '#0E7C66'], ['captain', '#0B1F1A']] as const) {

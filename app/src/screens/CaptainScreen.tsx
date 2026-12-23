@@ -14,6 +14,7 @@ import { fetchRouteVia, reverseGeocode } from '../utils/geo';
 import { tripPoints } from '../stops/logic';
 import PlacePicker from '../components/PlacePicker';
 import { CaptainStopHint, CaptainStopLines } from '../stops/Stops';
+import { CaptainSafetyLine } from '../share/Share';
 import { CaptainHomeCard, TowardHomeChip, usePlaces } from '../places/Places';
 import { captainStatusText, km, mins, pkr, timeAgo, VEHICLES } from '../utils/format';
 import { useLiveLocation, useMyLocation } from '../utils/useMyLocation';
@@ -415,6 +416,7 @@ function CaptainDashboard() {
           <CaptainStopLines r={current} numberOfLines={2} />
           <Text style={styles.line} numberOfLines={2}>🔴  {current.drop.name}</Text>
           <CaptainStopHint r={current} />
+          <CaptainSafetyLine r={current} />
           <Text style={styles.meta}>{km(current.distanceKm)} · {mins(current.durationMin)}</Text>
           {payLine ? <Text style={[styles.payLine, { color: payLine.color }]}>{payLine.text}</Text> : null}
           {captainMoney(current).topUp > 0 ? (

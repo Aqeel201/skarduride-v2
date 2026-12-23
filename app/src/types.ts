@@ -100,6 +100,10 @@ export type Ride = {
   /** Rider: { code } to tell the captain. Captain: attemptsLeft / lockedUntil (never the code). After start: verified. */
   startOtp?: { required: boolean; code?: string; attemptsLeft?: number; lockedUntil?: string; verified?: boolean };
   searchExpiresAt?: string; searchTimeoutMin?: number; cancelReason?: string;
+  /** 24 Dec 2026 "Share trip + safety check-in" (server src/share.js; only for apps sending the share feature).
+   *  Rider: available / active / url. Captain: active only (no link). checkIn.pending = rider is being asked "Are you OK?". */
+  share?: { available?: boolean; active?: boolean; url?: string };
+  checkIn?: { pending: boolean; reason?: 'stopped' | 'overrun'; askedAt?: string; escalateMin?: number };
 };
 export type WaitPhase = 'enroute' | 'free' | 'charging' | 'done';
 export type RideWaiting = {

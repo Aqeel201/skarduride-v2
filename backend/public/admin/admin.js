@@ -190,7 +190,7 @@
       <td>${r.passenger ? person(r.passenger, esc(r.passenger.phone)) : '—'}</td>
       <td>${r.captain ? person(r.captain, esc(r.captain.vehicle?.plate)) : '—'}</td>
       <td class="wrap">${esc(r.pickup?.name)}${(r.stops || []).map(x => ` → <small>📍${esc(x.name)}</small>`).join('')} → ${esc(r.drop?.name)}${r.stops && r.stops.length ? `<br><small class="muted">${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}${r.stopFee ? ' · fee ' + pkr(r.stopFee) : ''}</small>` : ''}</td>
-      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.offer && r.offer.baseFare && r.offer.amount !== r.offer.baseFare ? `<br><small class="sg-tag ${r.offer.amount < r.offer.baseFare ? 'lo' : 'hi'}">💬 offered ${pkr(r.offer.amount)} (normal ${pkr(r.offer.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
+      <td>${esc(r.vehicleType)}</td><td>${r.distanceKm != null ? r.distanceKm.toFixed(1) : "—"}</td><td>${pkr(r.fare)}${r.waitCharge ? `<br><small class="muted">incl. ⏱️ wait ${pkr(r.waitCharge)}</small>` : ''}${r.startOtp && r.startOtp.required ? `<br><small class="muted">🔐 ${r.startOtp.verified ? 'code ✓' : 'code'}</small>` : ''}${r.status === 'cancelled' && r.cancelledBy === 'system' ? '<br><small class="muted">auto-cancelled</small>' : ''}${r.safety ? `<br><small class="sg-tag">${r.safety.shared ? '🔗 shared' + (r.safety.views ? ' · ' + r.safety.views + ' views' : '') : ''}${r.safety.checkIns ? ' 🛡️ ' + r.safety.checkIns + ' check-in' + (r.safety.lastAnswer ? ' (' + esc(r.safety.lastAnswer) + ')' : '') : ''}</small>` : ''}${r.surge && r.surge.multiplier > 1 ? `<br><small class="sg-tag hi">⚡ ${r.surge.multiplier}x (normal ${pkr(r.surge.baseFare)})</small>` : ''}${r.offer && r.offer.baseFare && r.offer.amount !== r.offer.baseFare ? `<br><small class="sg-tag ${r.offer.amount < r.offer.baseFare ? 'lo' : 'hi'}">💬 offered ${pkr(r.offer.amount)} (normal ${pkr(r.offer.baseFare)})</small>` : ''}${r.reward && r.reward.kind === 'quiet' ? `<br><small class="sg-tag lo">🌙 quiet −${pkr(r.discount)}</small>` : ''}</td><td>${esc(r.payment?.method || 'cash')}${r.payment && r.payment.method !== 'cash' ? '<br>' + badge(r.payment.status) : ''}</td><td>${r.rating ? '★ ' + r.rating : '—'}</td>
       <td>${riderCell(r)}</td>
       <td>${chatCell(r.chat)}</td>
     </tr>`).join('')}` : '<tr><td class="empty">No rides yet</td></tr>';
@@ -753,6 +753,50 @@
     };
   }
 
+  // ---------- 24 Dec 2026: Share trip link + safety check-in ----------
+  let shEditing = false;
+  function renderShare(d, alerts) {
+    const c = d.settings, l = d.live || {};
+    const liveHtml = `<div class="fee-summary"><span>Trips shared (24h) <b>${l.shared24h || 0}</b></span> · <span>Shared (all time) <b>${l.sharedTotal || 0}</b></span> · <span>Check-ins asked (24h) <b>${l.checkIns24h || 0}</b></span> · <span>Safety alerts (24h) <b>${l.alerts24h || 0}</b></span> · <span>Open now <b>${l.helpOpen || 0}</b></span></div>`;
+    const kindTxt = a => (a.kind === 'help' ? '🆘 Rider asked for help' : '⏰ No reply to check-in') + (a.reason ? ` · ${esc({ stopped: 'car stood still', overrun: 'trip took long', manual: 'help button' }[a.reason] || a.reason)}` : '');
+    const rows = (alerts || []).map(a => `<tr><td>${when(a.createdAt)}</td><td class="wrap">${kindTxt(a)}</td>
+      <td>${a.rider ? person(a.rider, esc(a.rider.phone) + (a.rider.emergency ? `<br>Emergency: ${esc(a.rider.emergency.name || '')} ${esc(a.rider.emergency.phone)}` : '')) : '—'}</td>
+      <td>${a.captain ? person(a.captain, esc(a.captain.phone) + ' · ' + esc(a.captain.plate || '')) : '—'}</td>
+      <td class="wrap">${a.ride ? esc(a.ride.pickup) + ' → ' + esc(a.ride.drop) : '—'}${a.location ? `<br><small><a href="https://www.openstreetmap.org/?mlat=${a.location.lat}&mlon=${a.location.lng}#map=16/${a.location.lat}/${a.location.lng}" target="_blank" rel="noopener">car on map</a></small>` : ''}</td>
+      <td>${a.status === 'open' ? `<button class="btn small" data-shres="${esc(a.id)}">Mark handled</button>` : `<span class="muted">handled ${when(a.resolvedAt)}</span>`}</td></tr>`).join('');
+    const alertsHtml = `<h4>Safety alerts (last 7 days)</h4>` + ((alerts || []).length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>What</th><th>Rider</th><th>Captain</th><th>Trip</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No safety alerts. 👍</p>');
+    if (shEditing && $('shForm')) { $('shLive').innerHTML = liveHtml; return; }
+    $('shConfig').innerHTML = `
+      <h3>Share trip + safety check-in <small class="muted">only for Rider 2.3.12+ / Captain 1.1.13+; older apps never see it. The rider can share a private link (route, captain first name, car + plate, live car position; no phone numbers, no fare). During a trip, if the car stands still or the trip runs long, the rider is asked "Are you OK?". "I need help" or no answer opens an alert below. Nothing here changes fares or captain earnings.</small></h3>
+      <form id="shForm" onsubmit="return false">
+        <div class="form">
+          <label class="switch"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}/> 🔗 Share trip on</label>
+          <label class="switch"><input type="checkbox" name="checkInEnabled" ${c.checkInEnabled ? 'checked' : ''}/> 🛡️ Safety check-in on</label>
+          <label>Link stays open after the trip (min)<input name="afterEndMin" type="number" min="0" max="240" value="${esc(c.afterEndMin)}" /></label>
+          <label>Ask if the car stands still for (min)<input name="stopMin" type="number" min="2" max="60" value="${esc(c.stopMin)}" /></label>
+          <label>Ask if the trip runs late by (min)<input name="overrunMin" type="number" min="5" max="120" value="${esc(c.overrunMin)}" /></label>
+          <label>Quiet time after "I am OK" (min)<input name="snoozeMin" type="number" min="2" max="60" value="${esc(c.snoozeMin)}" /></label>
+          <label>No reply becomes an alert after (min)<input name="escalateMin" type="number" min="1" max="30" value="${esc(c.escalateMin)}" /></label>
+        </div>
+      </form>
+      <div class="form-actions"><span id="shMsg" class="error"></span><button class="btn" id="shSave" type="button">Save sharing</button></div>
+      <h4>Usage</h4><div id="shLive">${liveHtml}</div>
+      <div id="shAlerts">${alertsHtml}</div>`;
+    $('shForm').addEventListener('input', () => { shEditing = true; });
+    $('shSave').onclick = async () => {
+      const f = $('shForm'), msg = $('shMsg');
+      const body = { enabled: f.enabled.checked, checkInEnabled: f.checkInEnabled.checked };
+      ['afterEndMin', 'stopMin', 'overrunMin', 'snoozeMin', 'escalateMin'].forEach(k => { body[k] = Number(f[k].value); });
+      msg.className = 'error'; msg.textContent = '';
+      try { await api('/admin/share-settings', { method: 'PUT', body: JSON.stringify(body) }); shEditing = false; msg.className = 'ok-text'; msg.textContent = 'Saved ✓'; load(); }
+      catch (err) { msg.textContent = err.message; }
+    };
+    document.querySelectorAll('[data-shres]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api('/admin/safety-alerts/' + b.dataset.shres + '/resolve', { method: 'POST', body: JSON.stringify({}) }); shEditing = false; load(); } catch (err) { b.disabled = false; alert(err.message); }
+    });
+  }
+
   // ---------- v2.3 P5 rewards: config + report ----------
   let rwPeriod = 'month', rwEditing = false;
   document.querySelectorAll('[data-rwperiod]').forEach(b => b.onclick = () => { rwPeriod = b.dataset.rwperiod; load(); });
@@ -995,7 +1039,7 @@
         renderRewards(rep, cfg.settings);
       } else if (view === 'rides') {
         const st = $('rideStatus').value;
-        const [rl, rr, sg, sgl, of, ofl, sc, sp, stp] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null), api('/admin/saved-places').catch(() => null), api('/admin/stops-settings').catch(() => null)]);
+        const [rl, rr, sg, sgl, of, ofl, sc, sp, stp, shs, sha] = await Promise.all([api('/admin/rides' + (st ? '?status=' + st : '')), api('/admin/ride-rules').catch(() => null), api('/admin/surge').catch(() => null), api('/admin/surge/live').catch(() => null), api('/admin/offer-fare').catch(() => null), api('/admin/offer-fare/live').catch(() => null), api('/admin/scheduled-rides').catch(() => null), api('/admin/saved-places').catch(() => null), api('/admin/stops-settings').catch(() => null), api('/admin/share-settings').catch(() => null), api('/admin/safety-alerts').catch(() => null)]);
         $('rides').innerHTML = rideRows(rl.rides);
         if (rr && rr.settings) renderRideRules(rr.settings);
         if (sg && sg.settings) renderSurge(sg.settings, sgl);
@@ -1003,6 +1047,7 @@
         if (sc && sc.settings) renderScheduled(sc);
         if (sp && sp.settings) renderSavedPlaces(sp);
         if (stp && stp.settings) renderStops(stp);
+        if (shs && shs.settings) renderShare(shs, sha && sha.alerts);
       } else if (view === 'users') {
         users = (await api('/admin/users')).users; renderUsers();
       } else if (view === 'payments') {
