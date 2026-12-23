@@ -1,12 +1,13 @@
 // Latest Android release. Bump together with app/app.json (version + android.versionCode)
 // when a new APK is published on GitHub Releases.
-// v1.3.13 = Rider 2.3.11 + Captain 1.1.12 (animated splash + display name 'Skardu Ride'). v1.3.12 = Rider 2.3.10 + Captain 1.1.11 (Add a stop, multi-stop rides). v1.3.11 = Rider 2.3.9 + Captain 1.1.10 (Saved places Home / Work + recent destinations). v1.3.9 = Rider 2.3.8 + Captain 1.1.9 (Scheduled rides). v1.3.8 = Rider 2.3.7 + Captain 1.1.8 (Offer your fare, inDrive style). v1.3.7 = Captain 1.1.7 only (stay online with the app closed; rider stays 2.3.6). v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
+// v1.3.14 = Rider 2.3.12 + Captain 1.1.13 (Share trip link + safety check-in). v1.3.13 = Rider 2.3.11 + Captain 1.1.12 (animated splash + display name 'Skardu Ride'). v1.3.12 = Rider 2.3.10 + Captain 1.1.11 (Add a stop, multi-stop rides). v1.3.11 = Rider 2.3.9 + Captain 1.1.10 (Saved places Home / Work + recent destinations). v1.3.9 = Rider 2.3.8 + Captain 1.1.9 (Scheduled rides). v1.3.8 = Rider 2.3.7 + Captain 1.1.8 (Offer your fare, inDrive style). v1.3.7 = Captain 1.1.7 only (stay online with the app closed; rider stays 2.3.6). v2.3.6 = release v1.3.6 (CNIC half-auto verification for captains). v2.3.5 = release v1.3.5 (in-app 'How to use this app' guide). v2.3.4 = release v1.3.4 (in-app updater: download + install inside the app). v2.3.3 = release v1.3.3 (demand pricing: High demand / Quiet time, captain busy areas). v2.3.2 = v1.3.2. Do not deploy a version bump before its APKs are published on GitHub Releases.
 module.exports = {
-  latestVersion: '2.3.11',
-  versionCode: 28,
-  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.13/SkarduRide-v2.3.11.apk',
-  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.13',
+  latestVersion: '2.3.12',
+  versionCode: 30,
+  apkUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/download/v1.3.14/SkarduRide-v2.3.12.apk',
+  releaseUrl: 'https://github.com/Aqeel201/skarduride-v2/releases/tag/v1.3.14',
   notes: [
+    'New: Share trip. Send family a private link to follow your ride live (no app needed), plus a safety check-in that asks "Are you OK?" if the car stops for long',
     'New look: the app is now called "Skardu Ride", with a new animated start screen',
     'New: Add a stop. Add 1-2 stops on the way (Rs 30 each); the fare covers the whole route and your captain sees every stop',
     'New: Saved places. Save Home and Work, book them in one tap from Home, and see your recent destinations when you search',
@@ -28,6 +29,7 @@ module.exports = {
     'Notification fixes and a scrollable captain details sheet',
   ],
   notesUr: [
+    'Naya: Safar share karein. Ghar walon ko private link bhejein taa-ke woh ride live dekhein (app ki zaroorat nahi), aur safety check-in: gaari der tak ruke to "Kya sab theek hai?" poochha jayega',
     'Naya andaaz: app ka naam ab "Skardu Ride" hai, aur khulte waqt nayi animated screen',
     'Naya: Raste mein stop. 1-2 stops add karein (Rs 30 har ek); kiraya poore raste ka hoga aur captain ko har stop nazar aayega',
     'Naya: Saved places. Ghar aur Kaam save karein, Home se ek tap mein ride book karein, aur search mein apni haal ki manzilein dekhein',

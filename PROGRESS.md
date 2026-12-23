@@ -548,3 +548,8 @@ const carX = t.interpolate({ inputRange: car.input, outputRange: car.x, extrapol
 const popScale = t.interpolate({ inputRange: [0, 120, 330, 450, 540, 600], outputRange: [0, 0, 1.18, 0.94, 1.03, 1] });
 ```
 Gaari route ke points par **distance ke hisaab se** time leti hai (barabar speed), aur mor par 60 ms mein ghoomti hai; angles "unwrap" hote hain taake 350° -> 10° par gaari ulta chakkar na kaate.
+
+
+## 2026-12-24 — v1.3.14: Share trip link + safety check-in
+- Rider 2.3.12 (vc30) + Captain 1.1.13 (vc17). Rider shares a private /t/<token> link (route, captain first name, car + plate, live car, ETA; no phones/fare); safety check-in asks "Are you OK?" when the car stands still 5 min or the trip runs late; help / no reply -> admin safety alert. Details: docs/SHARE_TRIP.md.
+- Tests: unit 180, e2e 861, app 205, typecheck clean. Captain earnings untouched.
