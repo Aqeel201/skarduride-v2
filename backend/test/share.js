@@ -175,6 +175,8 @@ module.exports = async function shareTest({ ok, BASE, P, C, pickup, drop }) {
     ok((await fetch(BASE + '/share/' + tok3)).status === 404, 'share: switched off = existing links stop working');
     r = await call('GET', `/rides/${ride2.id}`, null, P.token, LITE); ok(r.ride.share === undefined && r.ride.checkIn === undefined, 'share: switched off = apps get no share / check-in fields');
     await call('PUT', '/admin/share-settings', { enabled: true }, A);
+    // an ontrip ride cannot be cancelled by the rider: finish it so the shared test captain / rider are free for the next suites
+    await call('POST', `/captain/rides/${ride2.id}/status`, { status: 'completed' }, C.token, LITE);
     await cancelActive();
   } finally {
     await cancelActive().catch(() => {});
