@@ -972,7 +972,7 @@ app.get('/api/share/:token', limit(120, 60 * 1000), wrap(async (req, res) => {
   const ride = await Ride.findOne({ 'share.token': req.params.token }).populate('captain', 'name vehicle location live ratingSum ratingCount rating').populate('passenger', 'name');
   const cfg = await share.getConfig();
   if (!ride || !cfg.enabled || !share.linkOpen(ride, cfg)) return gone();
-  Ride.updateOne({ _id: ride._id }, { $inc: { 'share.views': 1 } }).catch(() => {});
+  await Ride.updateOne({ _id: ride._id }, { $inc: { 'share.views': 1 } }).catch(() => {});
   const live = LIVE_STATES.includes(ride.status), c = ride.captain;
   const t = live && c ? tracking.tracking(ride, c) : null;
   const ended = ['completed', 'cancelled'].includes(ride.status);
