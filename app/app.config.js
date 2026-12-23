@@ -9,8 +9,8 @@ const VARIANTS = {
     name: 'Skardu Ride', // launcher label (was 'SkarduRide' up to 2.3.10)
     slug: 'skarduride',
     package: 'com.skarduride.app',
-    version: '2.3.11',
-    versionCode: 28, // 27 = 2.3.10; 26 = 2.3.10-amazon (live on Amazon); 25 = 2.3.9; next GitHub Rider = vc30 (29 left for 2.3.11-amazon)
+    version: '2.3.12',
+    versionCode: 30, // 28 = 2.3.11; 27 = 2.3.10; 26 = 2.3.10-amazon (live on Amazon); 25 = 2.3.9; next GitHub Rider = vc31 (29 left for 2.3.11-amazon)
     assets: './assets',
     splashBg: '#0E7C66',
     iconBg: '#0E7C66',
@@ -22,8 +22,8 @@ const VARIANTS = {
     name: 'Skardu Ride Captain', // launcher label (was 'SkarduRide Captain' up to 1.1.11)
     slug: 'skarduride-captain',
     package: 'com.skarduride.captain',
-    version: '1.1.12',
-    versionCode: 15, // 14 = 1.1.11; 13 = 1.1.10-amazon (Captain Amazon build); 12 = 1.1.10; next GitHub Captain = vc17 (16 left for 1.1.12-amazon)
+    version: '1.1.13',
+    versionCode: 17, // 15 = 1.1.12; 14 = 1.1.11; 13 = 1.1.10-amazon (Captain Amazon build); 12 = 1.1.10; next GitHub Captain = vc18 (16 left for 1.1.12-amazon)
     assets: './assets/captain',
     splashBg: '#0B1F1A',
     iconBg: '#0B1F1A',

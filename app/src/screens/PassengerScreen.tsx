@@ -30,6 +30,7 @@ import { OfferPicker, CounterOffers } from '../offerFare/OfferFare';
 import { SchedulePicker, UpcomingRides } from '../schedule/Schedule';
 import { PlaceChips } from '../places/Places';
 import { StopRows } from '../stops/Stops';
+import { CheckInCard, ShareTripBox } from '../share/Share';
 import { removeStopAt, reverseStops, setStopAt, stopsBody, stopsRules, tripPoints } from '../stops/logic';
 import { bookingBody, clampWhen, scheduleError, scheduleWindow, whenText } from '../schedule/logic';
 import { offerRange, offerRangeError, offerToSend } from '../offerFare/logic';
@@ -515,6 +516,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
   return (
     <View>
       {c ? <Text style={styles.meta}>{s.sub}</Text> : null}
+      <CheckInCard ride={ride} onRide={onRide} />
       {ride.status === 'searching' ? <SearchCountdown ride={ride} /> : null}
       {ride.status === 'searching' && ride.offer ? <CounterOffers ride={ride} onRide={onRide} /> : null}
       {ride.status === 'accepted' ? <WaitTimer ride={ride} role="rider" /> : null}
@@ -545,6 +547,7 @@ function ActiveRidePanel({ ride, methods, onRide, onCancel }: { ride: Ride; meth
         {ride.surge && ride.surge.multiplier > 1 ? <Text style={styles.meta} testID="ride-surge">{t('sg.rideSurge', { mult: multLabel(ride.surge.multiplier) })}</Text> : null}
       </View>
       {isOnline(ride.payment?.method) || canSwitchToTransfer(ride, methods) ? <RidePaymentBox ride={ride} methods={methods} onRide={onRide} /> : null}
+      <ShareTripBox ride={ride} onRide={onRide} />
 
       {['searching', 'accepted', 'arriving'].includes(ride.status) ? (
         <Button title={t('p.cancelRide')} variant="danger" onPress={onCancel} style={{ marginTop: 12 }} />

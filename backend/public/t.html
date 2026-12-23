@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="robots" content="noindex,nofollow" />
+<title>Follow this trip · Skardu Ride</title>
+<link rel="icon" href="/favicon.png" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<style>
+  :root { --brand:#0E7C66; --ink:#12201c; --muted:#5d6b66; --bg:#f4f7f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--brand); color:#fff; padding:14px 16px; font-weight:800; font-size:17px; }
+  header small { display:block; font-weight:500; opacity:.85; font-size:12px; margin-top:2px; }
+  #map { height:46vh; min-height:260px; background:#dfe8e5; }
+  main { padding:14px 16px 28px; max-width:560px; margin:0 auto; }
+  .card { background:#fff; border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .status { font-size:19px; font-weight:800; }
+  .muted { color:var(--muted); font-size:14px; margin-top:4px; }
+  .plate { display:inline-block; border:2px solid #222; border-radius:6px; padding:1px 8px; font-weight:800; letter-spacing:1px; margin-top:6px; }
+  .line { margin:3px 0; font-size:15px; }
+  .err { text-align:center; padding:40px 16px; }
+  .eta { font-size:28px; font-weight:800; color:var(--brand); }
+  a { color:var(--brand); font-weight:700; }
+</style>
+</head>
+<body>
+<header>Skardu Ride <small id="sub">Following a shared trip</small></header>
+<div id="map"></div>
+<main>
+  <div id="content"><div class="card"><div class="status">Loading trip…</div></div></div>
+  <p class="muted">This link was shared by the rider to let family follow the ride. It stops working a little after the trip ends.</p>
+</main>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+(function () {
+  var token = location.pathname.split('/').filter(Boolean).pop() || '';
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
+  var map = null, carMarker = null, fitted = false, haveMap = typeof maplibregl !== 'undefined';
+  function ensureMap(d) {
+    if (!haveMap || map) return;
+    try {
+      map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [d.pickup.lng, d.pickup.lat], zoom: 13 });
+      map.on('load', function () {
+        var pts = [d.pickup].concat(d.stops || []).concat([d.drop]);
+        pts.forEach(function (p, i) { new maplibregl.Marker({ color: i === 0 ? '#16a34a' : i === pts.length - 1 ? '#dc2626' : '#f59e0b' }).setLngLat([p.lng, p.lat]).addTo(map); });
+        map._ready = true; if (window._last) draw(window._last);
+      });
+    } catch (e) { haveMap = false; }
+  }
+  function draw(d) {
+    if (!map || !map._ready) return;
+    var c = d.captain && d.captain.location;
+    if (c && c.lat != null) {
+      if (!carMarker) { var el = document.createElement('div'); el.textContent = '🚗'; el.style.fontSize = '28px'; carMarker = new maplibregl.Marker({ element: el }).setLngLat([c.lng, c.lat]).addTo(map); }
+      else carMarker.setLngLat([c.lng, c.lat]);
+    }
+    if (!fitted) {
+      var b = new maplibregl.LngLatBounds(); [d.pickup, d.drop].concat(d.stops || []).concat(c ? [c] : []).forEach(function (p) { b.extend([p.lng, p.lat]); });
+      map.fitBounds(b, { padding: 50, maxZoom: 15, duration: 0 }); fitted = true;
+    }
+  }
+  function render(d) {
+    var cap = d.captain, v = cap && cap.vehicle, h = '';
+    h += '<div class="card"><div class="status">' + esc(d.statusText) + '</div>';
+    h += '<div class="muted">' + esc(d.rider) + ' is riding with Skardu Ride</div>';
+    if (d.eta && d.eta.etaMin != null && !d.ended) h += '<div class="eta">' + (d.eta.etaMin <= 0 ? 'Arriving now' : d.eta.etaMin + ' min') + '</div><div class="muted">' + (d.eta.target === 'pickup' ? 'until the captain reaches pickup' : 'until arrival') + (d.eta.stale ? ' · last location is a few minutes old' : '') + '</div>';
+    h += '</div>';
+    if (cap) h += '<div class="card"><div class="line"><b>Captain ' + esc(cap.name) + '</b></div>' + (v ? '<div class="line">' + esc([v.color, v.model].filter(Boolean).join(' ')) + '</div><span class="plate">' + esc(v.plate || '') + '</span>' : '') + '</div>';
+    h += '<div class="card"><div class="line">🟢 ' + esc(d.pickup.name) + '</div>' + (d.stops || []).map(function (s) { return '<div class="line">🟠 ' + esc(s.name) + '</div>'; }).join('') + '<div class="line">🔴 ' + esc(d.drop.name) + '</div></div>';
+    var c = cap && cap.location;
+    if (c && c.lat != null && !d.ended) h += '<div class="card"><a href="https://www.openstreetmap.org/?mlat=' + c.lat + '&mlon=' + c.lng + '#map=16/' + c.lat + '/' + c.lng + '" target="_blank" rel="noopener">Open the car’s location in OpenStreetMap</a></div>';
+    document.getElementById('content').innerHTML = h;
+    document.getElementById('sub').textContent = d.ended ? 'This trip has ended' : 'Live · updates every few seconds';
+  }
+  var timer = null;
+  function tick() {
+    fetch('/api/share/' + encodeURIComponent(token), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (x) {
+      if (!x.ok) { document.getElementById('map').style.display = 'none'; document.getElementById('content').innerHTML = '<div class="card err"><div class="status">This trip link has ended</div><div class="muted">The trip is over or the rider stopped sharing it.</div></div>'; document.getElementById('sub').textContent = 'Trip link'; clearInterval(timer); return; }
+      window._last = x.j; ensureMap(x.j); render(x.j); draw(x.j); if (x.j.ended) clearInterval(timer);
+    }).catch(function () {});
+  }
+  tick(); timer = setInterval(tick, 5000);
+})();
+</script>
+</body>
+</html>

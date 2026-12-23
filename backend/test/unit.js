@@ -1187,6 +1187,75 @@ t('push v2.3: pickCaptains skips rider, excluded captain, far and long-unseen ca
       assert.strictEqual(withFee - f, 60);
     });
   }
+  { // 24 Dec 2026 "Share trip + safety check-in" (src/share.js): pure helpers
+    const SH = require('../src/share'), hv = require('../src/fare').haversineKm;
+    const NOW = Date.UTC(2026, 11, 24, 12, 0, 0), M = 60e3;
+    t('share: defaults (link +30 min, still 5 min, late +15, quiet 10, no reply 3)', () => { assert.deepStrictEqual({ ...SH.DEFAULTS }, { enabled: true, afterEndMin: 30, checkInEnabled: true, stopMin: 5, overrunMin: 15, snoozeMin: 10, escalateMin: 3 }); });
+    t('share: admin edits are validated', () => {
+      assert.strictEqual(SH.validate({ stopMin: 8 }).stopMin, 8);
+      assert.strictEqual(SH.validate({ enabled: 'false' }).enabled, false);
+      assert.throws(() => SH.validate({ stopMin: 1 }), /between 2 and 60/);
+      assert.throws(() => SH.validate({ escalateMin: 31 }), /1 and 30/);
+      assert.throws(() => SH.validate({ afterEndMin: 'abc' }));
+      assert.strictEqual(SH.validate({ stopMin: '' }).stopMin, 5);
+    });
+    t('share: feature header', () => {
+      assert.ok(SH.wants({ headers: { 'x-sr-features': 'chat,stops,share' } }));
+      assert.ok(!SH.wants({ headers: { 'x-sr-features': 'chat,stops,sharex,reshare' } }));
+      assert.ok(!SH.wants({ headers: {} }));
+    });
+    t('share: tokens are long, random, URL safe and validated', () => {
+      const a = SH.newToken(), b = SH.newToken();
+      assert.ok(a !== b && SH.validToken(a) && a.length >= 20);
+      assert.ok(!SH.validToken('short') && !SH.validToken('a/b'.repeat(8)) && !SH.validToken(null) && !SH.validToken('x'.repeat(41)));
+      assert.strictEqual(SH.shareUrl('https://x.app/', 'abc'), 'https://x.app/t/abc');
+    });
+    t('share: only the first name is public', () => { assert.strictEqual(SH.firstName('Aqeel Ahmed Khan'), 'Aqeel'); assert.strictEqual(SH.firstName(''), 'Rider'); assert.strictEqual(SH.firstName('  Zara '), 'Zara'); });
+    t('share: link is open while the trip runs, 30 min after it, never when stopped', () => {
+      const live = { status: 'ontrip', share: { token: 't' } };
+      assert.ok(SH.linkOpen(live, SH.DEFAULTS, NOW));
+      assert.ok(!SH.linkOpen({ status: 'ontrip' }, SH.DEFAULTS, NOW), 'no token');
+      assert.ok(!SH.linkOpen({ ...live, share: { token: 't', revokedAt: new Date(NOW) } }, SH.DEFAULTS, NOW), 'revoked');
+      const done = m => ({ status: 'completed', share: { token: 't' }, times: { completed: new Date(NOW - m * M) } });
+      assert.ok(SH.linkOpen(done(29), SH.DEFAULTS, NOW)); assert.ok(!SH.linkOpen(done(31), SH.DEFAULTS, NOW));
+      assert.ok(!SH.linkOpen(done(1), { ...SH.DEFAULTS, afterEndMin: 0 }, NOW + 2 * M));
+      assert.ok(SH.linkOpen({ status: 'cancelled', share: { token: 't' }, times: { cancelled: new Date(NOW - 5 * M) } }, SH.DEFAULTS, NOW));
+    });
+    t('share: standing-still tracker (150 m moves reset it, stale GPS says nothing)', () => {
+      const here = { lat: 35.29, lng: 75.62 }, near = { lat: 35.2905, lng: 75.62 }, far = { lat: 35.2950, lng: 75.62 };
+      let tr = SH.trackAnchor(null, here, new Date(NOW), NOW, hv);
+      assert.ok(tr.changed && tr.stoppedMin === 0 && tr.anchor.lat === here.lat);
+      const anchor = { ...here, at: new Date(NOW - 7 * M) };
+      tr = SH.trackAnchor(anchor, near, new Date(NOW - 10e3), NOW, hv);
+      assert.ok(!tr.changed && tr.stoppedMin === 7, 'GPS jitter (55 m) keeps counting');
+      tr = SH.trackAnchor(anchor, far, new Date(NOW - 10e3), NOW, hv);
+      assert.ok(tr.changed && tr.stoppedMin === 0, 'moved 550 m = reset');
+      tr = SH.trackAnchor(anchor, here, new Date(NOW - 10 * M), NOW, hv);
+      assert.ok(!tr.changed && tr.stoppedMin === 0 && tr.stale, 'old position: no verdict');
+      tr = SH.trackAnchor(anchor, null, null, NOW, hv); assert.ok(!tr.changed && tr.stoppedMin === 0);
+    });
+    t('share: check-in reasons (stopped, overrun, snooze, off, not on trip)', () => {
+      const ride = (o = {}) => ({ status: 'ontrip', durationMin: 10, times: { ontrip: new Date(NOW - 5 * M) }, checkIn: {}, ...o });
+      assert.strictEqual(SH.checkInReason(ride(), 0, SH.DEFAULTS, NOW), null);
+      assert.strictEqual(SH.checkInReason(ride(), 5, SH.DEFAULTS, NOW), 'stopped');
+      assert.strictEqual(SH.checkInReason(ride(), 4, SH.DEFAULTS, NOW), null);
+      assert.strictEqual(SH.checkInReason(ride({ times: { ontrip: new Date(NOW - 26 * M) } }), 0, SH.DEFAULTS, NOW), 'overrun', '10 min trip: late after 25');
+      assert.strictEqual(SH.checkInReason(ride({ times: { ontrip: new Date(NOW - 24 * M) } }), 0, SH.DEFAULTS, NOW), null);
+      assert.strictEqual(SH.checkInReason(ride({ durationMin: 60, times: { ontrip: new Date(NOW - 80 * M) } }), 0, SH.DEFAULTS, NOW), null, '60 min trip: late only after 90');
+      assert.strictEqual(SH.checkInReason(ride({ durationMin: 60, times: { ontrip: new Date(NOW - 91 * M) } }), 0, SH.DEFAULTS, NOW), 'overrun');
+      assert.strictEqual(SH.checkInReason(ride({ checkIn: { snoozeUntil: new Date(NOW + M) } }), 9, SH.DEFAULTS, NOW), null, 'snoozed');
+      assert.strictEqual(SH.checkInReason(ride({ checkIn: { snoozeUntil: new Date(NOW - M) } }), 9, SH.DEFAULTS, NOW), 'stopped');
+      assert.strictEqual(SH.checkInReason(ride({ status: 'arriving' }), 9, SH.DEFAULTS, NOW), null, 'only on the trip');
+      assert.strictEqual(SH.checkInReason(ride(), 9, { ...SH.DEFAULTS, checkInEnabled: false }, NOW), null);
+      assert.strictEqual(SH.checkInReason(ride(), 9, { ...SH.DEFAULTS, enabled: false }, NOW), null);
+    });
+    t('share: no-reply becomes an alert after escalateMin, once', () => {
+      const ci = m => ({ pending: true, askedAt: new Date(NOW - m * M) });
+      assert.ok(!SH.overdue(ci(2), SH.DEFAULTS, NOW)); assert.ok(SH.overdue(ci(3), SH.DEFAULTS, NOW));
+      assert.ok(!SH.overdue({ ...ci(9), escalatedAt: new Date(NOW) }, SH.DEFAULTS, NOW));
+      assert.ok(!SH.overdue({ ...ci(9), pending: false }, SH.DEFAULTS, NOW)); assert.ok(!SH.overdue(null, SH.DEFAULTS, NOW));
+    });
+  }
   global.fetch = realFetch;
   console.log(fails ? `\n${fails}/${n} UNIT FAILED` : `\nALL ${n} UNIT PASSED`);
   process.exit(fails ? 1 : 0);

@@ -22,8 +22,9 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       // timer, "5 more min" and the ride-start code (OTA 2026-12-17; rides with an app without it never use them),
       // places = saved Home / Work + recent destinations (22 Dec 2026, Rider 2.3.9 / Captain 1.1.10).
       // stops = "Add a stop" multi-stop rides (23 Dec 2026, Rider 2.3.10 / Captain 1.1.11; captains without it never see rides with stops).
+      // share = share trip link + safety check-in (24 Dec 2026, Rider 2.3.12 / Captain 1.1.13; older apps never get the new ride fields).
       // surge = demand pricing + quiet-time discount (18 Dec 2026, Rider 2.3.3 / Captain 1.1.3; older apps: normal fares).
-      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare,schedule,places,stops', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-SR-Features': 'chat,call,rewards,manualpay,waitotp,surge,cnicauto,offerfare,schedule,places,stops,share', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -157,6 +158,10 @@ export const api = {
   updateRideStatus: (id: string, status: 'arriving' | 'ontrip' | 'completed', otp?: string) =>
     request<{ ride: Ride; celebrate?: Celebrate }>('POST', `/captain/rides/${id}/status`, otp !== undefined ? { status, otp } : { status }),
   // OTA 2026-12-17: "Please give me 5 min" (rider asks once) and the captain's Yes / No
+  // 24 Dec 2026 share trip link + safety check-in (feature header share)
+  shareTrip: (id: string) => request<{ url: string; ride: Ride }>('POST', `/rides/${id}/share`, {}),
+  stopShareTrip: (id: string) => request<{ ride: Ride }>('DELETE', `/rides/${id}/share`),
+  checkIn: (id: string, answer: 'ok' | 'help') => request<{ ok: boolean; ride: Ride }>('POST', `/rides/${id}/checkin`, { answer }),
   askWaitMore: (id: string) => request<{ ride: Ride }>('POST', `/rides/${id}/wait-more`, {}),
   answerWaitMore: (id: string, accept: boolean) => request<{ ride: Ride }>('POST', `/captain/rides/${id}/wait-more`, { accept }),
   rewards: () => request<Rewards>('GET', '/rewards'),
