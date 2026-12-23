@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SkarduRide",
+    "name": "Skardu Ride",
     "slug": "skarduride",
     "version": "2.3.2",
     "orientation": "portrait",
@@ -49,20 +49,20 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "SkarduRide aap ki location pickup point ke liye istemal karta hai."
+          "locationWhenInUsePermission": "Skardu Ride aap ki location pickup point ke liye istemal karta hai."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "SkarduRide uses your photos for your profile photo, vehicle photo and driver verification documents.",
-          "cameraPermission": "SkarduRide uses the camera for your profile photo, vehicle photo and driver verification documents."
+          "photosPermission": "Skardu Ride uses your photos for your profile photo, vehicle photo and driver verification documents.",
+          "cameraPermission": "Skardu Ride uses the camera for your profile photo, vehicle photo and driver verification documents."
         }
       ],
       [
         "@config-plugins/react-native-webrtc",
         {
-          "microphonePermission": "SkarduRide uses the microphone for free voice calls between you and your captain or rider during a ride."
+          "microphonePermission": "Skardu Ride uses the microphone for free voice calls between you and your captain or rider during a ride."
         }
       ],
       "./plugins/withReleaseSigning",

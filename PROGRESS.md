@@ -531,3 +531,20 @@ Tafseel: `docs/SAVED_PLACES.md`. Uber / Careem / Yango jaisa.
 - Backend + admin live (Vercel dpl_DcdPLBLpGohJ9eb2uyCgVQMYbo6w; rollback dpl_4MWpn4RvDvvYYSzrtDBSVG5pSkHw). Rider 2.3.10 (vc27) + Captain 1.1.11 (vc14) APKs on the v1.3.12 release.
 - Fare = full OSRM route + Rs 30 per stop (admin: 1-2 stops, fee); captain earns the whole fare; feature header `stops`; old captains never see rides with stops.
 - Tests: unit 171, e2e 788, app 187. Docs: docs/ADD_A_STOP.md
+
+## 2026-12-23 v1.3.13 Animated splash + naam "Skardu Ride"
+- **Animated splash (Rider + Captain):** brand rang (Rider #0E7C66, Captain #0B1F1A) -> logo bounce ke sath aata hai -> Skardu ke halke map mein zoom, chhoti gaari route line par chalti hai -> white screen par logo + "Skardu Ride" wordmark (Captain par "CAPTAIN" pill). ~2.7 s + 0.25 s fade, sirf cold start par (warm start / remount par nahi). Reduced motion ON ho to sirf static logo. App peeche boot hoti rehti hai; splash zyada se zyada 6 s.
+- **Native splash** ab sirf brand rang (transparent image, dark mode mein bhi wahi rang), JS splash usi rang par shuru hota hai: koi white flash nahi.
+- **Map:** bundled image `app/assets/splash/map-skardu.jpg` (OpenStreetMap tiles z16 + OSRM route, halka grey style), "© OpenStreetMap contributors" map par. Google Maps nahi. Gaari `assets/splash/car.png`.
+- **Code:** `app/src/splash/AnimatedSplash.tsx` (aik `Animated.Value`, native driver, 60 fps; koi naya native dependency nahi), `app/src/splash/splashLogic.ts` (timeline, cover mapping, car keyframes), `App.tsx` wiring.
+- **Naam:** Rider "SkarduRide" -> **"Skardu Ride"**, Captain -> **"Skardu Ride Captain"** (launcher label, Amazon builds bhi, login wordmark, app ke texts). Package names, slugs, schemes, URLs, repo bilkul wahi.
+- **Versions:** Rider 2.3.11 (vc28), Captain 1.1.12 (vc15). Backend mein sirf `/api/app/version` bump.
+- **Tests:** backend unit 171, e2e (same), app **197** (+10 `test/splash.test.ts`), typecheck ✅.
+
+### 📘 Seekho: aik Animated.Value se poori kahani
+- **Concept:** `t` 0 se 2700 (ms) tak chalta hai. Har cheez (logo scale, map zoom, gaari ki position / rotation, white screen) `t.interpolate({ inputRange: [ms...], outputRange: [...] })` hai. Is tarah sab aik hi native animation par sync rehta hai.
+```ts
+const carX = t.interpolate({ inputRange: car.input, outputRange: car.x, extrapolate: 'clamp' });
+const popScale = t.interpolate({ inputRange: [0, 120, 330, 450, 540, 600], outputRange: [0, 0, 1.18, 0.94, 1.03, 1] });
+```
+Gaari route ke points par **distance ke hisaab se** time leti hai (barabar speed), aur mor par 60 ms mein ghoomti hai; angles "unwrap" hote hain taake 350° -> 10° par gaari ulta chakkar na kaate.
